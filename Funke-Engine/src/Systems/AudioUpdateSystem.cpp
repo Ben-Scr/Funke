@@ -14,11 +14,13 @@
 #include "Systems/Transform3DHierarchySystem.hpp"
 #endif
 #if FUNKE_WITH_2D
+#include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/Graphics/Camera2DComponent.hpp"
 #endif
 
 #include <cmath>
+#include <vector>
 
 namespace Funke {
 	namespace {
@@ -31,6 +33,36 @@ namespace Funke {
 			const float speed = glm::length(velocity);
 			return speed > k_MaxVelocity ? velocity * (k_MaxVelocity / speed) : velocity;
 		}
+
+#if FUNKE_WITH_2D
+		// The stored world position is the last hierarchy pass's: recompose it from the topmost transform changed since.
+		Vec2 CurrentPosition2D(const entt::registry& registry, EntityHandle entity, const Transform2DComponent& transform) {
+			constexpr int k_MaxDepth = 1024;
+			std::vector<const Transform2DComponent*> chain;
+			size_t changed = 0;
+			for (const Transform2DComponent* current = &transform; current && static_cast<int>(chain.size()) < k_MaxDepth;) {
+				chain.push_back(current);
+				if (current->IsDirty()) changed = chain.size();
+				const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
+				entity = hierarchy ? hierarchy->Parent : entt::null;
+				current = registry.valid(entity) ? registry.try_get<Transform2DComponent>(entity) : nullptr;
+			}
+			if (changed == 0) return transform.Position;
+
+			Transform2DComponent world;
+			if (changed < chain.size()) {
+				world.Position = chain[changed]->Position;
+				world.Rotation = chain[changed]->Rotation;
+				world.Scale = chain[changed]->Scale;
+			}
+			for (size_t i = changed; i-- > 0;) {
+				world.Position = world.TransformPoint(chain[i]->LocalPosition);
+				world.Rotation += chain[i]->LocalRotation;
+				world.Scale = { world.Scale.x * chain[i]->LocalScale.x, world.Scale.y * chain[i]->LocalScale.y };
+			}
+			return world.Position;
+		}
+#endif
 
 		int s_ListenerFrame = -1;
 		bool s_HasListenerPosition = false;
@@ -46,9 +78,13 @@ namespace Funke {
 		auto& registry = scene.GetRegistry();
 		auto view = registry.view<AudioSourceComponent>(entt::exclude<DisabledTag>);
 		for (auto [entity, audio] : view.each()) {
-			if (audio.IsSpatial()) SyncPosition(registry, entity, audio, 0.0f);
-			audio.PlayOnAwakeIfEnabled();
+			PlayOnAwake(registry, entity, audio);
 		}
+	}
+
+	void AudioUpdateSystem::PlayOnAwake(const entt::registry& registry, EntityHandle entity, AudioSourceComponent& source) {
+		if (source.IsSpatial()) SyncPosition(registry, entity, source, 0.0f);
+		source.PlayOnAwakeIfEnabled();
 	}
 
 	void AudioUpdateSystem::Update(Scene& scene) {
@@ -128,14 +164,16 @@ namespace Funke {
 		bool found = false;
 #if FUNKE_WITH_3D
 		if (const auto* transform = registry.try_get<Transform3DComponent>(entity)) {
-			position = glm::vec3(transform->WorldMatrix[3]);
+			// Outside the frame update the hierarchy pass may not have reached a just spawned or moved entity yet.
+			position = glm::vec3((dt > 0.0f ? transform->WorldMatrix : Transform3DHierarchySystem::ComputeWorldMatrix(registry, entity))[3]);
 			found = true;
 		}
 #endif
 #if FUNKE_WITH_2D
 		if (!found) {
 			if (const auto* transform = registry.try_get<Transform2DComponent>(entity)) {
-				position = glm::vec3(transform->Position.x, transform->Position.y, 0.0f);
+				const Vec2 world = dt > 0.0f ? transform->Position : CurrentPosition2D(registry, entity, *transform);
+				position = glm::vec3(world.x, world.y, 0.0f);
 				found = true;
 			}
 		}

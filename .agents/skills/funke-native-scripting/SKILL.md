@@ -52,7 +52,7 @@ REGISTER_SCRIPT(Mover)
 | `OnApplicationStart/Paused/Quit()`, `OnApplicationFocus(bool)` | app events |
 | `OnCollisionEnter2D/Stay2D/Exit2D`, `OnTriggerEnter2D/Stay2D/Exit2D` and the `3D` set | physics, parameter `const ScriptHostContact&` |
 
-`Update` and `FixedUpdate` take no arguments. Names have no `On` prefix for `Start`, `Update` and `FixedUpdate`, unlike C#. The contact carries the ids `Self`, `Other`, `A`, `B` (2D also `SelfCollider`, `OtherCollider`) and point and normal values; copy what you need before returning.
+`Update` and `FixedUpdate` take no arguments. Names have no `On` prefix for `Start`, `Update` and `FixedUpdate`, unlike C#. The contact carries the ids `Self`, `Other`, `A`, `B` (2D also `SelfCollider`, `OtherCollider`) and point and normal values (3D also `RelativeVelocityX/Y/Z`: `Other` minus `Self` before the impact); copy what you need before returning.
 
 Keep constructors free of game logic: the Inspector may construct a temporary instance to read field defaults. Scene access belongs in `OnAwake` or later.
 
@@ -133,7 +133,8 @@ All derive from `NativeScript` (the window from `NativeEditorWindow`).
 - Rebuilding during Play needs **Exit Play Mode on Recompilation** off; the simulation keeps running meanwhile.
 - Renaming or moving the `.cpp` keeps the class name, so attachments stay valid. Renaming the class detaches it.
 - After an engine update, rebuild the native library: the host checks an ABI version and refuses a stale one with a message that says so.
-- Debugging: the editor build of the library has symbols. Attach Visual Studio or the VS Code "Funke C++: Attach to Editor" configuration to the editor process.
+- Debugging: the editor build of the library is optimized and has symbols. To see every local and step every line, put `set(FUNKE_NATIVE_OPTIMIZE OFF)` above the `include` in `NativeScripts/CMakeLists.txt`, and remove it before you measure anything. Attach Visual Studio or the VS Code "Funke C++: Attach to Editor" configuration to the editor process.
+- Fast edit-to-reload builds: include `<Funke/Scripting.hpp>` first in every script. Editor builds precompile it (about 3 s instead of 7 s per edited file, about 400 MB in the build folder). A file with a `#define`, `#if` or library header such as `<windows.h>` before that include is compiled without it. `set(FUNKE_NATIVE_USE_PCH OFF)` in the same place turns it off.
 
 ## Shipping
 

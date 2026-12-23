@@ -563,6 +563,20 @@ namespace Funke {
 	void CustomMaterialBindings::WriteGlobals(const ShaderGlobals& globals) {
 		if (!m_GlobalsBuffer) return;
 		WebGPUBackend::GetQueue().WriteBuffer(m_GlobalsBuffer, 0, &globals, sizeof(globals));
+		m_Globals = globals;
+		m_GlobalsSerial = WebGPUBackend::GetFrameSubmitSerial();
+	}
+
+	bool CustomMaterialBindings::AreGlobalsInUse() const {
+		return m_GlobalsSerial == WebGPUBackend::GetFrameSubmitSerial();
+	}
+
+	void CustomMaterialBindings::FlushForGlobals(const ShaderGlobals& globals) {
+		if (!AreGlobalsInUse()) return;
+		// The clock runs on within a frame; that alone must not split a view's passes.
+		ShaderGlobals current = globals;
+		if (current.Frame == m_Globals.Frame) current.Time = m_Globals.Time;
+		if (std::memcmp(&m_Globals, &current, sizeof(current)) != 0) WebGPUBackend::FlushCommands();
 	}
 
 	wgpu::BindGroupLayout CustomMaterialBindings::GetLayout(const ShaderDescription& description) {

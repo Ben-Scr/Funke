@@ -217,7 +217,7 @@ internal static partial class ScriptInstanceManager
             s_PreparedContext = null;
             s_PreparedAssembly = null;
             s_PreparedPath = null;
-            s_ClassCache.Clear();
+            ClearTypeCaches();
             return 1;
         }
         catch (Exception ex)

@@ -93,7 +93,7 @@ public class Transform3D : Component
         set => InternalCalls.Transform3D_SetScale(RequireComponent<Transform3D>(), value);
     }
 
-    /// <summary>Read-only world position from the last transform update; local writes are reflected after the next update. Unlike Transform2D.WorldPosition, this has no setter.</summary>
+    /// <summary>World position composed from the current local poses of this entity and its parents, so it is right in OnStart and directly after a move. Unlike Transform2D.WorldPosition, this has no setter; use SetWorldPosition(position).</summary>
     public Vector3 WorldPosition => InternalCalls.Transform3D_GetWorldPosition(RequireComponent<Transform3D>());
 
     /// <summary>World-space forward direction (local -Z).</summary>

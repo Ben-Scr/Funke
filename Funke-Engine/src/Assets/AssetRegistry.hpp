@@ -19,7 +19,14 @@ namespace Funke {
 			uint64_t Id = 0;
 			std::string Path;
 			AssetKind Kind = AssetKind::Unknown;
+			// See ResolvePath: until then the file counts as present without asking the disk.
+			int64_t TrustedUntilMs = 0;
 		};
+
+		// Called by the application every frame. From then on ResolvePath checks a file at most four times a second;
+		// tools without frames ask the disk on every call.
+		static void NotifyFrame();
+		static void NotifyFramesStopped();
 
 		static constexpr std::string_view MetaExtension = ".meta";
 		static constexpr std::string_view CorruptMetaExtension = ".meta.corrupt";

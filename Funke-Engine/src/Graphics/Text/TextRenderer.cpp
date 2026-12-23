@@ -629,6 +629,14 @@ namespace Funke {
 		TextLayout::VisualLines(font, text, letterSpacing, wrapMode, wrapWidthPixels, out, bold, direction);
 	}
 
+	namespace {
+		// In layout units, in steps of an eighth so an animated size doesn't fill the atlas.
+		float OutlineRadius(const TextDrawCmd& cmd) {
+			if (!(cmd.OutlineWidth > 0.0f) || !(cmd.OutlineColor.a > 0.0f) || !(cmd.Scale > 0.0f)) return 0.0f;
+			return std::max(std::round(cmd.OutlineWidth / cmd.Scale * 8.0f), 1.0f) / 8.0f;
+		}
+	}
+
 	const TextLayout::Layout& TextRenderer::GetLayout(const TextDrawCmd& cmd) {
 		float familyAscent, familyDescent, familyHeight;
         FontManager::GetFamilyMetrics(*cmd.FontPtr, familyAscent, familyDescent, familyHeight);
@@ -636,7 +644,7 @@ namespace Funke {
         const auto revision = FontManager::GetFallbackRevision();
         if (revision != lastFamilyRevision) { g_Layouts.Clear(); lastFamilyRevision = revision; }
         const TextLayout::Settings settings{ cmd.LetterSpacing, cmd.LineSpacing, cmd.WrapWidthPixels,
-			cmd.Wrap, cmd.Align, cmd.VAlign, cmd.RichText, cmd.FontSize, cmd.Bold, cmd.Italic, cmd.Direction };
+			cmd.Wrap, cmd.Align, cmd.VAlign, cmd.RichText, cmd.FontSize, cmd.Bold, cmd.Italic, cmd.Direction, OutlineRadius(cmd) };
 		return g_Layouts.Get(cmd.FontPtr->GetAtlasTexture(), cmd.Text, settings,
 			[&](TextLayout::Layout& result) {
 				std::vector<std::pair<size_t, size_t>> lines;
@@ -644,7 +652,7 @@ namespace Funke {
 			});
 	}
 
-	bool TextRenderer::EmitText(const TextLayout::Layout& layout, const TextDrawCmd& command,
+	bool TextRenderer::EmitText(const TextLayout::Layout& layout, bool outlines, const TextDrawCmd& command,
 		float offsetX, float offsetY, const Color& color,
 		const glm::mat4& mvp, const QuadVisibility::Clip& clip, bool useTextColors, glm::vec4& box)
 	{
@@ -660,9 +668,10 @@ namespace Funke {
 			return { command.Pivot.x + rotationC * dx - rotationS * dy,
 				command.Pivot.y + rotationS * dx + rotationC * dy };
 		};
-		const std::array<Vec2, 4> bounds{ transform(layout.Min.x, layout.Min.y),
-			transform(layout.Max.x, layout.Min.y), transform(layout.Max.x, layout.Max.y),
-			transform(layout.Min.x, layout.Max.y) };
+		const float grow = outlines ? command.OutlineWidth / command.Scale + 2.0f : 0.0f;
+		const Vec2 min{ layout.Min.x - grow, layout.Min.y - grow }, max{ layout.Max.x + grow, layout.Max.y + grow };
+		const std::array<Vec2, 4> bounds{ transform(min.x, min.y), transform(max.x, min.y), transform(max.x, max.y),
+			transform(min.x, max.y) };
 		const auto visibility = QuadVisibility::Classify(bounds, mvp, clip);
 		if (visibility == QuadVisibility::Visibility::Outside) return false;
 		for (const Vec2& corner : bounds)
@@ -694,7 +703,7 @@ namespace Funke {
 			}
 		}
 		if (prototype.MaskRect[2] == 0.0f) prototype.MaskRect[0] = -static_cast<float>(command.SurfaceTag & SceneSurface2D::k_MaxTag);
-		for (const TextLayout::Glyph& glyph : layout.Glyphs) {
+		for (const TextLayout::Glyph& glyph : outlines ? layout.Outlines : layout.Glyphs) {
 			prototype.R = useTextColors && glyph.HasColor ? glyph.Tint.r : color.r;
 			prototype.G = useTextColors && glyph.HasColor ? glyph.Tint.g : color.g;
 			prototype.B = useTextColors && glyph.HasColor ? glyph.Tint.b : color.b;
@@ -785,8 +794,8 @@ namespace Funke {
 			const auto& layout = GetLayout(cmd);
 			bool inside = true;
 			glm::vec4 box{ 3.0e38f, 3.0e38f, -3.0e38f, -3.0e38f };
-			auto emit = [&](float dx, float dy, const Color& color, bool useTextColors = false) {
-				inside &= EmitText(layout, cmd, dx, dy, color, mvp, clip, useTextColors, box);
+			auto emit = [&](float dx, float dy, const Color& color, bool useTextColors = false, bool outlines = false) {
+				inside &= EmitText(layout, outlines, cmd, dx, dy, color, mvp, clip, useTextColors, box);
 			};
 			// Effects first so the text paints over them; they fade with the text.
 			if (cmd.ShadowColor.a > 0.0f && (cmd.ShadowOffset.x != 0.0f || cmd.ShadowOffset.y != 0.0f)) {
@@ -797,6 +806,9 @@ namespace Funke {
 			if (cmd.OutlineWidth > 0.0f && cmd.OutlineColor.a > 0.0f) {
 				Color outline = cmd.OutlineColor;
 				outline.a *= cmd.Tint.a;
+				if (!layout.Outlines.empty()) emit(0.0f, 0.0f, outline, false, true);
+				else {
+				// Glyphs without an outline of their own (the browser's) are drawn in a ring instead.
 				constexpr float k_Diagonal = 0.70710678f;
 				static constexpr float k_Ring[8][2] = {
 					{ 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f },
@@ -805,6 +817,7 @@ namespace Funke {
 				};
 				for (const auto& direction : k_Ring) {
 					emit(direction[0] * cmd.OutlineWidth, direction[1] * cmd.OutlineWidth, outline);
+				}
 				}
 			}
 			emit(0.0f, 0.0f, cmd.Tint, true);

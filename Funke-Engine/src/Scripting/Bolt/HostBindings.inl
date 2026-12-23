@@ -281,7 +281,8 @@
 						{ Decode<float>(bits), Decode<float>(bits >> 32) });
 					return 0;
 				}
-				return Pack(transform->Position.x, transform->Position.y);
+				const Vec2 position = ScriptTransform2D::GetCurrentWorld(*scene, entity, *transform).Position;
+				return Pack(position.x, position.y);
 			} catch (...) { return 0; }
 		}
 		template<> constexpr BoltHostFunction SlotBinding<&NativeBindings::Transform2D_GetPosition> = WorldPosition<false>;

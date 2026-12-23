@@ -466,6 +466,24 @@ namespace {
 	}
 }
 
+TEST_CASE("Character controller 3D: a trigger reports the velocity the character walks in with") {
+	auto scene = Scene::CreateDetachedScene("Character trigger speed");
+	Box(*scene, { 0, -0.5f, 0 }, { 40, 1, 40 });
+	Entity player = Character(*scene, Vec3(0.0f));
+	Controller(player).HasBody = true;
+	Entity zone = Box(*scene, { 2.0f, 1.0f, 0 }, Vec3(1.0f));
+	zone.GetComponent<BoxCollider3DComponent>().IsTrigger = true;
+	PhysicsWorld3D world;
+	Steps(*scene, world, 60, [&](int) { Controller(player).MoveVelocity = { 3.0f, 0.0f, 0.0f }; });
+	int enters = 0;
+	world.DispatchContacts([&](const Collision3D& hit, CollisionPhase3D phase) {
+		if (phase != CollisionPhase3D::Enter || !hit.IsTrigger) return;
+		++enters;
+		CHECK(hit.RelativeVelocity.x == doctest::Approx(hit.EntityB == player.GetHandle() ? 3.0f : -3.0f).epsilon(0.02));
+	});
+	CHECK(enters == 1);
+}
+
 TEST_CASE("Character controller 3D: a body makes it visible to queries, triggers and other controllers") {
 	auto scene = Scene::CreateDetachedScene("Character body");
 	Box(*scene, { 0, -0.5f, 0 }, { 40, 1, 40 });

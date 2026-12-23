@@ -27,21 +27,20 @@ struct FnkLightVolumes {
 // light and sky are weighted by weight, the share of the environment's light the volumes replace.
 struct FnkVolumeLight { light: vec3<f32>, sky: f32, weight: f32 };
 
-fn fnk_probeWord(probe: u32, word: u32) -> u32 {
-	let words = fnk_lightVolumes.probes[probe * 4u + (word >> 2u)];
-	return words[word & 3u];
-}
 
-fn fnk_probeBlocker(probe: u32, d: vec3<i32>) -> f32 {
-	let index = u32((d.x + 1) + 3 * (d.y + 1) + 9 * (d.z + 1));
-	let stored = f32((fnk_probeWord(probe, 6u + (index >> 2u)) >> ((index & 3u) * 8u)) & 255u);
+fn fnk_probeBlocker(near: vec4<u32>, far: vec4<u32>, index: u32) -> f32 {
+	// Words 6 .. 12 of the probe: near.zw, then far, then tail.x in near.x.
+	let word = index >> 2u;
+	let pair = select(select(select(near.xy, far.zw, word < 6u), far.xy, word < 4u), near.zw, word < 2u);
+	let stored = f32((select(pair.x, pair.y, (word & 1u) == 1u) >> ((index & 3u) * 8u)) & 255u);
 	return select(254.0 / 1.5 / max(stored, 1.0), 0.0, stored > 254.5);
 }
 
 // 1 where the probe sees a point `rel` cells away from it. The three stored neighbours around that direction span a plane
 // through the surfaces the probe sees there; a point beyond it lies behind the wall.
-fn fnk_probeVisibility(probe: u32, rel: vec3<f32>) -> f32 {
+fn fnk_probeVisibility(near: vec4<u32>, far: vec4<u32>, rel: vec3<f32>) -> f32 {
 	let a = abs(rel);
+	// Shorter forms with nested select() or scalar steps come out wrong from FXC, although each part is right on its own.
 	let s = select(vec3<i32>(1), vec3<i32>(-1), rel < vec3<f32>(0.0));
 	let axisX = vec3<i32>(s.x, 0, 0);
 	let axisY = vec3<i32>(0, s.y, 0);
@@ -54,8 +53,8 @@ fn fnk_probeVisibility(probe: u32, rel: vec3<f32>) -> f32 {
 	let high = max(a.x, max(a.y, a.z));
 	let low = min(a.x, min(a.y, a.z));
 	let middle = a.x + a.y + a.z - high - low;
-	let reach = (high - middle) * fnk_probeBlocker(probe, first) + (middle - low) * fnk_probeBlocker(probe, first + second)
-		+ low * fnk_probeBlocker(probe, s);
+	let reach = (high - middle) * fnk_probeBlocker(near, far, u32(13 + dot(first, vec3<i32>(1, 3, 9)))) + (middle - low) * fnk_probeBlocker(near, far, u32(13 + dot(first + second, vec3<i32>(1, 3, 9))))
+		+ low * fnk_probeBlocker(near, far, u32(13 + dot(s, vec3<i32>(1, 3, 9))));
 	return 1.0 - smoothstep(1.0, 1.3, reach);
 }
 
@@ -90,12 +89,14 @@ fn fnk_sampleLightVolume(volume: i32, local: vec3<f32>, normal: vec3<f32>, refle
 		known += trilinear;
 		// Probes behind the surface see the light of its other side.
 		let facing = dot(normalize((vec3<f32>(c) - g) * cell + vec3<f32>(1e-5)), normal) * 0.5 + 0.5;
-		let weight = trilinear * ((facing * facing + 0.2) * fnk_probeVisibility(probe, biased - vec3<f32>(c)) + 1e-4);
+		let second = fnk_lightVolumes.probes[probe * 4u + 1u];
+		let weight = trilinear * ((facing * facing + 0.2) * fnk_probeVisibility(vec4<u32>(tail.x, 0u, second.zw), fnk_lightVolumes.probes[probe * 4u + 2u], biased - vec3<f32>(c)) + 1e-4);
 		let xy = fnk_lightVolumes.probes[probe * 4u];
-		let z = fnk_lightVolumes.probes[probe * 4u + 1u].xy;
+		let z = second.xy;
 		// One axis per component.
 		let e = select(vec3<u32>(xy.xz, z.x), vec3<u32>(xy.yw, z.y), negative);
-		let scale = weight * normalSq * exp2(vec3<f32>(e >> vec3<u32>(27u)) - vec3<f32>(24.0));
+		// 2^(exponent - 24), built from its bits.
+		let scale = weight * normalSq * bitcast<vec3<f32>>(((e >> vec3<u32>(27u)) + vec3<u32>(103u)) << vec3<u32>(23u));
 		light += vec3<f32>(dot(vec3<f32>(e & vec3<u32>(511u)), scale), dot(vec3<f32>((e >> vec3<u32>(9u)) & vec3<u32>(511u)), scale),
 			dot(vec3<f32>((e >> vec3<u32>(18u)) & vec3<u32>(511u)), scale));
 		sky += weight * dot(vec3<f32>((tail.yyz >> skyShift) & vec3<u32>(255u)), reflectedSq);

@@ -1,0 +1,1 @@
+- **`Ray` accepts very short directions.** A direction shorter than about 0.000001 became zero, so every query with that ray missed (C# and Bolt).

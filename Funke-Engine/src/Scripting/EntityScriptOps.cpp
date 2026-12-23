@@ -59,6 +59,7 @@ namespace Funke::EntityScriptOps::detail {
 			return nullptr;
 		}
 		added->SetNativePtr(native);
+		added->SetCallbackMask(native->GetCallbackMask());
 		auto* language = ScriptHosts::Find(ScriptType::Native);
 		if (!language) {
 			added->Unbind();

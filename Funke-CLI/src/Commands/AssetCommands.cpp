@@ -372,7 +372,7 @@ namespace Funke::Cli {
 							const std::string& extension = m_GuidToExtension.at(*guid);
 							const bool valid = key == "controllerAsset"
 								? extension == ".animctrl"
-								: extension == ".anim" || extension == ".wav" || extension == ".mp3" || extension == ".flac";
+								: extension == ".anim" || extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac";
 							if (!valid) {
 								const char* expected = key == "controllerAsset" ? ".animctrl" : ".anim or audio";
 								Error(file, where + key + " " + std::to_string(*guid) + " is not a " + expected + " file (" + m_GuidToPath.at(*guid) + ")");

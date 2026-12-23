@@ -47,7 +47,7 @@ public sealed class Bindings
         return tree.Add(widget, label);
     }
 
-    /// <summary>A Segmented, Tabs, Dropdown or Radio choice showing the index in <paramref name="state"/>; the widget's
+    /// <summary>A Segmented, Tabs or Dropdown choice showing the index in <paramref name="state"/>; the widget's
     /// text lists the choices, one per line.</summary>
     public WidgetTree Choice(WidgetTree tree, Widget widget, State<int> state, ReadOnlySpan<char> choices, ReadOnlySpan<char> accessibleName = default)
     {

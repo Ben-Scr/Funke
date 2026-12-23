@@ -642,7 +642,7 @@ public class Entity : IEquatable<Entity>
     {
         slot = ScriptInstanceManager.TypeIdentity(type);
         if (InternalCalls.Entity_HasScript(ID, slot)) return true;
-        if (slot != type.Name && ScriptInstanceManager.IsUnambiguousScriptName(type.Name, type)
+        if (slot != type.Name && ScriptInstanceManager.IsUnambiguousScriptName(type)
             && InternalCalls.Entity_HasScript(ID, type.Name)) {
             slot = type.Name;
             return true;
@@ -716,7 +716,7 @@ public class Entity : IEquatable<Entity>
             Type type = typeof(T);
             string canonical = ScriptInstanceManager.TypeIdentity(type);
             return InternalCalls.Entity_RemoveScript(ID, canonical)
-                || (canonical != type.Name && ScriptInstanceManager.IsUnambiguousScriptName(type.Name, type)
+                || (canonical != type.Name && ScriptInstanceManager.IsUnambiguousScriptName(type)
                     && InternalCalls.Entity_RemoveScript(ID, type.Name));
         }
 

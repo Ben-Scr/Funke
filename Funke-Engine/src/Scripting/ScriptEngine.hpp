@@ -52,7 +52,7 @@ namespace Funke {
 		static void InvokeCollisionStay2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
 		static void InvokeCollisionExit2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
 		static void InvokeTrigger2D(uint32_t handle, int32_t phase, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, uint64_t selfColliderID, uint64_t otherColliderID);
-		static void InvokeCollision3D(uint32_t handle, int32_t phase, bool isTrigger, uint64_t selfEntityID, uint64_t otherEntityID, const Vec3& contactPoint, const Vec3& normal);
+		static void InvokeCollision3D(uint32_t handle, int32_t phase, bool isTrigger, uint64_t selfEntityID, uint64_t otherEntityID, const Vec3& contactPoint, const Vec3& normal, const Vec3& relativeVelocity);
 		static bool ClassExists(const std::string& className);
 		static bool ManagedTypeNamesMatch(const std::string& left, const std::string& right);
 		static std::string ResolveManagedTypeName(const std::string& className);

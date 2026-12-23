@@ -4,24 +4,20 @@
 #include "Components/General/Transform2DComponent.hpp"
 #endif
 
+#include <cmath>
+
 namespace Funke {
 #if FUNKE_WITH_2D
 	AABB AABB::FromTransform(const Transform2DComponent& transform) {
+		// A negative scale mirrors the entity; its bounds stay the same.
+		const Vec2 halfExtents{ std::abs(transform.Scale.x) * 0.5f, std::abs(transform.Scale.y) * 0.5f };
 		// Fast-path the rotation == 0 case (overwhelmingly common for sprites/particles).
-		// Skips IsAxisAligned's fmod + 5-element abs loop entirely.
 		if (transform.Rotation == 0.0f) {
-			const Vec2 halfExtents{ transform.Scale.x * 0.5f, transform.Scale.y * 0.5f };
 			return { transform.Position - halfExtents, transform.Position + halfExtents };
-		}
-		if (IsAxisAligned(transform.Rotation)) {
-			return AABB::Create(
-				Vec2(transform.Position.x, transform.Position.y),
-				Vec2(transform.Scale.x * 0.5f, transform.Scale.y * 0.5f)
-			);
 		}
 		return AABB::Create(
 			transform.Position,
-			transform.Scale * 0.5f,
+			halfExtents,
 			transform.GetRotationDegrees()
 		);
 	}

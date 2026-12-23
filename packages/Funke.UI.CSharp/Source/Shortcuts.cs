@@ -27,6 +27,10 @@ public readonly record struct KeyChord(KeyCode Key, bool Ctrl = false, bool Shif
                 case "shift": shift = true; continue;
                 case "alt" or "option": alt = true; continue;
             }
+            // Written by ToString in the language set now.
+            if (part.Equals(UiStrings.Get("key.ctrl"), StringComparison.OrdinalIgnoreCase)) { ctrl = true; continue; }
+            if (part.Equals(UiStrings.Get("key.shift"), StringComparison.OrdinalIgnoreCase)) { shift = true; continue; }
+            if (part.Equals(UiStrings.Get("key.alt"), StringComparison.OrdinalIgnoreCase)) { alt = true; continue; }
             if (key is not null || KeyOf(part) is not { } k) return false;
             key = k;
         }
@@ -63,7 +67,8 @@ public readonly record struct KeyChord(KeyCode Key, bool Ctrl = false, bool Shif
             case "pgdn" or "pgdown": return KeyCode.PageDown;
             case "plus": return KeyCode.Equal;
         }
-        return Enum.TryParse<KeyCode>(name, true, out var key) ? key : null;
+        // TryParse alone also takes numbers and lists of names.
+        return char.IsLetter(name[0]) && !name.Contains(',') && Enum.TryParse<KeyCode>(name, true, out var key) ? key : null;
     }
 
     public override string ToString()
@@ -73,6 +78,8 @@ public readonly record struct KeyChord(KeyCode Key, bool Ctrl = false, bool Shif
             >= KeyCode.A and <= KeyCode.Z => ((char)Key).ToString(),
             >= (KeyCode)'0' and <= (KeyCode)'9' => ((char)Key).ToString(),
             KeyCode.Equal => "=", KeyCode.Minus => "-", KeyCode.Comma => ",", KeyCode.Period => ".", KeyCode.Slash => "/",
+            KeyCode.Semicolon => ";", KeyCode.LeftBracket => "[", KeyCode.RightBracket => "]", KeyCode.Backslash => "\\",
+            KeyCode.GraveAccent => "`", KeyCode.Apostrophe => "'",
             _ => Key.ToString()
         };
         return $"{(Ctrl ? UiStrings.Get("key.ctrl") + "+" : "")}{(Shift ? UiStrings.Get("key.shift") + "+" : "")}{(Alt ? UiStrings.Get("key.alt") + "+" : "")}{key}";

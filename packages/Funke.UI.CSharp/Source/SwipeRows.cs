@@ -100,7 +100,8 @@ public sealed class SwipeRows
         int start = tree.Count;
         BuildRowCore(tree, parent, key, shape, content, trailing, leading);
         tree.ApplyStyles(start, styles);
-        tree.ApplyState(start, enabled, readOnly);
+        // Read-only is the container's alone: the controls inside are the app's.
+        tree.ApplyState(start, enabled, false);
     }
 
     private void BuildRowCore(WidgetTree tree, ulong parent, string key, Widget shape, ContentBuilder content,
@@ -155,6 +156,14 @@ public sealed class SwipeRows
         float dt = Ui.Step(ref clock, seconds);
         // A click to swallow comes in the same frame as the release that caused it.
         suppressClick = false;
+        if (active is not null && (!enabled || !rows.TryGetValue(active, out var held) || !Ui.Exists(canvas, Key(held.Slot, 0))))
+        {
+            // The release never comes: the row slides shut.
+            if (swiping && rows.TryGetValue(active, out held)) held.Target = 0;
+            if (swiping && OpenRow == active) OpenRow = null;
+            active = null;
+            swiping = false;
+        }
         foreach (var (key, row) in rows)
         {
             if (canvas.TryGetBounds(Key(row.Slot, 0), out var bounds) && bounds.Width > 0) row.Width = bounds.Width;
@@ -296,7 +305,8 @@ public sealed class SwipeRows
         if (full is not null && MathF.Abs(share) > .6f)
         {
             row.Target = share > 0 ? row.Width : -row.Width;
-            OpenRow = null;
+            // Still open for an app that keeps the row, so Close brings it back.
+            OpenRow = key;
             ActionInvoked?.Invoke(key, full.Key);
             Changed?.Invoke();
             return;

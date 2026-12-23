@@ -673,7 +673,8 @@ namespace Funke {
 		auto LayoutKey(const WidthConstraintComponent& c) { return std::tie(c.MinWidth, c.MaxWidth); }
 
 		auto LayoutKey(const TextRendererComponent& c) {
-			return std::tie(c.GetDisplayText(), c.FontAssetId, c.FontSize, c.LetterSpacing, c.LineSpacing, c.WrapMode, c.AutoSize);
+			return std::tie(c.GetDisplayText(), c.FontAssetId, c.FontSize, c.LetterSpacing, c.LineSpacing, c.WrapMode, c.AutoSize,
+				c.RichText, c.Bold, c.Italic);
 		}
 
 		template<class T>

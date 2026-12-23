@@ -76,6 +76,8 @@ namespace Funke {
 		auto& comp = scene->GetComponent<Type>(handle)
 	// ── Transform2D ─────────────────────────────────────────────────────
 
+	using ScriptTransform2D::ComputeWorldTransform2D;
+	using ScriptTransform2D::GetCurrentWorld;
 	using ScriptTransform2D::GetParentTransform;
 	using ScriptTransform2D::WorldPositionToLocal;
 
@@ -86,35 +88,6 @@ namespace Funke {
 		if (std::abs(parent->Scale.x) > 0.00001f) local.x /= parent->Scale.x;
 		if (std::abs(parent->Scale.y) > 0.00001f) local.y /= parent->Scale.y;
 		return local;
-	}
-
-	static Transform2DComponent ComputeWorldTransform2D(const Scene& scene, EntityHandle entity)
-	{
-		const auto& registry = scene.GetRegistry();
-		const auto* adapter = registry.ctx().find<Transform2DExternalAdapter>();
-		std::vector<const Transform2DComponent*> ancestors;
-		Transform2DComponent world;
-		for (int depth = 0; depth < 1024 && registry.valid(entity); ++depth) {
-			const auto* transform = registry.try_get<Transform2DComponent>(entity);
-			if (!transform) break;
-			// A clean physics body owns its world pose independently of its ancestors.
-			if (!transform->IsDirty() && adapter && adapter->GetState
-				&& adapter->GetState(registry, entity).OwnsWorldTransform) {
-				world.Position = transform->Position;
-				world.Rotation = transform->Rotation;
-				world.Scale = transform->Scale;
-				break;
-			}
-			ancestors.push_back(transform);
-			const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
-			entity = hierarchy ? hierarchy->Parent : entt::null;
-		}
-		for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it) {
-			world.Position = world.TransformPoint((*it)->LocalPosition);
-			world.Rotation += (*it)->LocalRotation;
-			world.Scale = Hadamard(world.Scale, (*it)->LocalScale);
-		}
-		return world;
 	}
 
 	// Entity.SetParent(worldPositionStays): keeps the Transform2D world pose across the reparent.
@@ -150,7 +123,8 @@ namespace Funke {
 	static void Funke_Transform2D_GetPosition(uint64_t entityID, float* outX, float* outY)
 	{
 		GET_COMPONENT(Transform2DComponent, entityID, (void)(*outX = 0, *outY = 0));
-		*outX = comp.Position.x; *outY = comp.Position.y;
+		const Vec2 position = GetCurrentWorld(*scene, handle, comp).Position;
+		*outX = position.x; *outY = position.y;
 	}
 
 	static void Funke_Transform2D_SetPosition(uint64_t entityID, float x, float y)
@@ -162,13 +136,13 @@ namespace Funke {
 	static float Funke_Transform2D_GetRotation(uint64_t entityID)
 	{
 		GET_COMPONENT(Transform2DComponent, entityID, 0.0f);
-		return comp.Rotation;
+		return GetCurrentWorld(*scene, handle, comp).Rotation;
 	}
 
 	static void Funke_Transform2D_SetRotation(uint64_t entityID, float rotation)
 	{
 		GET_COMPONENT(Transform2DComponent, entityID, );
-		if (const Transform2DComponent* parent = GetParentTransform(*scene, handle)) {
+		if (const auto parent = GetParentTransform(*scene, handle)) {
 			comp.LocalRotation = rotation - parent->Rotation;
 		}
 		else {
@@ -181,14 +155,16 @@ namespace Funke {
 	static void Funke_Transform2D_GetScale(uint64_t entityID, float* outX, float* outY)
 	{
 		GET_COMPONENT(Transform2DComponent, entityID, (void)(*outX = 1, *outY = 1));
-		*outX = comp.Scale.x; *outY = comp.Scale.y;
+		const Vec2 scale = GetCurrentWorld(*scene, handle, comp).Scale;
+		*outX = scale.x; *outY = scale.y;
 	}
 
 	static void Funke_Transform2D_SetScale(uint64_t entityID, float x, float y)
 	{
 		GET_COMPONENT(Transform2DComponent, entityID, );
 		const Vec2 worldScale{ x, y };
-		comp.LocalScale = WorldScaleToLocal(GetParentTransform(*scene, handle), worldScale);
+		const auto parent = GetParentTransform(*scene, handle);
+		comp.LocalScale = WorldScaleToLocal(parent ? &*parent : nullptr, worldScale);
 		comp.Scale = worldScale;
 		comp.MarkDirty();
 	}
@@ -213,7 +189,7 @@ namespace Funke {
 		GET_COMPONENT(Transform2DComponent, entityID, );
 		const Vec2 localPosition{ x, y };
 		comp.LocalPosition = localPosition;
-		if (const Transform2DComponent* parent = GetParentTransform(*scene, handle)) {
+		if (const auto parent = GetParentTransform(*scene, handle)) {
 			comp.Position = parent->TransformPoint(localPosition);
 		}
 		else {
@@ -233,7 +209,7 @@ namespace Funke {
 		GET_COMPONENT(Transform2DComponent, entityID, );
 		comp.LocalRotation = rotation;
 		comp.Rotation = rotation;
-		if (const Transform2DComponent* parent = GetParentTransform(*scene, handle)) {
+		if (const auto parent = GetParentTransform(*scene, handle)) {
 			comp.Rotation += parent->Rotation;
 		}
 		comp.MarkDirty();
@@ -250,7 +226,7 @@ namespace Funke {
 		GET_COMPONENT(Transform2DComponent, entityID, );
 		const Vec2 localScale{ x, y };
 		comp.LocalScale = localScale;
-		if (const Transform2DComponent* parent = GetParentTransform(*scene, handle)) {
+		if (const auto parent = GetParentTransform(*scene, handle)) {
 			comp.Scale = Hadamard(parent->Scale, localScale);
 		}
 		else {

@@ -436,6 +436,59 @@ TEST_CASE("FunkeProject round-trips texture quality and anti-aliasing by name") 
 	}
 }
 
+TEST_CASE("Phones get lighter graphics defaults unless the project sets its own") {
+	TempProjectDirectory dir("FunkeMobileGraphics_");
+	const std::string file = Path::Combine(dir.Root.string(), "project.json");
+	const std::string graphics = R"("graphics":{"antiAliasing":"MSAA4x","shadowQuality":"High","shadowDistance":70,"shadowCascades":3,)"
+		R"("softShadows":"High","volumetricFog":"High","hdrSceneColor":true,"ambientOcclusion":"High","screenSpaceReflections":"High",)"
+		R"("indirectDiffuse":"High","maxLights":24,"renderScale":0.8})";
+
+	REQUIRE(File::WriteAllText(file, R"({"name":"Mobile",)" + graphics + "}"));
+	FunkeProject project = FunkeProject::Load(dir.Root.string());
+	CHECK_FALSE(project.MobileGraphics.has_value());
+	GraphicsSettings expected = project.Graphics;
+	expected.AntiAliasing = AntiAliasingMode::Off;
+	expected.PostProcessingQuality = PostProcessingQualityLevel::Low;
+	expected.ShadowQuality = ShadowQualityLevel::Medium;
+	expected.ShadowCascades = 1;
+	expected.SoftShadows = SoftShadowsQualityLevel::Off;
+	expected.VolumetricFog = VolumetricFogQualityLevel::Off;
+	expected.HdrSceneColor = false;
+	expected.AmbientOcclusion = AmbientOcclusionQualityLevel::Off;
+	expected.ScreenSpaceReflections = ScreenSpaceReflectionsQualityLevel::Off;
+	expected.IndirectDiffuse = IndirectDiffuseQualityLevel::Off;
+	expected.AnisotropicFiltering = AnisotropicFilteringLevel::X2;
+	CHECK(project.ResolveMobileGraphics() == expected);
+	CHECK(project.Graphics.AntiAliasing == AntiAliasingMode::MSAA4x);
+
+	// Never raises what the project already keeps low, and leaves FXAA alone.
+	GraphicsSettings low;
+	low.ShadowQuality = ShadowQualityLevel::Off;
+	low.AnisotropicFiltering = AnisotropicFilteringLevel::Off;
+	low.AntiAliasing = AntiAliasingMode::FXAA;
+	CHECK(MakeMobileGraphicsSettings(low).ShadowQuality == ShadowQualityLevel::Off);
+	CHECK(MakeMobileGraphicsSettings(low).AnisotropicFiltering == AnisotropicFilteringLevel::Off);
+	CHECK(MakeMobileGraphicsSettings(low).AntiAliasing == AntiAliasingMode::FXAA);
+
+	// Own values win; keys that are left out keep the automatic ones, and both blocks survive a save.
+	REQUIRE(File::WriteAllText(file, R"({"name":"Mobile",)" + graphics + R"(,"mobileGraphics":{"antiAliasing":"MSAA4x","shadowDistance":30}})"));
+	project = FunkeProject::Load(dir.Root.string());
+	expected.AntiAliasing = AntiAliasingMode::MSAA4x;
+	expected.ShadowDistance = 30.0f;
+	CHECK(project.ResolveMobileGraphics() == expected);
+	const GraphicsSettings desktop = project.Graphics;
+	REQUIRE(project.Save());
+	project = FunkeProject::Load(dir.Root.string());
+	CHECK(project.ResolveMobileGraphics() == expected);
+	CHECK(project.Graphics == desktop);
+
+	REQUIRE(File::WriteAllText(file, R"({"name":"Mobile","mobileGraphics":{"antiAliasing":1}})"));
+	FunkeProject rejected;
+	std::string error;
+	CHECK_FALSE(FunkeProject::TryLoad(dir.Root.string(), rejected, &error));
+	CHECK(error.find("mobileGraphics.antiAliasing") != std::string::npos);
+}
+
 TEST_CASE("Render settings quality bindings read defaults and report NotInitialized without an application") {
 	REQUIRE(Application::GetInstance() == nullptr);
 	NativeBindings bindings{};

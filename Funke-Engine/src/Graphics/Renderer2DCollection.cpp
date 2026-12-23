@@ -120,9 +120,6 @@ namespace Funke {
 			if (rotation == 0.0f) {
 				return { position - halfExtents, position + halfExtents };
 			}
-			if (AABB::IsAxisAligned(rotation)) {
-				return AABB::Create(position, halfExtents);
-			}
 			return AABB::Create(position, halfExtents, Degrees(rotation));
 		}
 

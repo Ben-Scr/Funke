@@ -144,7 +144,7 @@ def main() -> int:
     arguments = list(args.argument)
     required_markers = [STABLE_MARKER, RESOURCE_MARKER]
     originals: dict[Path, bytes] = {}
-    ui_editor = args.editor_project and binary.stem == "Funke-UIEditor"
+    ui_editor = args.editor_project and binary.stem == "Funke-Editor"
     # Maximizing needs a window manager, which Xvfb alone does not have.
     window_manager = shutil.which("openbox") if sys.platform == "linux" else None
     if ui_editor and (window_manager or sys.platform != "linux"):

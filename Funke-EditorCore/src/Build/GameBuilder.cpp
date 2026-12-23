@@ -9,6 +9,7 @@
 #endif
 #include "Assets/AssetBundle.hpp"
 #include "Core/EngineModules.hpp"
+#include "Core/PackageHost.hpp"
 #include "Serialization/SceneSerializerStorage.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
@@ -170,6 +171,13 @@ namespace Funke::GameBuilder {
 			}
 		}
 
+		bool Differs(const std::filesystem::path& src, const std::filesystem::path& dest) {
+			std::error_code error;
+			return !std::filesystem::exists(dest, error)
+				|| std::filesystem::last_write_time(src) != std::filesystem::last_write_time(dest)
+				|| std::filesystem::file_size(src) != std::filesystem::file_size(dest);
+		}
+
 		struct DirectoryCopyResult {
 			int Copied = 0;
 			std::string Error;
@@ -178,7 +186,7 @@ namespace Funke::GameBuilder {
 		};
 
 		DirectoryCopyResult CopyDirIncremental(const std::filesystem::path& srcDirInput,
-			const std::filesystem::path& destDirInput)
+			const std::filesystem::path& destDirInput, bool replaceOlder = false)
 		{
 			DirectoryCopyResult result;
 			const std::filesystem::path srcDir = ToExtendedLengthPath(srcDirInput);
@@ -201,7 +209,7 @@ namespace Funke::GameBuilder {
 					if (std::filesystem::is_directory(status)) {
 						std::filesystem::create_directories(dest);
 					}
-					else if (std::filesystem::is_regular_file(status) && NeedsCopy(entry.path(), dest)) {
+					else if (std::filesystem::is_regular_file(status) && (replaceOlder ? Differs(entry.path(), dest) : NeedsCopy(entry.path(), dest))) {
 						copies.Add(entry.path(), dest);
 						result.Copied++;
 					}
@@ -226,7 +234,7 @@ namespace Funke::GameBuilder {
 		// Folders are created only for files that pass, so a fully filtered folder leaves no empty shell.
 		FilteredCopyResult CopyDirIncrementalFiltered(const std::filesystem::path& srcDirInput,
 			const std::filesystem::path& destDirInput,
-			const std::function<bool(const std::filesystem::path& rel)>& includeFile)
+			const std::function<bool(const std::filesystem::path& rel)>& includeFile, bool replaceOlder = false)
 		{
 			FilteredCopyResult result;
 			const std::filesystem::path srcDir = ToExtendedLengthPath(srcDirInput);
@@ -257,7 +265,7 @@ namespace Funke::GameBuilder {
 						continue;
 					}
 					auto dest = destDir / rel;
-					if (std::filesystem::is_regular_file(status) && NeedsCopy(it->path(), dest)) {
+					if (std::filesystem::is_regular_file(status) && (replaceOlder ? Differs(it->path(), dest) : NeedsCopy(it->path(), dest))) {
 						const auto parent = dest.parent_path();
 						if (parent != lastParent) {
 							std::filesystem::create_directories(parent);
@@ -954,7 +962,7 @@ namespace Funke::GameBuilder {
 			std::vector<GroupEntry> groupEntries(dir.Count);
 			for (std::size_t i = 0; i < entries.size(); ++i) {
 				const IcoEntry& e = entries[i];
-				if (e.ImageOffset + e.BytesInRes > icoBytes.size()) {
+				if (static_cast<std::uint64_t>(e.ImageOffset) + e.BytesInRes > icoBytes.size()) {
 					::EndUpdateResourceA(hUpdate, TRUE);
 					return "ico entry out of bounds";
 				}
@@ -1955,8 +1963,9 @@ namespace Funke::GameBuilder {
 
 					const std::filesystem::path destinationDirectory =
 						std::filesystem::path(manifest->PackageDir) / "Bin" / GetPackageBinaryFolderName();
+					// The folder is shared by all configurations, so a newer file there may come from another one.
 					const DirectoryCopyResult packageCopy =
-						CopyDirIncremental(sourceDirectory, destinationDirectory);
+						CopyDirIncremental(sourceDirectory, destinationDirectory, true);
 					if (!packageCopy.Succeeded()) {
 						FNK_ERROR_TAG("Build", "Failed to stage managed project package '{}': {}",
 							manifest->Name, packageCopy.Error);
@@ -2542,9 +2551,13 @@ namespace Funke::GameBuilder {
 					FNK_INFO_TAG("Build", "FunkeAssets: {} file(s) copied, {} unused skipped ({:.1f} MB)",
 						funkeAssetsCopy.Copied, funkeAssetsCopy.Skipped,
 						static_cast<double>(funkeAssetsCopy.SkippedBytes) / (1024.0 * 1024.0));
-					// Incremental copy: a project file replaces the staged engine file only when it is newer (edited).
+					// A project file replaces the engine's only when it is newer (edited). Compared with the engine's own file:
+					// outside Windows the staged copy carries the time of this build and would always win.
 					if (!c.FunkeAssetsOverrides.empty()) {
-						const FilteredCopyResult overrideCopy = CopyDirIncrementalFiltered(c.FunkeAssetsOverrides, c.ContentDir / "FunkeAssets", shipsBuiltIn);
+						const FilteredCopyResult overrideCopy = CopyDirIncrementalFiltered(c.FunkeAssetsOverrides, c.ContentDir / "FunkeAssets",
+							[&](const std::filesystem::path& rel) {
+								return shipsBuiltIn(rel) && NeedsCopy(Path::FromUtf8(c.FunkeAssetsOverrides) / rel, Path::FromUtf8(c.FunkeAssetsSource) / rel);
+							}, true);
 						if (!overrideCopy.Succeeded()) {
 							FNK_ERROR_TAG("Build", "Failed to copy the project's FunkeAssets overrides: {}", overrideCopy.Error);
 							c.Fail("FunkeAssets staging failed");
@@ -2687,6 +2700,16 @@ namespace Funke::GameBuilder {
 					if (!c.CopyRequired(src, dst, nativeFileName)) return false;
 					if (!c.CopyRequired(sourceDirectory / nativeAbiFileName,
 						dst.parent_path() / nativeAbiFileName, nativeAbiFileName)) return false;
+					// The player would skip the package at start, and the game would run without it.
+					std::string engineSha256;
+					std::string mismatch;
+					if (!Hash::Sha256OfFile(c.RuntimeOutputDirectory / GetEngineRuntimeFilename(), engineSha256, mismatch)
+						|| !PackageHostDetail::ValidateNativePackageCompatibility(src, engineSha256, mismatch)) {
+						FNK_ERROR_TAG("Build", "Native package '{}' does not fit the exported engine: {}. Build again; if engine "
+							"sources changed during this build, wait until those changes are finished.", packageName, mismatch);
+						c.Fail("Native package does not match the engine");
+						return false;
+					}
 					copiedPackages++;
 
 #if defined(FNK_PLATFORM_WINDOWS)
@@ -2827,9 +2850,13 @@ namespace Funke::GameBuilder {
 					return false;
 				}
 				std::error_code contentError;
-				std::filesystem::remove_all(c.ContentDir, contentError);
+				std::filesystem::remove_all(ToExtendedLengthPath(c.ContentDir), contentError);
+				if (contentError) {
+					c.Fail("Could not remove the staged game content: " + contentError.message());
+					return false;
+				}
 				if (!c.BoltSources.empty()) {
-	                std::filesystem::remove_all(c.OutDir / ".funke-bolt", contentError);
+	                std::filesystem::remove_all(ToExtendedLengthPath(c.OutDir / ".funke-bolt"), contentError);
 	                if (contentError) {
 	                    c.Fail("Could not remove staged Bolt compiler inputs: " + contentError.message());
 	                    return false;

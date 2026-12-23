@@ -91,7 +91,7 @@ namespace Funke {
         Vec4 Margin{ 0.0f, 0.0f, 0.0f, 0.0f };
 
         // Drawn under the glyphs, sized in text pixels (FontSize units) and faded with Color's alpha.
-        // Outline: copies of the text in a ring of OutlineWidth, 0 = off. Shadow: one copy at ShadowOffset (+y up), (0,0) = off.
+        // Outline: every letter grown by OutlineWidth, equally wide on all sides, 0 = off. Shadow: one copy at ShadowOffset (+y up), (0,0) = off.
         float OutlineWidth = 0.0f;
         Funke::Color OutlineColor{ 0.0f, 0.0f, 0.0f, 1.0f };
         Vec2 ShadowOffset{ 0.0f, 0.0f };

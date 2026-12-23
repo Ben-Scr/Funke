@@ -1,6 +1,6 @@
-# Funke UI Editor (`Funke-UIEditor`)
+# Funke Editor (`Funke-Editor`)
 
-`Funke-UIEditor` is the editor that the Launcher and `funke open` open on Windows, macOS and Linux. It replaces the ImGui editor `Funke-Editor`, which was removed in December 2026.
+`Funke-Editor` is the editor that the Launcher and `funke open` open on Windows, macOS and Linux. Its source is in `Funke-UIEditor/`. It replaces the earlier ImGui editor of the same name, which was removed in December 2026.
 
 It is a C++ application that draws its whole interface with the [Funke.UI](../Packages/Funke-UI.md) package. The UI is native C++. Projects with C# enabled use the .NET scripting host to compile scripts and load their field definitions. It opens a project and one scene, shows it through camera textures, and the panels read and edit the live scene.
 
@@ -523,17 +523,17 @@ Each change is written to the profile's `BuildProfiles/<name>.build` file at onc
 
 ```powershell
 scripts\dev\Build.ps1 UIEditor
-bin\Release-windows-x86_64\Funke-UIEditor\Funke-UIEditor.exe --project C:\path\to\MyGame --scene SampleScene
+bin\Release-windows-x86_64\Funke-Editor\Funke-Editor.exe --project C:\path\to\MyGame --scene SampleScene
 ```
 
-The build copies the native Funke.UI package beside the executable. On macOS, generate the Makefiles with `scripts/Setup.sh` and build the `Funke-UIEditor` target with `make config=release Funke-UIEditor`. The macOS target uses Cocoa for native file drags.
+The build copies the native Funke.UI package beside the executable. On macOS, generate the Makefiles with `scripts/Setup.sh` and build the `Funke-Editor` target with `make config=release Funke-Editor`. The macOS target uses Cocoa for native file drags.
 
 ## Command line
 
 For a single export, run the following from the editor's binary folder.
 
 ```powershell
-.\Funke-UIEditor.exe --project="C:\Games\Example" --build --build-profile=Windows --build-output="C:\Games\Example\Builds\Windows"
+.\Funke-Editor.exe --project="C:\Games\Example" --build --build-profile=Windows --build-output="C:\Games\Example\Builds\Windows"
 ```
 
 The editor opens the startup scene, builds through the same game builder as the Build window, and exits with code 0 on success or 1 on build failure. It does not launch the game or open the output folder. The profile and output overrides apply only to this run.
@@ -557,7 +557,7 @@ Both `--name value` and `--name=value` work. The engine's [scripted-run options]
 Example of an automated check:
 
 ```powershell
-Funke-UIEditor.exe --project <copy> --background --select Crate --screenshot shot.png --screenshot-after 3
+Funke-Editor.exe --project <copy> --background --select Crate --screenshot shot.png --screenshot-after 3
 ```
 
 ## Architecture

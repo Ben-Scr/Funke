@@ -1,0 +1,1 @@
+- New skill `game-test-budget`: agents run only the few checks a change can break, prefer asserted fixed-step runs over long playthroughs, and leave the full set for releases.

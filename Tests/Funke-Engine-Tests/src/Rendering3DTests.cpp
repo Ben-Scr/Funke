@@ -1,3 +1,4 @@
+#include <random>
 #include <doctest/doctest.h>
 #include "Components/General/NameComponent.hpp"
 #include "GpuTestEvidence.hpp"
@@ -99,6 +100,53 @@ TEST_CASE("Large-coordinate rendering preserves camera children and submillimete
         const auto moved = Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, eye);
         CHECK(moved[3].x - cameraWorld[3].x == doctest::Approx(0.0002).epsilon(0.00001));
     }
+}
+
+TEST_CASE("World version changes exactly when the world matrix is rebuilt") {
+    auto scene = Scene::CreateDetachedScene("WorldVersion");
+    Entity parent = scene->CreateEmptyEntity(), child = scene->CreateEmptyEntity(), other = scene->CreateEmptyEntity();
+    for (Entity* entity : { &parent, &child, &other }) entity->AddComponent<Transform3DComponent>();
+    child.GetComponent<Transform3DComponent>().Position = { 1.0f, 0.0f, 0.0f };
+    child.SetParent(parent);
+    Transform3DHierarchySystem::Propagate(*scene);
+    const auto version = [](Entity& entity) { return entity.GetComponent<Transform3DComponent>().WorldVersion; };
+    const uint32_t parentBefore = version(parent), childBefore = version(child), otherBefore = version(other);
+    CHECK(parentBefore != 0);
+    CHECK(childBefore != 0);
+    CHECK(otherBefore != 0);
+    Transform3DHierarchySystem::Propagate(*scene);
+    CHECK(version(parent) == parentBefore);
+    CHECK(version(child) == childBefore);
+    parent.GetComponent<Transform3DComponent>().Position.x = 5.0f;
+    Transform3DHierarchySystem::Propagate(*scene);
+    CHECK(version(parent) != parentBefore);
+    CHECK(version(child) != childBefore);
+    CHECK(version(other) == otherBefore);
+}
+
+TEST_CASE("Light probe faces skip only boxes that none of their pixels can show") {
+	CHECK(GetCubeFacesSeeingBox({ 10, 0, 0 }, glm::vec3(1), 100.0f) == 0b000001);
+	CHECK(GetCubeFacesSeeingBox({ 0, 0, -10 }, glm::vec3(1), 100.0f) == 0b100000);
+	CHECK(GetCubeFacesSeeingBox({ 10, 10, 0 }, glm::vec3(1), 100.0f) == 0b000101);
+	CHECK(GetCubeFacesSeeingBox({ 0, 0, 0 }, glm::vec3(1), 100.0f) == 0b111111);
+	CHECK(GetCubeFacesSeeingBox({ 200, 0, 0 }, glm::vec3(1), 100.0f) == 0);
+
+	// Every point of a box lies in the face of its largest axis; that face must be set.
+	uint32_t seed = 1;
+	auto random = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 8) / 8388608.0f - 1.0f; };
+	int missed = 0;
+	for (int box = 0; box < 2000; ++box) {
+		const glm::vec3 center = glm::vec3(random(), random(), random()) * 20.0f;
+		const glm::vec3 extent = glm::abs(glm::vec3(random(), random(), random())) * 6.0f;
+		const uint8_t faces = GetCubeFacesSeeingBox(center, extent, 100.0f);
+		for (int i = 0; i < 20; ++i) {
+			const glm::vec3 point = center + extent * glm::vec3(random(), random(), random());
+			const glm::vec3 size = glm::abs(point);
+			const int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+			missed += !(faces >> (axis * 2 + (point[axis] < 0.0f ? 1 : 0)) & 1);
+		}
+	}
+	CHECK(missed == 0);
 }
 
 TEST_CASE("Early mesh culling preserves off-camera shadow casters and unbounded vertex displacement") {
@@ -1534,6 +1582,26 @@ namespace {
 					target.ReadPixelsRGBA8(pixels);
 					OutlineCorrect &= GpuTestEvidence::Compare("outline-msaa", 64, 64, pixels, expected);
 					view.Outline = nullptr;
+
+					// MSAA draws the sky and the meshes in one pass; pixel-aligned cubes must come out as without it.
+					view.Environment.Background = CameraBackground::Skybox;
+					view.Environment.SkyTop = view.Environment.SkyHorizon = view.Environment.SkyGround = Color(1, 0, 1, 1);
+					std::vector<uint8_t> images[2];
+					for (int multisampled = 0; multisampled < 2; ++multisampled) {
+						settings.AntiAliasing = multisampled ? AntiAliasingMode::MSAA4x : AntiAliasingMode::Off;
+						renderer.SetGraphicsSettings(settings);
+						clear();
+						if (renderer.BeginPostProcess(nullptr, Color(0, 0, 1, 1)) != (multisampled == 1)) return;
+						renderer.RenderSky(view, scene.get());
+						renderer.RenderScene(*scene, view);
+						if (multisampled) renderer.EndPostProcess();
+						target.ReadPixelsRGBA8(images[multisampled]);
+					}
+					auto sky = GpuTestEvidence::Solid(64, 64, { 255, 0, 255, 255 });
+					GpuTestEvidence::Rectangle(sky, 64, 48, 24, 56, 40, { 0, 255, 0, 255 });
+					GpuTestEvidence::Rectangle(sky, 64, 16, 16, 48, 48, { 255, 0, 0, 255 });
+					SkyCorrect = GpuTestEvidence::Compare("sky-direct", 64, 64, images[0], sky)
+						&& GpuTestEvidence::Compare("sky-msaa", 64, 64, images[1], sky);
 				}
 				if (m_Precision) {
 					PrecisionCorrect = true;
@@ -1563,6 +1631,7 @@ namespace {
 		bool SpriteCorrect = false;
 		bool DepthCorrect = false;
 		bool OutlineCorrect = false;
+		bool SkyCorrect = false;
 		bool PrecisionCorrect = false;
 	private:
 		bool m_Preflight;
@@ -1709,6 +1778,7 @@ TEST_CASE("GPU fixed sprite and mesh depth readbacks" * doctest::skip(!GpuTestEv
 	CHECK(application.SpriteCorrect);
 	CHECK(application.DepthCorrect);
 	CHECK(application.OutlineCorrect);
+	CHECK(application.SkyCorrect);
 }
 
 TEST_CASE("GPU sprite buffer windows preserve alpha masks and all instances" * doctest::skip(!GpuTestEvidence::Requested())) {
@@ -3307,6 +3377,49 @@ TEST_CASE("Shadow cascades split the shadow distance by fixed shares and one cas
 	for (int i = 1; i < 4; ++i) CHECK(four.Cascades[i - 1].TexelWorldSize < four.Cascades[i].TexelWorldSize);
 	CHECK(Lighting3D::ComputeShadowCascades(view, projection, light, 200.0f, 9, 1024).Count == 4);
 	CHECK(Lighting3D::ComputeShadowCascades(view, projection, light, 200.0f, 0, 1024).Count == 1);
+}
+
+TEST_CASE("Shadow caster regions keep every caster whose shadow the view can show") {
+	std::mt19937 random(7);
+	auto pick = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
+	int missed = 0, rejected = 0;
+	for (int view = 0; view < 60; ++view) {
+		const glm::vec3 eye(pick(-20.0f, 20.0f), pick(0.0f, 20.0f), pick(-20.0f, 20.0f));
+		const glm::mat4 cameraView = glm::lookAt(eye, eye + glm::vec3(pick(-1.0f, 1.0f), pick(-0.9f, 0.9f), pick(0.1f, 1.0f)), glm::vec3(0, 1, 0));
+		Camera3DComponent camera;
+		const glm::mat4 projection = camera.GetProjectionMatrix(16.0f / 9.0f);
+		const glm::vec3 light = view == 0 ? glm::vec3(0, -1, 0) : glm::normalize(glm::vec3(pick(-1.0f, 1.0f), pick(-1.0f, -0.1f), pick(-1.0f, 1.0f)));
+		const glm::vec3 side = glm::normalize(glm::cross(light, std::abs(light.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0)));
+		const glm::vec3 up = glm::cross(side, light);
+		const Lighting3D::ShadowCascadeSet cascades = Lighting3D::ComputeShadowCascades(cameraView, projection, light, 80.0f, 3, 1024);
+		const glm::mat4 toWorld = glm::inverse(projection * cameraView);
+		const float filter = pick(0.0f, 1.5f);
+		for (int cascade = 0; cascade < cascades.Count; ++cascade) {
+			const Lighting3D::ShadowCasterRegion region = Lighting3D::ComputeShadowCasterRegion(cameraView, projection, light, cascades, cascade, filter);
+			REQUIRE(region.Count > 0);
+			for (int i = 0; i < 200; ++i) {
+				// A visible point of this cascade, then a caster anywhere on the way to the light, within the filter's reach.
+				const glm::vec2 ndc(pick(-1.0f, 1.0f), pick(-1.0f, 1.0f));
+				glm::vec4 nearPoint = toWorld * glm::vec4(ndc, 0.0f, 1.0f), farPoint = toWorld * glm::vec4(ndc, 1.0f, 1.0f);
+				const glm::vec3 from = glm::vec3(nearPoint) / nearPoint.w;
+				const glm::vec3 ray = glm::normalize(glm::vec3(farPoint) / farPoint.w - from);
+				const glm::vec3 shaded = from + ray * pick(0.0f, std::max(cascades.Cascades[cascade].FarDistance - glm::length(from - eye), 0.0f));
+				const float turn = pick(0.0f, 6.2831853f);
+				const glm::vec3 caster = shaded - light * pick(0.0f, 60.0f) + (side * std::cos(turn) + up * std::sin(turn)) * pick(0.0f, filter);
+				const glm::vec3 extent(pick(0.0f, 2.0f), pick(0.0f, 2.0f), pick(0.0f, 2.0f));
+				const glm::vec3 center = caster + extent * glm::vec3(pick(-1.0f, 1.0f), pick(-1.0f, 1.0f), pick(-1.0f, 1.0f));
+				// Float rounding only.
+				missed += !region.Contains(center, extent + glm::vec3(1e-3f));
+				// Behind everything visible, seen from the light.
+				rejected += !region.Contains(shaded + light * 400.0f, extent);
+			}
+		}
+	}
+	CHECK(missed == 0);
+	CHECK(rejected == 60 * 3 * 200);
+
+	// Without a light or cascade nothing is left out.
+	CHECK(Lighting3D::ComputeShadowCasterRegion(glm::mat4(1.0f), glm::mat4(1.0f), glm::vec3(0.0f), {}, 0, 0.0f).Contains(glm::vec3(1e6f), glm::vec3(0.0f)));
 }
 
 TEST_CASE("Shadow cascade selection blends the last tenth of a cascade into the next") {

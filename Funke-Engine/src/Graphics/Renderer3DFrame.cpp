@@ -133,25 +133,6 @@ namespace Funke {
 			}
 		}
 
-		// An empty pass whose store resolves the multisampled colour into destination (same size and format).
-		void ResolveMultisampled(const Framebuffer& source, const wgpu::TextureView& destination) {
-			const auto look = WebGPUBackend::LookupFramebufferByFboId(source.GetBackendId());
-			wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
-			if (!look.Valid || look.SampleCount <= 1 || !destination || !encoder) return;
-			wgpu::RenderPassColorAttachment attachment{};
-			attachment.view = look.ColorView;
-			attachment.resolveTarget = destination;
-			attachment.loadOp = wgpu::LoadOp::Load;
-			attachment.storeOp = wgpu::StoreOp::Discard;
-			attachment.depthSlice = wgpu::kDepthSliceUndefined;
-
-			wgpu::RenderPassDescriptor desc{};
-			desc.label = "renderer3d-msaa-resolve";
-			desc.colorAttachmentCount = 1;
-			desc.colorAttachments = &attachment;
-			encoder.BeginRenderPass(&desc).End();
-		}
-
 		// Use the main directional light for the sun disc when available.
 		bool FindMainDirectionalLight(std::span<Scene* const> scenes, glm::vec3& outDirection, Color& outColor) {
 			for (const Scene* scene : scenes) {
@@ -227,7 +208,7 @@ namespace Funke {
 		if (WebGPUBackend::GetCachedViewport(x, y, width, height) && width > 0 && height > 0) {
 			return static_cast<float>(width) / static_cast<float>(height);
 		}
-		const auto target = WebGPUBackend::BeginRenderToCurrentTarget();
+		const auto target = WebGPUBackend::BeginRenderToCurrentTarget(true);
 		if (target.Valid && target.Height > 0) {
 			return static_cast<float>(target.Width) / static_cast<float>(target.Height);
 		}
@@ -303,18 +284,26 @@ namespace Funke {
 		RenderApi::BindFramebuffer(msaaTarget ? *msaaTarget : *state.SceneFbo);
 		// A direct resolve keeps the caller's viewport (letterbox) so the image lands where it would without MSAA.
 		if (intermediate) RenderApi::SetViewport(0, 0, width, height);
-		const Color savedClear = RenderApi::GetClearColor();
-		RenderApi::SetClearColor(clearColor);
-		RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
-		RenderApi::SetClearColor(savedClear);
+		if (msaaTarget) state.ScenePass.Begin(WebGPUBackend::BeginRenderToCurrentTarget(true), clearColor, [this] { DrawQueuedSky(); });
+		else {
+			const Color savedClear = RenderApi::GetClearColor();
+			RenderApi::SetClearColor(clearColor);
+			RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+			RenderApi::SetClearColor(savedClear);
+		}
 		m_OwnDepthNeedsClear = true;
 		return true;
+	}
+
+	MultisampledScenePass* Renderer3D::QueuedScenePass(const WebGPUBackend::CurrentTargetInfo& target) const {
+		return m_PostProcess && m_PostProcess->Active && m_PostProcess->ScenePass.Covers(target) ? &m_PostProcess->ScenePass : nullptr;
 	}
 
 	void Renderer3D::EndPostProcess() {
         Diagnostics::DebugStats::Scope debugTiming(Diagnostics::DebugStats::Timing::RenderCpu);
 		if (!m_PostProcess || !m_PostProcess->Active) return;
 		PostProcessState& state = *m_PostProcess;
+		DrawQueuedSky();
 		state.Active = false;
 		const WebGPUBackend::CurrentTargetInfo target = state.CallerTarget;
 		if (state.Intermediate) {
@@ -325,7 +314,9 @@ namespace Funke {
 		if (state.Msaa) {
 			const wgpu::TextureView destination = state.Intermediate
 				? WebGPUBackend::LookupFramebufferByFboId(state.SceneFbo->GetBackendId()).ColorView : target.ColorView;
-			ResolveMultisampled(*state.Msaa, destination);
+			// The fog and custom effects sample the multisampled depth.
+			state.ScenePass.Resolve(destination, state.Intermediate
+				&& (state.Fog.Traced || (state.Settings && state.Settings->HasCustomEffect())));
 			state.Msaa = nullptr;
 		}
 		if (state.Intermediate) {
@@ -384,7 +375,7 @@ namespace Funke {
 		if (!m_IsInitialized || !m_Gpu) return;
 		auto* gui = Application::GetInstance()->GetGuiRenderer();
 		if (!gui) return;
-		const auto target = WebGPUBackend::BeginRenderToCurrentTarget();
+		const auto target = WebGPUBackend::BeginRenderToCurrentTarget(true);
 		if (!target.Valid) return;
 		const auto saved = WebGPUBackend::SaveBoundTarget();
 		if (!target.HasDepth) {
@@ -485,6 +476,7 @@ namespace Funke {
 	}
 
 	void Renderer3D::EndView() {
+		DrawQueuedSky();
 		m_ViewScenes.clear();
 		m_SoloScene = nullptr;
 		m_ViewShadows = {};
@@ -499,16 +491,27 @@ namespace Funke {
 	void Renderer3D::RenderSky(const Camera3DView& view, Scene* lightScene) {
         Diagnostics::DebugStats::Scope debugTiming(Diagnostics::DebugStats::Timing::RenderCpu);
 		if (!m_IsInitialized || !m_Gpu || !m_ViewOptions.Skybox || view.Environment.Background != CameraBackground::Skybox) return;
+		if (QueuedScenePass(WebGPUBackend::BeginRenderToCurrentTarget(true))) m_PostProcess->Sky = { view, lightScene };
+		else DrawSky(view, lightScene);
+	}
+
+	void Renderer3D::DrawQueuedSky() {
+		if (!m_PostProcess || !m_PostProcess->Sky) return;
+		const PostProcessState::QueuedSky sky = *std::exchange(m_PostProcess->Sky, std::nullopt);
+		DrawSky(sky.View, sky.LightScene);
+	}
+
+	void Renderer3D::DrawSky(const Camera3DView& view, Scene* lightScene) {
 		FUNKE_PROFILE_SCOPE("Renderer3D.Sky");
 		GpuState& gpu = *m_Gpu;
 		if (gpu.SkySubmitSerial == WebGPUBackend::GetFrameSubmitSerial()) WebGPUBackend::FlushCommands();
 
-		const auto target = WebGPUBackend::BeginRenderToCurrentTarget();
+		const auto target = WebGPUBackend::BeginRenderToCurrentTarget(true);
 		if (!target.Valid) return;
+		MultisampledScenePass* const queued = QueuedScenePass(target);
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		wgpu::Queue queue = WebGPUBackend::GetQueue();
-		wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
-		if (!device || !queue || !encoder) return;
+		if (!device || !queue) return;
 		const Camera3DEnvironment& environment = view.Environment;
 
 		// A Skybox material replaces the gradient; one that cannot draw falls back to the magenta sky, then the gradient.
@@ -519,20 +522,22 @@ namespace Funke {
 			const CustomShaderProgram* program = material && material->Shader != 0 && m_ViewOptions.AllowsShader(material->Shader)
 				? CustomShaderGpu::GetProgram(material->Shader, ShaderTarget::Skybox) : nullptr;
 			for (int attempt = 0; attempt < 2 && program && gpu.CustomBindings.IsInitialized(); ++attempt) {
-				pipeline = gpu.GetCustomSkyPipeline(target.ColorFormat, target.SampleCount, *program);
+				pipeline = gpu.GetCustomSkyPipeline(target.ColorFormat, target.SampleCount, *program, queued && target.HasDepth);
 				customGroup = pipeline ? gpu.CustomBindings.GetGroup(environment.SkyboxMaterial, material, *program) : nullptr;
 				if (pipeline && customGroup) break;
 				pipeline = nullptr;
 				program = program->IsFallback ? nullptr : CustomShaderGpu::GetFallback(ShaderTarget::Skybox);
 			}
 			if (pipeline) {
-				gpu.CustomBindings.WriteGlobals(CustomMaterialBindings::MakeGlobals(view.View, view.Projection, view.Position,
-					target.Width, target.Height));
+				const ShaderGlobals globals = CustomMaterialBindings::MakeGlobals(view.View, view.Projection, view.Position,
+					target.Width, target.Height);
+				gpu.CustomBindings.FlushForGlobals(globals);
+				gpu.CustomBindings.WriteGlobals(globals);
 			}
 		}
 		if (!pipeline) {
 			customGroup = nullptr;
-			pipeline = gpu.GetSkyPipeline(device, target.ColorFormat, target.SampleCount);
+			pipeline = gpu.GetSkyPipeline(device, target.ColorFormat, target.SampleCount, queued && target.HasDepth);
 		}
 		if (!pipeline) return;
 
@@ -556,6 +561,21 @@ namespace Funke {
 		sky.Params = glm::vec4(IsSrgbFormat(target.ColorFormat) || gpu.ProbeCaptureActive ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 		queue.WriteBuffer(gpu.SkyUniformBuffer, 0, &sky, sizeof(sky));
 
+		const auto drawSky = [pipeline, skyGroup = gpu.SkyBindGroup, customGroup](const wgpu::RenderPassEncoder& pass) {
+			pass.SetPipeline(pipeline);
+			pass.SetBindGroup(0, skyGroup);
+			if (customGroup) pass.SetBindGroup(k_CustomShaderGroup, customGroup);
+			pass.Draw(3);
+		};
+		++m_DrawCalls;
+		if (queued) {
+			queued->Add("renderer3d-sky", drawSky);
+			gpu.SkySubmitSerial = WebGPUBackend::GetFrameSubmitSerial();
+			return;
+		}
+
+		wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
+		if (!encoder) return;
 		wgpu::RenderPassColorAttachment colorAttachment{};
 		colorAttachment.view = target.ColorView;
 		colorAttachment.loadOp = wgpu::LoadOp::Load;
@@ -570,16 +590,11 @@ namespace Funke {
 
 		wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&passDesc);
 		WebGPUBackend::ApplyCachedViewportToPass(pass);
-		pass.SetPipeline(pipeline);
-		pass.SetBindGroup(0, gpu.SkyBindGroup);
-		if (customGroup) pass.SetBindGroup(k_CustomShaderGroup, customGroup);
-		pass.Draw(3);
+		drawSky(pass);
 		pass.End();
 		passTrace.Resolve();
-		++m_DrawCalls;
 
 		gpu.SkySubmitSerial = WebGPUBackend::GetFrameSubmitSerial();
-		if (customGroup) WebGPUBackend::FlushCommands();
 		if (target.IsSwapChain) {
 			WebGPUBackend::MarkSwapChainRendered();
 		}
@@ -604,6 +619,7 @@ namespace Funke {
 		UpdateLightProbeVolumes(scene, view);
 		UpdateReflectionProbes(scene, view);
 		RenderPlanarReflection(scene, view);
+		DrawQueuedSky();
 		RenderMeshes(scene, view);
 		// Particle billboards would cover the edges.
 		if (m_ViewOptions.Particles && RenderApi::GetPolygonMode() != PolygonMode::Wireframe) RenderParticles(scene, view);

@@ -46,7 +46,7 @@ namespace Funke::UI {
 			{ "BorderDash", &Widget::BorderDash }, { "FilterBlur", &Widget::FilterBlur }, { "Grayscale", &Widget::Grayscale },
 			{ "Sepia", &Widget::Sepia }, { "Invert", &Widget::Invert }, { "Brightness", &Widget::Brightness },
 			{ "Contrast", &Widget::Contrast }, { "Saturation", &Widget::Saturation }, { "HueRotate", &Widget::HueRotate },
-			{ "BorderSweep", &Widget::BorderSweep }
+			{ "BorderSweep", &Widget::BorderSweep }, { "TextOutline", &Widget::TextOutline }
 		};
 		struct ColorField { const char* Name; uint32_t Theme::* Member; };
 		constexpr ColorField k_Colors[] = {
@@ -105,6 +105,7 @@ namespace Funke::UI {
 				row.AddMember("caretColor", Value(uint64_t(w.CaretColor)));
 				row.AddMember("borderColorEnd", Value(uint64_t(w.BorderColorEnd)));
 				row.AddMember("foregroundEnd", Value(uint64_t(w.ForegroundEnd)));
+				row.AddMember("textOutlineColor", Value(uint64_t(w.TextOutlineColor)));
 				for (const auto& f : k_Fields) row.AddMember(f.Name, Value(double(w.*f.Member)));
 				list.Append(std::move(row));
 			}
@@ -177,6 +178,7 @@ namespace Funke::UI {
 				w.CaretColor = uint32_t(number("caretColor"));
 				w.BorderColorEnd = uint32_t(number("borderColorEnd"));
 				w.ForegroundEnd = uint32_t(number("foregroundEnd"));
+				w.TextOutlineColor = uint32_t(number("textOutlineColor"));
 				for (const auto& f : k_Fields)
 					if (auto* v = row.FindMember(f.Name)) w.*f.Member = float(v->AsDoubleOr(w.*f.Member));
 			}

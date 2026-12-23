@@ -1,0 +1,1 @@
+- **Funke.UI circular sliders no longer lag behind the pointer.** Every new value rasterized the arc again on the CPU, and on large dials the old arc stayed on screen until a worker finished. Single arcs and circles are now drawn by the GPU, which also helps gauges and progress rings. Arcs near 180 degrees no longer shift by up to a pixel.

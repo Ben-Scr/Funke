@@ -5,6 +5,8 @@ description: "Run and test a Funke game from the command line: funke run and its
 
 # Running and testing from the command line
 
+How much to run: `game-test-budget`. Pick the few checks that match the change; a full set is for releases.
+
 Three levels, from quick to rigorous:
 
 | Tool | Use |
@@ -121,6 +123,8 @@ It starts its **own** editor in the background, prepares packages, compiles scri
 - Wait for an entity to exist before asserting on its properties.
 - Unknown fields fail at once. Limits: 256 steps, total timeout up to 3600 seconds.
 - Exit code 0 means every step and the cleanup passed, 1 failed, 2 usage error. With `--json`, one report goes to stdout.
+- Real mouse, keyboard, touch and gamepad input is ignored during a suite, and in `funke run` until an input script with input steps has finished.
+- `editor_shutdown_failed` means every step passed but the editor crashed while closing or needed more than 30 seconds; `editorShutdownSeconds` holds the time.
 - The evidence folder holds `report.json`, `editor.log`, `logs.json`, screenshots and a failure screenshot.
 - Strict script-error checking is on by default: a new script exception or a failed compile fails the run.
 

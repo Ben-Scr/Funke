@@ -1,0 +1,1 @@
+- **`NativeDictionary` and `NativeHashset` no longer grow without limit when entries are added and removed.** Removed entries counted as load, so a small collection with changing keys doubled its memory again and again.

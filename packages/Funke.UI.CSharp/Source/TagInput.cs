@@ -36,7 +36,7 @@ public sealed class TagInput
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
     /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; if (!value) popup.Open = false; Changed?.Invoke(); } }
     /// <summary>The chips are shown without × and the field is hidden. Code can still change the tags.</summary>
     public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; popup.Open = false; Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
@@ -147,6 +147,7 @@ public sealed class TagInput
     public void Clear()
     {
         tags.Clear();
+        notice = "";
         Changed?.Invoke();
     }
 
@@ -275,6 +276,7 @@ public sealed class TagInput
         int whole = all ? parts.Length : parts.Length - 1;
         for (int i = 0; i < whole; ++i) Add(parts[i]);
         text = all ? "" : parts[^1].TrimStart();
+        popup.Open = !all && text.Length > 0;
         if (!Full) canvas.SetText(Field, text);
         Refresh();
     }

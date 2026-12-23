@@ -1,0 +1,1 @@
+- **Funke.UI text outlines.** `Widget.TextOutline` and `TextOutlineColor` draw an outline of equal width with round corners around text, also with gradients, blend modes and fades. It takes no layout room. Glass text has none.

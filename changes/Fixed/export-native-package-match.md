@@ -1,0 +1,1 @@
+- Release exports from a source checkout no longer relink the engine after compiling its native packages. The exported game skipped packages such as `Funke.UI` and started without its interface. An export whose native packages do not fit its engine now fails with an error.

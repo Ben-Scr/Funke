@@ -183,7 +183,7 @@ namespace Funke {
         void BuildRuns(std::span<const TextDrawCmd> commands, const glm::mat4& mvp,
             uint32_t targetWidth, uint32_t targetHeight, TextBatch& batch);
         // True when all of it lies inside the clip.
-        bool EmitText(const TextLayout::Layout& layout, const TextDrawCmd& command,
+        bool EmitText(const TextLayout::Layout& layout, bool outlines, const TextDrawCmd& command,
             float offsetX, float offsetY, const Color& color,
             const glm::mat4& mvp, const QuadVisibility::Clip& clip, bool useTextColors, glm::vec4& box);
 

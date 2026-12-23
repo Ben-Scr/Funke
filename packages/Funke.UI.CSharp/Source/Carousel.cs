@@ -20,6 +20,9 @@ public sealed class Carousel
     private float offset, width = 600, velocity, lastX, startX, startOffset;
     private double clock, lastTime, idle;
     private bool tracking, decided, swiping;
+    private int side = 1;
+    // One page has no neighbours to loop to.
+    private bool Looping => Loop && count > 1;
 
     public Carousel(ulong firstId)
     {
@@ -82,17 +85,22 @@ public sealed class Carousel
     public void Go(int page, bool animate = true)
     {
         if (count == 0) return;
-        int target = Loop ? page : Math.Clamp(page, 0, count - 1);
-        if (!animate) offset = target * Pitch;
-        if (target == index && !animate) { Changed?.Invoke(); return; }
-        index = target;
+        int target = Looping ? page : Math.Clamp(page, 0, count - 1);
         idle = 0;
+        if (!animate) offset = target * Pitch;
+        if (target == index) { if (!animate) Changed?.Invoke(); return; }
+        index = target;
+        // Only the neighbours are built, so a far page slides in from right beside it.
+        offset = Math.Clamp(offset, (target - 1) * Pitch, (target + 1) * Pitch);
         IndexChanged?.Invoke(Wrap(index));
         Changed?.Invoke();
     }
 
     public void Next() => Go(index + 1);
     public void Previous() => Go(index - 1);
+
+    // Which neighbour the strip shows a part of.
+    private int Side() => offset < index * Pitch ? -1 : offset > index * Pitch ? 1 : side;
 
     private int Wrap(int i) => count == 0 ? 0 : (i % count + count) % count;
 
@@ -101,7 +109,8 @@ public sealed class Carousel
         int start = tree.Count;
         BuildCore(tree, parent, pages, page);
         tree.ApplyStyles(start, styles);
-        tree.ApplyState(start, enabled, readOnly);
+        // Read-only is the container's alone: the controls inside are the app's.
+        tree.ApplyState(start, enabled, false);
     }
 
     private void BuildCore(WidgetTree tree, ulong parent, int pages, PageBuilder page)
@@ -109,16 +118,19 @@ public sealed class Carousel
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(page);
         count = Math.Max(0, pages);
-        if (!Loop) index = Math.Clamp(index, 0, Math.Max(0, count - 1));
+        if (!Looping) index = Math.Clamp(index, 0, Math.Max(0, count - 1));
         tree.Add(new(Frame, Kind.Stack, parent) { Options = Options.PointerEvents | Options.ClipChildren }, "", UiStrings.Format("common.pageOf", Wrap(index) + 1, count)).Part("carousel");
         if (count == 0) return;
         // The strip holds the shown page and its neighbours; a parent clips its children, so it spans all three.
         stripBase = index - 1;
         tree.Add(new(Strip, Kind.Stack, Frame) { X = StripX, Width = 3 * Pitch });
         // Each page at its place along the strip; keys cycle through three slots.
+        side = Side();
         for (int i = index - 1; i <= index + 1; ++i)
         {
-            if (!Loop && (i < 0 || i >= count)) continue;
+            if (!Looping && (i < 0 || i >= count)) continue;
+            // With two pages both neighbours are the same page: it stands on the side that shows.
+            if (count == 2 && Looping && i == index - side) continue;
             ulong id = Page(i);
             tree.Add(new(id, Kind.Stack, Strip) { X = (i - stripBase) * Pitch, Width = width, Options = i == index ? Options.None : Options.ExcludeSemantics });
             page(tree, id, Wrap(i));
@@ -186,13 +198,14 @@ public sealed class Carousel
         if (hover != 0 && canvas.TryGetBounds(hover, out var under) && canvas.TryGetBounds(Frame, out var area))
             hovered = under.X >= area.X - .5f && under.Y >= area.Y - .5f && under.X + under.Width <= area.X + area.Width + .5f
                 && under.Y + under.Height <= area.Y + area.Height + .5f;
+        if (tracking && (!enabled || readOnly || !Ui.Exists(canvas, Frame))) tracking = swiping = false; // the release never comes
         IsPaused = tracking || hovered;
         int dot = hover >= Dot(0) && hover < Dot(Math.Min(count, k_MaxDots)) ? (int)(hover - Dot(0)) : -1;
         if (dot != hoveredDot) { hoveredDot = dot; Changed?.Invoke(); }
         if (AutoPlay > 0 && !IsPaused && count > 1)
         {
             idle += dt;
-            if (idle >= AutoPlay) Go(Loop || index < count - 1 ? index + 1 : 0);
+            if (idle >= AutoPlay) Go(Looping || index < count - 1 ? index + 1 : 0);
         }
         if (ShowProgress && AutoPlay > 0 && count > 1 && canvas.TryGetBounds(Segment(Wrap(index)), out var segment))
         {
@@ -212,7 +225,7 @@ public sealed class Carousel
         bool settled = next == target;
         offset = next;
         Ui.Place(canvas, Strip, x: StripX);
-        if (settled && Loop && (index < 0 || index >= count))
+        if (settled && Looping && (index < 0 || index >= count))
         {
             index = Wrap(index);
             offset = index * Pitch;
@@ -235,8 +248,13 @@ public sealed class Carousel
                 pressedDot = (int)(e.Id - Dot(0));
                 return true;
             case EventType.PointerUp when e.Id >= Dot(0) && e.Id < Dot(Math.Min(count, k_MaxDots)):
-                // A tap shows that page, the nearest way, so a looping carousel slides the short way.
-                if ((int)(e.Id - Dot(0)) == pressedDot) Go(index + (pressedDot - Wrap(index)));
+                if ((int)(e.Id - Dot(0)) == pressedDot)
+                {
+                    // A tap shows that page, the nearest way, so a looping carousel slides the short way.
+                    int by = pressedDot - Wrap(index);
+                    if (Looping && Math.Abs(by) * 2 > count) by -= Math.Sign(by) * count;
+                    Go(index + by);
+                }
                 pressedDot = -1;
                 return true;
             case EventType.PointerDown when e.Id == Frame:
@@ -256,7 +274,11 @@ public sealed class Carousel
                 {
                     decided = true;
                     swiping = MathF.Abs(dx) > MathF.Abs(dy) && count > 1;
-                    if (swiping) canvas.ClaimPointer(Frame);
+                    if (swiping)
+                    {
+                        pressedDot = -1; // the claim ends the dot's press, which is no tap
+                        canvas.ClaimPointer(Frame);
+                    }
                 }
                 if (!swiping) return true;
                 double now = Ui.Now;
@@ -265,10 +287,11 @@ public sealed class Carousel
                 lastTime = now;
                 float next = startOffset - dx;
                 // Past the ends of a list that does not loop the strip resists.
-                float min = Loop ? float.MinValue : 0, max = Loop ? float.MaxValue : (count - 1) * Pitch;
+                float min = Looping ? float.MinValue : 0, max = Looping ? float.MaxValue : (count - 1) * Pitch;
                 if (next < min) next = min - MathF.Sqrt(min - next) * 4;
                 if (next > max) next = max + MathF.Sqrt(next - max) * 4;
                 offset = next;
+                if (count == 2 && Looping && Side() != side) Changed?.Invoke();
                 Ui.Place(canvas, Strip, x: StripX);
                 return true;
             }
@@ -276,9 +299,10 @@ public sealed class Carousel
                 tracking = false;
                 if (!swiping) return true;
                 swiping = false;
+                if (Ui.Now - lastTime > .1) velocity = 0; // held still before letting go
                 float moved = (offset - index * Pitch) / Math.Max(1, Pitch);
                 int step = moved > .3f || velocity < -500 ? 1 : moved < -.3f || velocity > 500 ? -1 : 0;
-                int target = Loop ? index + step : Math.Clamp(index + step, 0, count - 1);
+                int target = Looping ? index + step : Math.Clamp(index + step, 0, count - 1);
                 if (target != index) Go(target);
                 return true;
         }

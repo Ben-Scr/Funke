@@ -21,7 +21,7 @@ def.AddSystem<MySystem>()                                       // see funke-add
    .SetPersistent(true)          // survives non-additive loads / UnloadAllScenes(false)
    .WithoutDefaultCamera2D();    // opt out of the auto "Main Camera"
 ```
-Registering an existing name returns the existing definition (warning). Real sites: `Funke-Runtime/src/RuntimeApplication.cpp` (one definition per `buildScenes` entry, `OnLoadFromFile(project->GetSceneFilePath(name))`), `Funke-UIEditor/src/UIEditorApplication.cpp` (the edited scene and the persistent `Funke UI Editor` scene), `UIEditorLayer.cpp` and `EditorContext.cpp` (scenes opened in the editor), and `ProjectSceneLoader::Load` (`Scene/ProjectSceneLoader.cpp`, behind C# `SceneManager.LoadScene`: registers a definition on demand from `Assets/**/<name>.scene`; a single load of an already-loaded scene restarts it via `TryRestartScene`).
+Registering an existing name returns the existing definition (warning). Real sites: `Funke-Runtime/src/RuntimeApplication.cpp` (one definition per `buildScenes` entry, `OnLoadFromFile(project->GetSceneFilePath(name))`), `Funke-UIEditor/src/UIEditorApplication.cpp` (the edited scene and the persistent `Funke Editor` scene), `UIEditorLayer.cpp` and `EditorContext.cpp` (scenes opened in the editor), and `ProjectSceneLoader::Load` (`Scene/ProjectSceneLoader.cpp`, behind C# `SceneManager.LoadScene`: registers a definition on demand from `Assets/**/<name>.scene`; a single load of an already-loaded scene restarts it via `TryRestartScene`).
 
 ## Load / switch / unload
 

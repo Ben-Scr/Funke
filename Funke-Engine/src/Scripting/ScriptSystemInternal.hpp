@@ -113,28 +113,44 @@ namespace Funke {
 			return cached == 1;
 		}
 
-		// Entities with at least one entry that is not a data component, disabled ones included (callers filter).
-		inline std::vector<EntityHandle> CollectScriptEntitiesWithScripts(Scene& scene)
+		// ScriptCallback_Update and ScriptCallback_FixedUpdate bits of the walks this entry still needs. A script that
+		// has started and overrides neither is left alone until one of its flags changes.
+		inline uint32_t GetFrameWork(ScriptInstance& script)
+		{
+			constexpr uint32_t both = ScriptCallback_Update | ScriptCallback_FixedUpdate;
+			if (IsDataComponentEntry(script)) return 0;
+			if (RunsOnLanguageHost(script.GetType())) return both;
+			const uint32_t wanted = script.GetCallbackMask() & both;
+			// The Update walk creates, enables and starts instances.
+			if (!script.HasAnyInstance() || !script.HasEnabled() || !script.HasStarted()) return wanted | ScriptCallback_Update;
+			return wanted;
+		}
+
+		// The entities each per-frame walk has to visit, disabled ones included (callers filter).
+		inline void CollectFrameScriptEntities(Scene& scene, std::vector<EntityHandle>& update, std::vector<EntityHandle>& fixedUpdate)
 		{
 			FUNKE_PROFILE_SCOPE("Scripts.RunnableRebuild");
-			std::vector<EntityHandle> result;
+			update.clear();
+			fixedUpdate.clear();
 			for (auto [entity, scripts] : scene.GetRegistry().view<ScriptComponent>().each()) {
-				for (ScriptInstance& script : scripts.Scripts) {
-					if (!IsDataComponentEntry(script)) { result.push_back(entity); break; }
-				}
+				uint32_t work = 0;
+				for (ScriptInstance& script : scripts.Scripts) work |= GetFrameWork(script);
+				if (work & ScriptCallback_Update) update.push_back(entity);
+				if (work & ScriptCallback_FixedUpdate) fixedUpdate.push_back(entity);
 			}
-			return result;
 		}
 
 		// Funke-based walk with re-fetch each step; user callbacks can add/remove scripts or destroy the entity.
 		template <typename Fn>
 		void ForEachScriptOnEntitySafe(Scene& scene, EntityHandle entity, Fn&& fn)
 		{
+			// The pool outlives its components, so one lookup serves the walk; a stale handle is not contained in it.
+			auto& pool = scene.GetRegistry().template storage<ScriptComponent>();
 			for (size_t i = 0; ; ++i) {
-				if (!scene.IsValid(entity) || !scene.HasComponent<ScriptComponent>(entity)) {
+				if (!pool.contains(entity)) {
 					return;
 				}
-				auto& scriptComp = scene.GetComponent<ScriptComponent>(entity);
+				auto& scriptComp = pool.get(entity);
 				if (i >= scriptComp.Scripts.size()) {
 					return;
 				}

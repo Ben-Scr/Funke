@@ -345,6 +345,9 @@ namespace Funke {
 		std::unordered_map<uint32_t, GlyphMetrics> GlyphsByIndex;
 		std::vector<Page> Pages;
 		size_t Bytes = 0;
+		// Font::GetOutline: grown glyphs by source font, glyph, size and radius.
+		std::map<std::tuple<const void*, uint32_t, float, float>, GlyphMetrics> Outlines;
+		uint64_t FallbackRevision = 0;
 		bool AtCapacity = false;
 		FontGlyphCacheStats Stats;
 		// Web: the font is the browser's own text drawing (Font::LoadBrowserGlyphs). Glyph keys are codepoints; keys
@@ -385,6 +388,52 @@ namespace Funke {
 				stbtt_MakeGlyphBitmap(&font, out.Bitmap.data(), out.Width, out.Height, out.Width, scale, scale, glyph);
 			}
 			return true;
+		}
+	}
+
+	void FontRaster::Grow(std::span<const uint8_t> coverage, int width, int height, float radius, std::vector<uint8_t>& out) {
+		out.assign(static_cast<size_t>(std::max(width, 0)) * std::max(height, 0), 0);
+		if (width <= 0 || height <= 0 || coverage.size() < out.size()) return;
+		// Exact squared distances (Felzenszwalb & Huttenlocher). An edge pixel's coverage tells how far the edge reaches
+		// past its center, so the shape is measured at four coverage levels instead of one hard threshold.
+		constexpr float k_Far = 1e12f;
+		const size_t longest = static_cast<size_t>(std::max(width, height));
+		std::vector<float> grid(out.size()), line(longest), cuts(longest + 1);
+		std::vector<int> sites(longest);
+		auto sweep = [&](float* cells, int count, int stride) {
+			for (int i = 0; i < count; ++i) line[i] = cells[static_cast<size_t>(i) * stride];
+			int last = -1;
+			for (int i = 0; i < count; ++i) {
+				if (line[i] >= k_Far) continue;
+				float cut = -k_Far;
+				while (last >= 0) {
+					const int site = sites[last];
+					cut = ((line[i] + float(i) * i) - (line[site] + float(site) * site)) / (2.0f * (i - site));
+					if (cut > cuts[last]) break;
+					--last;
+				}
+				if (last < 0) cut = -k_Far;
+				sites[++last] = i;
+				cuts[last] = cut;
+			}
+			if (last < 0) return;
+			int k = 0;
+			for (int i = 0; i < count; ++i) {
+				while (k < last && cuts[k + 1] < i) ++k;
+				const float d = float(i - sites[k]);
+				cells[static_cast<size_t>(i) * stride] = d * d + line[sites[k]];
+			}
+		};
+		for (const int level : { 32, 96, 160, 224 }) {
+			for (size_t i = 0; i < grid.size(); ++i) grid[i] = coverage[i] >= level ? 0.0f : k_Far;
+			for (int x = 0; x < width; ++x) sweep(grid.data() + x, height, width);
+			for (int y = 0; y < height; ++y) sweep(grid.data() + static_cast<size_t>(y) * width, width, 1);
+			const float reach = radius + (level == 224 ? 1.0f : float(level + 32) / 255.0f);
+			for (size_t i = 0; i < grid.size(); ++i) {
+				if (grid[i] >= k_Far) continue;
+				const float value = std::clamp(reach - std::sqrt(grid[i]), 0.0f, 1.0f);
+				out[i] = std::max(out[i], static_cast<uint8_t>(value * 255.0f + 0.5f));
+			}
 		}
 	}
 
@@ -444,6 +493,7 @@ namespace Funke {
 		, m_Filepath(std::move(other.m_Filepath))
 		, m_AsyncBake(std::move(other.m_AsyncBake))
 		, m_UnicodeCache(std::move(other.m_UnicodeCache))
+		, m_OutlineCache(std::move(other.m_OutlineCache))
 		, m_Shaping(std::move(other.m_Shaping))
 	{
 		other.m_AtlasTexture = 0;
@@ -478,6 +528,7 @@ namespace Funke {
 		m_Filepath = std::move(other.m_Filepath);
 		m_AsyncBake = std::move(other.m_AsyncBake);
 		m_UnicodeCache = std::move(other.m_UnicodeCache);
+		m_OutlineCache = std::move(other.m_OutlineCache);
 		m_Shaping = std::move(other.m_Shaping);
 		other.m_AtlasTexture = 0;
 		other.m_AtlasWidth = 0;
@@ -639,6 +690,16 @@ namespace Funke {
 	}
 
 	namespace {
+		void NoteGlyphSource(GlyphMetrics& glyph, const std::vector<uint8_t>* bytes, uint32_t index, float pixelSize) {
+			glyph.FontBytes = bytes;
+			glyph.GlyphIndex = index;
+			glyph.RasterSize = pixelSize;
+		}
+		void NoteGlyphSources(const std::vector<int>& indices, const std::vector<uint8_t>* bytes, float pixelSize, std::vector<GlyphMetrics>& glyphs) {
+			for (size_t cp = 0; cp < glyphs.size() && cp < indices.size(); ++cp)
+				NoteGlyphSource(glyphs[cp], bytes, static_cast<uint32_t>(std::max(indices[cp], 0)), pixelSize);
+		}
+
 		constexpr size_t k_MaxUnicodeAtlasBytes = 16 * 1024 * 1024;
 
 		// Places a rasterized glyph on a lazy atlas page and fills its UVs and page. False when the cache is full or the
@@ -903,6 +964,91 @@ namespace Funke {
 #endif
 	}
 
+	bool FontRaster::RasterizeOutline(std::span<const uint8_t> bytes, float pixelSize, uint32_t glyphIndex, bool color, float radius, Glyph& out) {
+		out = {};
+		if (!(radius > 0.0f) || radius > 256.0f) return false;
+		// Small glyphs are measured on a finer grid.
+		const int fine = color ? 1 : std::clamp(static_cast<int>(std::ceil(64.0f / std::max(pixelSize, 1.0f))), 1, 4);
+		Glyph shape;
+		if (color) {
+#if FUNKE_WITH_TEXTSHAPING
+			stbtt_fontinfo font{};
+			if (!InitRasterFont(bytes, pixelSize, font)) return false;
+			FontShaping shaping;
+			shaping.Blob = hb_blob_create(reinterpret_cast<const char*>(bytes.data()), static_cast<unsigned>(bytes.size()),
+				HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+			shaping.Face = hb_face_create(shaping.Blob, 0);
+			shaping.HbFont = hb_font_create(shaping.Face);
+			Glyph image;
+			if (!RasterizeColorGlyph(shaping, stbtt_ScaleForPixelHeight(&font, pixelSize), glyphIndex, image)) return false;
+			shape.Width = image.Width;
+			shape.Height = image.Height;
+			shape.Metrics = image.Metrics;
+			shape.Bitmap.resize(static_cast<size_t>(shape.Width) * shape.Height);
+			for (size_t i = 0; i < shape.Bitmap.size(); ++i) shape.Bitmap[i] = image.Bitmap[i * 4 + 3];
+#else
+			return false;
+#endif
+		}
+		else if (!RasterizeGlyphIndex(bytes, pixelSize * fine, glyphIndex, shape)) return false;
+		if (shape.Bitmap.empty()) return false;
+		// Whole output pixels around the grown shape, measured from the glyph's origin.
+		const int left = static_cast<int>(shape.Metrics.XOffset), top = static_cast<int>(shape.Metrics.YOffset);
+		const int reach = static_cast<int>(std::ceil(radius * fine)) + 1;
+		auto down = [&](int v) { return static_cast<int>(std::floor(float(v) / fine)); };
+		auto up = [&](int v) { return static_cast<int>(std::ceil(float(v) / fine)); };
+		const int x0 = down(left - reach), y0 = down(top - reach);
+		out.Width = up(left + shape.Width + reach) - x0;
+		out.Height = up(top + shape.Height + reach) - y0;
+		if (out.Width > k_AtlasMaxSide - 2 || out.Height > k_AtlasMaxSide - 2) return false;
+		const int width = out.Width * fine, height = out.Height * fine;
+		std::vector<uint8_t> grid(static_cast<size_t>(width) * height, 0), grown;
+		for (int y = 0; y < shape.Height; ++y)
+			std::memcpy(grid.data() + static_cast<size_t>(top - y0 * fine + y) * width + (left - x0 * fine),
+				shape.Bitmap.data() + static_cast<size_t>(y) * shape.Width, shape.Width);
+		Grow(grid, width, height, radius * fine, grown);
+		out.Bitmap.resize(static_cast<size_t>(out.Width) * out.Height);
+		for (int y = 0; y < out.Height; ++y) {
+			for (int x = 0; x < out.Width; ++x) {
+				int sum = 0;
+				for (int j = 0; j < fine; ++j)
+					for (int i = 0; i < fine; ++i) sum += grown[static_cast<size_t>(y * fine + j) * width + x * fine + i];
+				out.Bitmap[static_cast<size_t>(y) * out.Width + x] = static_cast<uint8_t>((sum + fine * fine / 2) / (fine * fine));
+			}
+		}
+		out.Metrics.Width = static_cast<float>(out.Width);
+		out.Metrics.Height = static_cast<float>(out.Height);
+		out.Metrics.XOffset = static_cast<float>(x0);
+		out.Metrics.YOffset = static_cast<float>(y0);
+		return true;
+	}
+
+	const GlyphMetrics* Font::GetOutline(const GlyphMetrics& glyph, float radius) const {
+		if (!glyph.FontBytes || !(radius > 0.0f) || !(glyph.RasterSize > 0.0f) || !(m_PixelSize > 0.0f)) return nullptr;
+		if (!m_OutlineCache) m_OutlineCache = std::make_unique<FontUnicodeCache>();
+		// Entries are keyed by the font file's address; a changed fallback list may have released one.
+		if (const uint64_t revision = FontManager::GetFallbackRevision(); revision != m_OutlineCache->FallbackRevision) {
+			m_OutlineCache = std::make_unique<FontUnicodeCache>();
+			m_OutlineCache->FallbackRevision = revision;
+		}
+		auto& cache = *m_OutlineCache;
+		// A fallback font's glyphs are drawn scaled from its own size to this font's.
+		const float scale = m_PixelSize / glyph.RasterSize;
+		const float grow = radius / scale;
+		const std::tuple<const void*, uint32_t, float, float> key{ glyph.FontBytes, glyph.GlyphIndex, glyph.RasterSize, grow };
+		if (const auto found = cache.Outlines.find(key); found != cache.Outlines.end()) return found->second.AtlasTexture ? &found->second : nullptr;
+		if (cache.AtCapacity || cache.Outlines.size() >= k_MaxUnicodeCachedGlyphs) return nullptr;
+		FontRaster::Glyph out;
+		const auto rasterStart = std::chrono::steady_clock::now();
+		const bool rasterized = FontRaster::RasterizeOutline(*glyph.FontBytes, glyph.RasterSize, glyph.GlyphIndex, glyph.Color, grow, out);
+		FUNKE_PROFILE_VALUE("Text.GlyphRaster", float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count()));
+		if (!rasterized || !UploadToUnicodeCache(cache, out, m_Filepath, m_PixelSize)) out.Metrics = {};
+		out.Metrics.Width *= scale; out.Metrics.Height *= scale;
+		out.Metrics.XOffset *= scale; out.Metrics.YOffset *= scale;
+		const auto& entry = cache.Outlines.emplace(key, out.Metrics).first->second;
+		return entry.AtlasTexture ? &entry : nullptr;
+	}
+
 	bool Font::BakeAtlas(float pixelSize) {
 		if (!m_TtfBuffer || m_TtfBuffer->empty() || pixelSize <= 0.0f) return false;
 		if (!WebGPUBackend::IsInitialized()) {
@@ -947,6 +1093,7 @@ namespace Funke {
 		m_StbScale           = result.StbScale;
 		m_StbFontInfoStorage = result.StbFontInfoStorage;
 		PopulateGlyphTable(result.Packed, atlasSide, atlasTexture, m_Glyphs);
+		NoteGlyphSources(result.GlyphIndices, m_TtfBuffer.get(), result.PixelSize, m_Glyphs);
 		m_AsciiKerning       = result.AsciiKerning;
 		m_GlyphIndices       = result.GlyphIndices;
 		m_HasKerning         = result.HasKerning;
@@ -972,6 +1119,7 @@ namespace Funke {
 		// stb's font info points into *m_TtfBuffer, the buffer the bake read.
 		m_StbFontInfoStorage = result.StbFontInfoStorage;
 		PopulateGlyphTable(result.Packed, result.AtlasSide, 0, m_Glyphs);
+		NoteGlyphSources(result.GlyphIndices, m_TtfBuffer.get(), result.PixelSize, m_Glyphs);
 		m_AsciiKerning = result.AsciiKerning;
 		m_GlyphIndices = result.GlyphIndices;
 		m_HasKerning = result.HasKerning;
@@ -1160,6 +1308,7 @@ namespace Funke {
 		cache.Stats.RasterizationMs += rasterMs;
 		FUNKE_PROFILE_VALUE("Text.GlyphRaster", float(rasterMs));
 		if (!rasterized || !UploadToUnicodeCache(cache, glyph, m_Filepath, m_PixelSize)) return fallback;
+		NoteGlyphSource(glyph.Metrics, m_TtfBuffer.get(), static_cast<uint32_t>(std::max(colorIndex, 0)), m_PixelSize);
 		return &cache.Glyphs.emplace(codepoint, glyph.Metrics).first->second;
 	}
 
@@ -1237,6 +1386,7 @@ namespace Funke {
 		cache.Stats.RasterizationMs += rasterMs;
 		FUNKE_PROFILE_VALUE("Text.GlyphRaster", float(rasterMs));
 		if (!rasterized || !UploadToUnicodeCache(cache, glyph, m_Filepath, m_PixelSize)) return nullptr;
+		NoteGlyphSource(glyph.Metrics, m_TtfBuffer.get(), glyphIndex, m_PixelSize);
 		return &cache.GlyphsByIndex.emplace(glyphIndex, glyph.Metrics).first->second;
 	}
 
@@ -1250,7 +1400,7 @@ namespace Funke {
 	}
 
 	bool Font::RasterizeText(std::string_view text, float pixelSize, int padding, std::vector<uint8_t>& alpha,
-		int& width, int& height, float& baseline, float slant) const {
+		int& width, int& height, float& baseline, float slant, float spacing) const {
 		alpha.clear();
 		width = height = 0;
 		if (!m_TtfBuffer || text.empty() || !(pixelSize > 0) || pixelSize > 1024 || m_PixelSize <= 0 || padding < 0 || padding > 512) return false;
@@ -1258,6 +1408,11 @@ namespace Funke {
 		const float k = pixelSize / m_PixelSize;
 		float advance = 0;
 		for (const auto& glyph : shaped.Glyphs) advance += glyph.Advance;
+		advance += spacing / k * static_cast<float>(shaped.Clusters.size());
+		// Room follows each cluster's last glyph.
+		std::vector<uint8_t> clusterEnd(shaped.Glyphs.size(), 0);
+		for (const auto& cluster : shaped.Clusters)
+			if (const size_t last = size_t(cluster.FirstGlyph) + cluster.GlyphCount; cluster.GlyphCount > 0 && last <= clusterEnd.size()) clusterEnd[last - 1] = 1;
 		const float ascent = GetAscent() * k, descent = std::abs(GetDescent()) * k;
 		const float lean = std::abs(slant) * (ascent + descent);
 		width = static_cast<int>(std::ceil(advance * k + lean)) + 2 * padding;
@@ -1296,7 +1451,7 @@ namespace Funke {
 					}
 				}
 			}
-			pen += glyph.Advance * k;
+			pen += glyph.Advance * k + (clusterEnd[g] ? spacing : 0.f);
 		}
 		return true;
 	}
@@ -1661,7 +1816,7 @@ namespace Funke {
 
 	size_t Font::GetAtlasByteSize() const {
 		return static_cast<size_t>(m_AtlasWidth) * m_AtlasHeight
-			+ (m_UnicodeCache ? m_UnicodeCache->Bytes : 0);
+			+ (m_UnicodeCache ? m_UnicodeCache->Bytes : 0) + (m_OutlineCache ? m_OutlineCache->Bytes : 0);
 	}
 
 	float Font::GetKerning(uint32_t a, uint32_t b) const {
@@ -1705,6 +1860,7 @@ namespace Funke {
 			m_AtlasTexture = 0;
 		}
 		m_UnicodeCache.reset();
+		m_OutlineCache.reset();
 		// Shaped results point into the glyph tables cleared here.
 		m_Shaping.reset();
 		m_TtfBuffer.reset();

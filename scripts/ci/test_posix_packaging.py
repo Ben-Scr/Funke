@@ -25,7 +25,7 @@ class PosixPackagingTests(unittest.TestCase):
                 engine_lib = "libFunke-Engine.dylib" if is_mac else "libFunke-Engine.so"
                 package_lib = "libPkg.Funke.Physics.Native.dylib" if is_mac else "libPkg.Funke.Physics.Native.so"
                 kept = (
-                    "Funke-Launcher", "Funke-UIEditor", "Funke-Runtime", engine_lib,
+                    "Funke-Launcher", "Funke-Editor", "Funke-Runtime", engine_lib,
                     "Funke-ScriptCore.dll", "Funke-ScriptCore.runtimeconfig.json", "Funke-PackageTool",
                     "EngineSDK/Licenses/Funke/LICENSE.txt",
                     "EngineSDK/External/box2d/include/box2d.h",
@@ -91,7 +91,7 @@ class PosixPackagingTests(unittest.TestCase):
                 launcher = root / "bin/Release-linux-x86_64/Funke-Launcher"
                 make_bundle(launcher, native=True, platform="linux")
                 required = (
-                    "Funke-Launcher", "Funke-UIEditor", "Funke-Runtime", "libFunke-Engine.so",
+                    "Funke-Launcher", "Funke-Editor", "Funke-Runtime", "libFunke-Engine.so",
                     "Funke-ScriptCore.dll", "Funke-ScriptCore.runtimeconfig.json", "Funke-PackageTool",
                     "EngineSDK/Licenses/Funke/LICENSE.txt",
                 )

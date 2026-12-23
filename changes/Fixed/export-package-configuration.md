@@ -1,0 +1,1 @@
+- An export now always refreshes a project package's `Bin` folder with the assembly of its own configuration. A later Debug build no longer leaves the Debug assembly there after a Release or Dist export.

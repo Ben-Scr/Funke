@@ -50,8 +50,10 @@
 #include "Video/VideoPlayerSystem.hpp"
 #include "Video/VideoPlayers.hpp"
 #if FUNKE_WITH_AUDIO
+#include "Audio/AudioManager.hpp"
 #include "Audio/AudioStreams.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
+#include "Systems/AudioUpdateSystem.hpp"
 #endif
 #if FUNKE_WITH_PHYSICS2D
 #include "Physics/PhysicsSystem2D.hpp"
@@ -1491,8 +1493,9 @@ namespace Funke::UIEditor {
 		constexpr const char* executable = "Funke-Runtime";
 #endif
 		std::error_code ec;
-		auto runtime = editor.parent_path() / "Funke-Runtime" / executable;
-		if (!std::filesystem::is_regular_file(runtime, ec)) runtime = editor / executable;
+		// The player beside the editor comes from the same build; one from another build refuses the scripts compiled here.
+		auto runtime = editor / executable;
+		if (!std::filesystem::is_regular_file(runtime, ec)) runtime = editor.parent_path() / "Funke-Runtime" / executable;
 		if (!std::filesystem::is_regular_file(runtime, ec)) {
 			error = "Funke-Runtime was not found. Build the Runtime target first.";
 			return false;
@@ -1587,7 +1590,7 @@ namespace Funke::UIEditor {
 		for (auto* loaded : ProjectScenes()) {
 			auto& registry = loaded->GetRegistry();
 #if FUNKE_WITH_AUDIO
-			for (auto [entity, audio] : registry.view<AudioSourceComponent>(entt::exclude<DisabledTag>).each()) audio.PlayOnAwakeIfEnabled();
+			for (auto [entity, audio] : registry.view<AudioSourceComponent>(entt::exclude<DisabledTag>).each()) AudioUpdateSystem::PlayOnAwake(registry, entity, audio);
 #endif
 			for (auto [entity, particles] : registry.view<ParticleSystem3DComponent>(entt::exclude<DisabledTag>).each()) particles.PlayOnAwakeIfEnabled();
 		}
@@ -1726,6 +1729,7 @@ namespace Funke::UIEditor {
 		VideoPlayers::CloseAll();
 #if FUNKE_WITH_AUDIO
 		AudioStreams::CloseAll();
+		AudioManager::StopAllOneShots();
 #endif
 		try {
 			ScriptEngine::OnPlayModeExited();

@@ -44,7 +44,9 @@ editor panels retain keyboard navigation, as do toolbar popups opened by mouse.
 Pointer focus uses `UIEventSystem::PickInteractable`, the same picker as UI
 events. Its canvas ordering, image/text sort order, masks, visibility and world
 projection decide the frontmost interactive hit. Component insertion order does
-not decide mouse focus. A non-focusable interactive overlay blocks pointer focus
+not decide mouse focus. A control without an Image or text of its own, such as a
+slider made of track and thumb children, ranks by its front-most visible part; a
+container that holds other controls does not. A non-focusable interactive overlay blocks pointer focus
 on elements behind it; clicking it clears the previous keyboard focus.
 
 Linear keyboard/gamepad traversal deliberately follows the shared `UIDrawOrder`

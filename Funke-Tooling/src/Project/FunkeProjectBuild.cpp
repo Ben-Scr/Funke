@@ -295,12 +295,13 @@ namespace Funke {
 			return result;
 		}
 
-		// MSBuild solution targets: dots in project name must be '_'; ":Build" suffix required or MSBuild
-		// treats the name as a bare target on every project (MSB4057 on all of them).
+		// MSBuild solution targets: "<solution folder>\<project>" with dots as '_'. Building has no suffix (only
+		// ":Rebuild", ":Clean" exist); any other spelling is MSB4057. premake/package-loader.lua puts every
+		// package into the folder "Packages".
 		auto escapeTarget = [](const std::string& t) {
 			std::string out = t;
 			std::replace(out.begin(), out.end(), '.', '_');
-			return out + ":Build";
+			return (t.starts_with("Pkg.") ? "Packages\\" : "") + out;
 		};
 		std::string targetsArg = "-t:";
 		for (size_t i = 0; i < targets.size(); ++i) {
@@ -325,6 +326,8 @@ namespace Funke {
 			targetsArg,
 			"-m:1",
 			"-nr:false",
+			// As in the export's runtime build: another build id relinks the engine and orphans these packages.
+			"-p:FunkeBuildMetadataScope=engine",
 			"-p:CL_MPCount=" + std::to_string(std::clamp(std::thread::hardware_concurrency(), 1u, 12u)),
 			"-p:UseMultiToolTask=true",
 			"-p:EnforceProcessCountAcrossBuilds=true",

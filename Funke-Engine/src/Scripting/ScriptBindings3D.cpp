@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -100,21 +101,30 @@ namespace Funke {
 		void Funke_Transform3D_SetScale(uint64_t id, float x, float y, float z) {
 			if (auto* c = Resolve<Transform3DComponent>(id)) c->Scale = { x, y, z };
 		}
+		// Not Transform3DComponent::WorldMatrix: that is the last Propagate's cache, so an entity spawned since then
+		// (its OnStart) would read as if it had no parent, and moves made since would be missing.
+		std::optional<glm::dmat4> CurrentWorldMatrix(uint64_t id) {
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			if (!ResolveEntityReference(id, scene, handle) || !scene->GetRegistry().all_of<Transform3DComponent>(handle)) return std::nullopt;
+			return Transform3DHierarchySystem::ComputeWorldMatrixPrecise(scene->GetRegistry(), handle);
+		}
+
 		void Funke_Transform3D_GetWorldPosition(uint64_t id, float* x, float* y, float* z) {
-			const auto* c = Resolve<Transform3DComponent>(id);
-			WriteVec3(c ? c->GetWorldPosition() : Vec3(0.0f), x, y, z);
+			const auto world = CurrentWorldMatrix(id);
+			WriteVec3(world ? Vec3((*world)[3]) : Vec3(0.0f), x, y, z);
 		}
 		void Funke_Transform3D_GetRight(uint64_t id, float* x, float* y, float* z) {
-			const auto* c = Resolve<Transform3DComponent>(id);
-			WriteVec3(c ? c->Right() : Vec3(1.0f, 0.0f, 0.0f), x, y, z);
+			const auto world = CurrentWorldMatrix(id);
+			WriteVec3(world ? Vec3(glm::normalize(glm::dvec3((*world)[0]))) : Vec3(1.0f, 0.0f, 0.0f), x, y, z);
 		}
 		void Funke_Transform3D_GetUp(uint64_t id, float* x, float* y, float* z) {
-			const auto* c = Resolve<Transform3DComponent>(id);
-			WriteVec3(c ? c->Up() : Vec3(0.0f, 1.0f, 0.0f), x, y, z);
+			const auto world = CurrentWorldMatrix(id);
+			WriteVec3(world ? Vec3(glm::normalize(glm::dvec3((*world)[1]))) : Vec3(0.0f, 1.0f, 0.0f), x, y, z);
 		}
 		void Funke_Transform3D_GetForward(uint64_t id, float* x, float* y, float* z) {
-			const auto* c = Resolve<Transform3DComponent>(id);
-			WriteVec3(c ? c->Forward() : Vec3(0.0f, 0.0f, -1.0f), x, y, z);
+			const auto world = CurrentWorldMatrix(id);
+			WriteVec3(world ? Vec3(-glm::normalize(glm::dvec3((*world)[2]))) : Vec3(0.0f, 0.0f, -1.0f), x, y, z);
 		}
 
 		uint64_t Funke_CameraFollowRig_GetTarget(uint64_t id) {

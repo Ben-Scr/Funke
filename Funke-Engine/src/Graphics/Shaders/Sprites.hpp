@@ -37,6 +37,8 @@ struct VertexOutput {
 	@location(6) @interpolate(flat) arc: vec4<f32>,
 	@location(7) @interpolate(flat) surface: f32,
 	@location(8) @interpolate(flat) maskSlice: vec4<u32>,
+	@location(9) @interpolate(flat) arcEnd: vec4<f32>,
+	@location(10) @interpolate(flat) arcLead: f32,
 };
 )WGSL" FUNKE_MASK_SLICE_WGSL R"WGSL(
 
@@ -48,7 +50,9 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 	// keeps the CPU encode path as branch-free struct stores.
 	let unsheared = in.position.xy * in.i_data0.zw;
 	// i_data2.y shears the quad vertically (terrain segments); 0 for every ordinary sprite.
-	let scaled = vec2<f32>(unsheared.x, unsheared.y + unsheared.x * in.i_data2.y);
+	// Arcs (i_data2.w = 1) keep the second gradient color there.
+	let isArc = in.i_data2.w > 0.5;
+	let scaled = vec2<f32>(unsheared.x, unsheared.y + unsheared.x * select(in.i_data2.y, 0.0, isArc));
 	let r = in.i_data2.x;
 	let c = cos(r);
 	let s = sin(r);
@@ -80,16 +84,22 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 	out.arc = vec4<f32>(0.0);
 	// Negative i_data2.w is a world sprite's surface tag (SceneSurface2D); 1 marks a UI arc.
 	out.surface = in.i_data2.w;
-	if (in.i_data2.w > 0.5) {
+	out.arcEnd = vec4<f32>(0.0);
+	out.arcLead = 0.0;
+	if (isArc) {
 		out.uv = in.position.xy * 2.0;
-		out.arc = in.i_data3; // Midline radius, half thickness, signed sweep; normalized to quad half-size.
+		out.arc = in.i_data3; // Midline radius, half thickness (shares of the quad's half size), signed sweep, gradient span in turns.
+		let rgb = u32(in.i_data2.y);
+		out.arcEnd = vec4<f32>(f32(rgb >> 16u), f32((rgb >> 8u) & 255u), f32(rgb & 255u), floor(in.i_data2.z)) / 255.0;
+		out.arcLead = fract(in.i_data2.z);
 	}
 	return out;
 }
 
 fn spriteColor(in: VertexOutput) -> vec4<f32> {
 	let texel = textureSample(t_albedo, s_albedo, in.uv);
-	let pixelWidth = max(length(fwidth(in.uv)) * 0.70710678, 0.00001);
+	// One axis' gradient length is the pixel size at any rotation; fwidth would soften turned arcs.
+	let pixelWidth = max(length(vec2<f32>(dpdx(in.uv.x), dpdy(in.uv.x))), 0.00001);
 	var color = texel * in.color;
 	if (in.arc.y > 0.0) {
 		let tau = 6.28318530718;
@@ -107,7 +117,14 @@ fn spriteColor(in: VertexOutput) -> vec4<f32> {
 			distance = min(length(p - start), length(p - end)) - in.arc.y;
 		}
 		let coverage = 1.0 - smoothstep(-pixelWidth * 0.5, pixelWidth * 0.5, distance);
-		color = vec4<f32>(in.color.rgb, in.color.a * coverage);
+		var ink = in.color;
+		if (in.arc.w > 0.0) {
+			let along = fract(angle / tau + in.arcLead);
+			// Past the span the nearer end's color holds.
+			let t = select(along / in.arc.w, select(0.0, 1.0, along < in.arc.w + (1.0 - in.arc.w) * 0.5), along > in.arc.w);
+			ink = mix(in.color, in.arcEnd, t);
+		}
+		color = vec4<f32>(ink.rgb, ink.a * coverage);
 	}
 
 	if (in.maskRect.z != 0.0 && in.maskRect.w != 0.0) {

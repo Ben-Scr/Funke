@@ -1,0 +1,1 @@
+- Toggling Bold, Italic or Rich Text on an auto-sized UI text now updates its size and the layout around it at once, instead of only after another change to the text.

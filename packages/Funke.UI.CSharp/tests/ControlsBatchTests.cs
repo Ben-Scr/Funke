@@ -105,7 +105,488 @@ static class ControlsBatchTests
         TimelineTests();
         CodeEditorTests();
         StateTests();
+        ContainerTests();
+        PickerTests();
+        ListTests();
+        DockTests();
+        CodeEditorUndoTests();
+        ValueControlTests();
+        CanvasEditorTests();
+        SourceViewTests();
         Console.WriteLine("Controls batch (tags, rating, pages, wizard, breadcrumbs, code, curve, gradient, timeline) passed.");
+    }
+
+    // Containers: their state stays theirs, nested sheets win, and gestures that lose their release end.
+    static void ContainerTests()
+    {
+        var tree = new WidgetTree().Add(new(1, Kind.Stack));
+        var accordion = new Accordion(1000) { ReadOnly = true };
+        accordion.Sections.Add(new AccordionSection("One", (t, c) => t.Add(new(50, Kind.Toggle, c)), true));
+        accordion.Build(tree, 1);
+        int toggle = 0;
+        while (tree.Nodes[toggle].Id != 50) ++toggle;
+        Check((tree.Nodes[toggle].Options & Options.ReadOnly) == 0);
+
+        // The inner control's own sheet comes before the one of the control around it.
+        var inner = new Rating(3000, 2) { Styles = new StyleSheet().Define("rating.star.filled", new Style { Background = 0x112233ff }) };
+        var outer = new Accordion(5000) { Styles = new StyleSheet().Define("rating.star.filled", new Style { Background = 0x445566ff }) };
+        outer.Sections.Add(new AccordionSection("One", inner.Build, true));
+        tree = new WidgetTree().Add(new(1, Kind.Stack));
+        outer.Build(tree, 1);
+        int star = 0;
+        while (tree.PartOf(star) != "rating.star.filled") ++star;
+        Check(tree.Nodes[star].Background == 0x112233ff);
+
+        // Two looping pages: the neighbour shows on the side it is dragged in from. One page shows at all.
+        foreach (int pages in new[] { 1, 2 })
+        {
+            using var h = new Harness { Width = 640 };
+            var carousel = new Carousel(1000) { Loop = true, ShowArrows = false, ShowDots = false };
+            carousel.Changed += () => h.Dirty = true;
+            h.Build = t => carousel.Build(t, 2, pages, (t2, page, i) => t2.Add(new(100 + (ulong)i, Kind.Text, page), $"Page {i}"));
+            h.Handle = e => carousel.HandleEvent(h.Canvas, e);
+            h.Update = () => carousel.Update(h.Canvas, 1 / 60f);
+            h.Settle();
+            Check(h.Bounds(100).X is > 0 and < 50);
+            if (pages == 1) continue;
+            h.Frame(400, 100, PreviewInput.Down | PreviewInput.Held);
+            foreach (float x in new[] { 350f, 300, 250, 250 }) h.Frame(x, 100, PreviewInput.Held);
+            Check(h.Bounds(101).X > 300);
+            foreach (float x in new[] { 450f, 550, 550 }) h.Frame(x, 100, PreviewInput.Held);
+            Check(h.Bounds(101).X < 50);
+            // Disabled in the middle of the swipe, it springs back.
+            carousel.Enabled = false;
+            h.Frame(550, 100, PreviewInput.Up);
+            for (int i = 0; i < 60; ++i) h.Frame();
+            Check(!carousel.IsPaused && MathF.Abs(h.Bounds(100).X - 20) < 1);
+        }
+
+        var nav = new Navigator(1000) { Transition = PageTransition.None };
+        foreach (var key in new[] { "home", "detail", "home" }) nav.Push(key, key, (t, p) => { });
+        Check(nav.PopToRoot() && nav.Depth == 1);
+
+        // A toast that stays keeps its slot however many come after it.
+        var toaster = new Toaster(1000) { MaxVisible = 2 };
+        toaster.Show("Stays", seconds: 0);
+        for (int i = 0; i < 119; ++i) toaster.Dismiss(toaster.Show("Goes"));
+        toaster.Show("New");
+        tree = new WidgetTree().Add(new(1, Kind.Stack));
+        toaster.Build(tree, 1);
+        var ids = new HashSet<ulong>();
+        for (int i = 0; i < tree.Count; ++i) Check(ids.Add(tree.Nodes[i].Id));
+
+        var crumbs = new Breadcrumbs(1000) { Name = "Path" };
+        using var narrow = new Harness { Width = 300 };
+        crumbs.Changed += () => narrow.Dirty = true;
+        narrow.Build = t => crumbs.Build(t, 2);
+        narrow.Update = () => crumbs.Update(narrow.Canvas);
+        crumbs.SetPath("Home", "Documents", "Projects", "Games", "Funke", "Assets");
+        for (int i = 0; i < 8; ++i) narrow.Frame();
+        Check(crumbs.Hidden.Count > 0);
+        crumbs.Segments.RemoveRange(1, 3);
+        crumbs.Segments[1] = "A";
+        crumbs.Segments[2] = "B";
+        narrow.Dirty = true;
+        for (int i = 0; i < 4; ++i) narrow.Frame();
+        Check(crumbs.Hidden.Count == 0);
+    }
+
+    static void PickerTests()
+    {
+        // The ends of the calendar build and step without leaving it.
+        foreach (var day in new[] { DateTime.MinValue, DateTime.MaxValue })
+        {
+            var calendar = new DatePicker(1000, day) { FirstDayOfWeek = DayOfWeek.Sunday };
+            calendar.Build(new WidgetTree().Add(new(1, Kind.Stack)), 1);
+            Check(calendar.Date == day.Date);
+        }
+
+        using var h = new Harness();
+        var time = new TimePicker(1000, new TimeSpan(9, 50, 0)) { MinuteStep = 25 };
+        time.Changed += () => h.Dirty = true;
+        h.Build = t => time.Build(t, 2);
+        h.Handle = e => time.HandleEvent(h.Canvas, e);
+        h.Update = () => time.Update(h.Canvas);
+        h.Settle();
+        h.Tap(Harness.Middle(h.Bounds(1007)));
+        Check(time.Time.Minutes == 0);
+        h.Tap(Harness.Middle(h.Bounds(1009)));
+        Check(time.Time.Minutes == 50);
+        // Disabled while an arrow is held, it stops.
+        var up = Harness.Middle(h.Bounds(1002));
+        h.Frame(up.X, up.Y, PreviewInput.Down | PreviewInput.Held);
+        time.Enabled = false;
+        h.Frame(up.X, up.Y, PreviewInput.Up);
+        int hour = time.Time.Hours;
+        System.Threading.Thread.Sleep(500);
+        h.Frame();
+        Check(time.Time.Hours == hour);
+        time.Open();
+        time.Enabled = true;
+        time.Enabled = false;
+        Check(!time.IsOpen);
+
+        // A drag that comes back to the first value keeps it; AllowHalf may follow Stars.
+        var rating = new Rating(2000, 3.5) { Stars = 5, AllowHalf = true };
+        Check(rating.Value == 3.5);
+        rating.Value = 3;
+        using var stars = new Harness();
+        rating.Changed += () => stars.Dirty = true;
+        stars.Build = t => rating.Build(t, 2);
+        stars.Handle = e => rating.HandleEvent(stars.Canvas, e);
+        stars.Settle();
+        var box = stars.Bounds(2001);
+        stars.Drag((box.X + 4 * 38 + 28, box.Y + 16), (box.X + 2 * 38 + 28, box.Y + 16));
+        Check(rating.Value == 3);
+
+        var pages = new Pagination(3000) { TotalItems = 100 };
+        pages.PageSizes.AddRange([25, 50]);
+        var tree = new WidgetTree().Add(new(1, Kind.Stack));
+        pages.Build(tree, 1);
+        bool listed = false;
+        for (int i = 0; i < tree.Count; ++i)
+            listed |= tree.Nodes[i].Type == Kind.Dropdown && tree.Nodes[i].Value == 0
+                && System.Text.Encoding.UTF8.GetString(tree.TextUtf8(i)).Split('\n').Length == 3;
+        Check(listed);
+    }
+
+    static void ListTests()
+    {
+        using var h = new Harness { Width = 640, Height = 440 };
+        var items = Enumerable.Range(0, 200).Select(i => $"Row {i}").ToList();
+        var table = new DataTable<string>(10_000_000) { Items = items, Reorderable = true };
+        table.AddColumn("name", "Name", r => r);
+        string? asked = null;
+        table.RowContextMenu += (r, _, _) => asked = r;
+        table.Changed += () => h.Dirty = true;
+        h.Build = t => table.Build(t, 2);
+        h.Handle = e => table.HandleEvent(h.Canvas, e);
+        h.Update = () => table.Update(h.Canvas);
+        ulong body = 10_000_004;
+        h.Settle();
+        // Emptied and filled again, a scrolled table still shows rows where it stands.
+        h.Canvas.SetScroll(body, 4000);
+        h.Settle();
+        table.Items = [];
+        h.Settle();
+        table.Items = items;
+        h.Settle();
+        h.Frame();
+        Check(h.Canvas.TryGetScroll(body, out var scroll) && scroll.Offset == 4000 && h.Shows($"Row {(int)(scroll.Offset / table.RowHeight) + 1}"));
+        // A drag whose row is refreshed away moves nothing, also not at the next click.
+        h.Canvas.SetScroll(body, 0);
+        h.Settle();
+        var moves = 0;
+        table.RowMoved += (_, _, _) => ++moves;
+        var row = Harness.Middle(h.Named("Row 5"));
+        h.Frame(row.X, row.Y, PreviewInput.Down | PreviewInput.Held);
+        h.Frame(row.X, row.Y - 60, PreviewInput.Held);
+        h.Frame(row.X, row.Y - 100, PreviewInput.Held);
+        table.Items = items.Take(3).ToList();
+        h.Frame(row.X, row.Y - 100, PreviewInput.Held);
+        h.Frame(row.X, row.Y - 100, PreviewInput.Up);
+        h.Settle();
+        h.Tap(Harness.Middle(h.Named("Row 1")));
+        Check(moves == 0 && table.Selected == "Row 1");
+        // Of equal rows the dragged one moves.
+        table.Items = new List<string> { "a", "b", "a" };
+        h.Settle();
+        var first = h.Named("b");
+        h.Drag((first.X + 50, first.Y + 60), (first.X + 50, first.Y - 20));
+        Check(moves == 1 && table.Items.SequenceEqual(["a", "a", "b"]));
+        // Numbers sort by value the way the column writes them, with texts beside them.
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        try
+        {
+            table.Items = new List<string> { "10,5", "n/a", "1.200", "9,5" };
+            table.Sort("name");
+            Check(table.Rows.SequenceEqual(["9,5", "10,5", "1.200", "n/a"]));
+            table.Items = new List<string> { "10.5", "9.25" };
+            Check(table.Rows.SequenceEqual(["9.25", "10.5"]));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+
+        // The last chosen row counts, however many were deselected in between.
+        var tree = new TreeView(20_000_000) { MultiSelect = true };
+        foreach (var key in new[] { "A", "B", "C", "D" }) tree.Add(key, "Node " + key);
+        using var view = new Harness { Width = 640, Height = 440 };
+        string? menu = null;
+        tree.Changed += () => view.Dirty = true;
+        tree.NodeContextMenu += (key, _, _) => menu = key;
+        view.Build = t => tree.Build(t, 2);
+        view.Handle = e => tree.HandleEvent(view.Canvas, e);
+        view.Update = () => tree.Update(view.Canvas);
+        view.Settle();
+        foreach (var key in new[] { "A", "B", "C", "A", "D", "C" }) view.Tap(Harness.Middle(view.Named("Node " + key)));
+        Check(tree.Selected == "D");
+        // A right-click on the label opens the row's menu.
+        var label = view.Named("Node B");
+        view.Frame(label.X + 60, label.Y + label.Height / 2, PreviewInput.Secondary);
+        view.Frame();
+        Check(menu == "B");
+
+        // A grid that got shorter while scrolled shows its end.
+        var range = VirtualLayouts.GetGridRange(400, 300, 50_000, 20, 90, 90);
+        Check(range.First < range.End && range.End == 20);
+    }
+
+    static void DockTests()
+    {
+        // A closed panel comes back beside the same area with its share of it.
+        foreach (var layout in new[] { "H(0.25:[a|0],0.75:[b|0])", "H(0.25:[a|0],0.75:V(0.5:[b|0],0.5:[c|0]))", "H(0.2:[b|0],0.3:[a|0],0.5:[c|0])" })
+        {
+            var dock = NewDock();
+            Check(dock.LoadLayout(layout));
+            dock.Close("a");
+            dock.Open("a");
+            if (layout.StartsWith("H(0.2:")) Check(dock.SaveLayout().Split(':').Length == 4);
+            else Check(Shares(dock.SaveLayout()) == Shares(layout));
+        }
+        // The active tab stays active when an unknown one before it is dropped.
+        var known = NewDock();
+        Check(known.LoadLayout("[gone,a,b|1]") && known.SaveLayout() == "[a,b|0]" && known.ActivePanel == "a");
+        Check(known.LoadLayout("[a,b|1]") && known.ActivePanel == "b");
+        // With only windows open, a panel docks into the window it names.
+        known = NewDock();
+        known.Float("a", 0, 0);
+        known.Dock("b", "a");
+        Check(known.IsFloating("b"));
+
+        static DockSpace NewDock()
+        {
+            var dock = new DockSpace(1000);
+            foreach (var key in new[] { "a", "b", "c" }) dock.AddPanel(key, key, (t, p) => { });
+            return dock;
+        }
+        // Weights are relative: only their share of the split counts.
+        static string Shares(string layout)
+        {
+            var parts = System.Text.RegularExpressions.Regex.Matches(layout, @"[\d.]+(?=:)").Select(m => float.Parse(m.Value, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            float total = parts[0] + parts[1];
+            return System.Text.RegularExpressions.Regex.Replace(layout, @"[\d.]+(?=:)", "") + $" {parts[0] / total:0.00}";
+        }
+    }
+
+    static void CodeEditorUndoTests()
+    {
+        using var h = new Harness { Width = 1000, Height = 700 };
+        var editor = new CodeEditor(9_000_000, "    a\nb") { Height = 500 };
+        editor.Changed += () => h.Dirty = true;
+        h.Build = t => editor.Build(t, 2);
+        h.Handle = e => editor.HandleEvent(h.Canvas, e);
+        h.Update = () => editor.Update(h.Canvas);
+        h.Settle();
+        // Undoing a joined line brings back the line break alone, and it can be redone.
+        Check(h.Canvas.SetFocus(editor.Field) && h.Canvas.SetSelection(6, 6) && h.Canvas.Edit(EditAction.Backspace));
+        h.Settle();
+        Check(editor.Text == "    ab" && h.Canvas.Edit(EditAction.Undo));
+        h.Settle();
+        Check(editor.Text == "    a\nb" && h.Canvas.TryGetSelection(out var after) && after.CanRedo);
+        // Shift+Tab with a lone caret keeps it in its place.
+        Check(h.Canvas.SetSelection(5, 5) && editor.Indent(h.Canvas, true));
+        h.Settle();
+        Check(editor.Text == "a\nb" && h.Canvas.TryGetSelection(out var caret) && caret.Anchor == 1 && caret.Caret == 1);
+        h.Canvas.SetSelection(3, 3);
+        h.Settle();
+        h.Canvas.SetFocus(0);
+        editor.Text = "x";
+        Check(editor.Caret == (1, 2));
+    }
+
+    static void ValueControlTests()
+    {
+        // Leaving a field that was not typed in keeps its value, however it is written.
+        using var h = new Harness();
+        var number = new NumberField(1000, .5) { Decimals = 2, Format = v => $"{v * 100:0}%" };
+        number.Changed += () => h.Dirty = true;
+        h.Build = t => number.Build(t, 2);
+        h.Handle = e => number.HandleEvent(h.Canvas, e);
+        h.Settle();
+        Check(h.Canvas.SetFocus(1002));
+        h.Settle();
+        h.Canvas.SetFocus(0);
+        h.Settle();
+        Check(number.Value == .5);
+        foreach (var (typed, value) in new[] { ("1,234.50", 1234.5), ("1.234,50", 1234.5), ("1,234,567", 1234567.0), ("2,5", 2.5), ("3 days", 3.0) })
+            Check(number.TryParse(typed, out double read) && read == value);
+
+        var range = new RangeSlider(2000, 20, 80) { Step = .125 };
+        range.Low = 85;
+        Check(range.Low == 85 && range.High == 85 && range.Text(.125) == "0.125");
+        range.High = 10;
+        Check(range.Low == 10 && range.High == 10);
+
+        // Symbols and translated modifiers read back; numbers are no key names.
+        foreach (var chord in new[] { new KeyChord(KeyCode.Semicolon, Ctrl: true), new KeyChord(KeyCode.LeftBracket, Shift: true, Alt: true), new KeyChord(KeyCode.Backslash) })
+            Check(KeyChord.TryParse(chord.ToString(), out var same) && same == chord);
+        Check(!KeyChord.TryParse("Ctrl+123", out _));
+        var bar = new MenuBar(3000);
+        int ran = 0;
+        var tools = new MenuItem("Tools");
+        tools.Items.Add(new MenuItem("Run", () => ++ran, "Ctrl+R"));
+        bar.Menus.Add(tools);
+        var keys = new Shortcuts();
+        bar.BindShortcuts(keys);
+        keys.Handle(KeyChord.Parse("Ctrl+R"));
+        tools.Enabled = false;
+        keys.Handle(KeyChord.Parse("Ctrl+R"));
+        Check(ran == 1);
+
+        // A gap in a series, a fixed top between two steps and many labels: everything stays valid and inside.
+        using var c = new Harness();
+        var chart = new Chart(100_000) { Min = 0, Max = 95, GridLines = 4 };
+        chart.Series.Add(new ChartSeries("Gap", [1, double.NaN, 3, 4], 0xffffffff));
+        foreach (var kind in new[] { ChartKind.Line, ChartKind.Bar })
+        {
+            chart.Type = kind;
+            var tree = new WidgetTree().Add(new(1, Kind.Stack));
+            chart.Build(tree, 1);
+            c.Canvas.Submit(tree);
+            for (int i = 0; i < tree.Count; ++i) Check(System.Text.Encoding.UTF8.GetString(tree.TextUtf8(i)) != "100");
+        }
+        chart.Series.Clear();
+        chart.Series.Add(new ChartSeries("Many", Enumerable.Range(0, 900).Select(i => (double)(i % 90)).ToArray(), 0xffffffff));
+        chart.Labels.AddRange(Enumerable.Range(0, 900).Select(i => $"L{i}"));
+        var many = new WidgetTree().Add(new(1, Kind.Stack));
+        chart.Build(many, 1);
+        c.Canvas.Submit(many);
+        int last = 0;
+        for (int i = 0; i < many.Count; ++i)
+            if (System.Text.Encoding.UTF8.GetString(many.TextUtf8(i)) is ['L', .. var n]) last = int.Parse(n);
+        Check(last > 700);
+    }
+
+    // Timeline, curve, gradient and node graph.
+    static void CanvasEditorTests()
+    {
+        var gradient = new GradientEditor(1000);
+        gradient.SetStops(Enumerable.Range(0, 32).Select(i => new GradientStop(i / 31f, 0xff0000ff)));
+        var tree = new WidgetTree().Add(new(1, Kind.Stack));
+        gradient.Build(tree, 1);
+        var ids = new HashSet<ulong>();
+        for (int i = 0; i < tree.Count; ++i) Check(ids.Add(tree.Nodes[i].Id));
+        gradient.SetStops([new(0, 1), new(.5f, 2), new(1, 3)]);
+        gradient.Select(1);
+        gradient.MoveStop(0, .8f);
+        Check(gradient.Stops[gradient.SelectedIndex].Color == 2);
+
+        // A key between two others leaves the curve a function of time.
+        var curve = new CurveEditor(5000);
+        curve.ApplyPreset(CurvePreset.Linear);
+        curve.AddKey(.1f, .1f);
+        for (int i = 0; i <= 20; ++i) Check(MathF.Abs(curve.Curve.Evaluate(i / 20f) - i / 20f) < .02f);
+        curve.AddKey(.9995f, 1);
+        int between = curve.AddKey(.9998f, 1);
+        curve.MoveKey(between, .5f, 1);
+        Check(curve.Keys[between].Position.X is > .999f and < 1);
+
+        using var h = new Harness { Width = 1000, Height = 500 };
+        var timeline = new Timeline(8_000_000) { Duration = 10, PixelsPerSecond = 50, SnapStep = 100 };
+        var track = new TimelineTrack("V");
+        var a = new TimelineClip { Label = "A", Start = 1, Length = 2.03 };
+        track.Clips.Add(a);
+        track.Clips.Add(new TimelineClip { Label = "B", Start = 5, Length = 2 });
+        timeline.Tracks.Add(track);
+        var names = new SemanticTree();
+        timeline.Changed += () => h.Dirty = true;
+        h.Build = t => timeline.Build(t, 2);
+        h.Handle = e => timeline.HandleEvent(h.Canvas, e);
+        h.Update = () => timeline.Update(h.Canvas, 1 / 60f);
+        h.Settle();
+        // The end of a moved clip snaps to the next one.
+        WidgetRect Clip(TimelineClip c) { h.Canvas.Semantics(names); for (int i = 0; i < names.Count; ++i) if (System.Text.Encoding.UTF8.GetString(names.NameUtf8(i)).StartsWith(c.Label + " clip") || System.Text.Encoding.UTF8.GetString(names.NameUtf8(i)).StartsWith(c.Label + " on")) return names.Nodes[i].Bounds; throw new Exception("No clip " + c.Label); }
+        var at = Harness.Middle(Clip(a));
+        h.Drag(at, (at.X + 1.9f * 50, at.Y));
+        Check(Math.Abs(a.End - 5) < 1e-6);
+        // A press cut off by Enabled does not count as a finger later on.
+        at = Harness.Middle(Clip(a));
+        h.Frame(at.X, at.Y, PreviewInput.Down | PreviewInput.Held);
+        timeline.Enabled = false;
+        h.Frame(at.X, at.Y, PreviewInput.Up);
+        h.Settle();
+        timeline.Enabled = true;
+        h.Settle();
+        h.Drag(at, (at.X - 50, at.Y));
+        Check(a.End < 4.5);
+        // A new timeline over the same tracks gives a new clip a key of its own.
+        var second = new Timeline(8_000_000);
+        second.Tracks.Add(track);
+        var added = new TimelineClip { Label = "C", Start = 8, Length = 1 };
+        track.Clips.Add(added);
+        tree = new WidgetTree().Add(new(1, Kind.Stack));
+        second.Build(tree, 1);
+        ids.Clear();
+        for (int i = 0; i < tree.Count; ++i) Check(ids.Add(tree.Nodes[i].Id));
+
+        using var g = new Harness { Width = 1000, Height = 700 };
+        var graph = new NodeGraph(600_000) { Snap = 10, MultiSelect = true };
+        graph.AddNode("a", "One", 13, 13).Output("o", "Out", "x");
+        graph.AddNode("b", "Two", 300, 13).Input("i", "In", "x");
+        var moves = new List<string>();
+        graph.NodeMoved += moves.Add;
+        graph.Changed += () => g.Dirty = true;
+        g.Build = t => graph.Build(t, 2);
+        g.Handle = e => graph.HandleEvent(g.Canvas, e);
+        g.Update = () => graph.Update(g.Canvas);
+        g.Settle();
+        (float X, float Y) Head(string name) { var r = g.Named(name); return (r.X + r.Width / 2, r.Y + 10); }
+        // A tap chooses without moving; dragging one of two chosen nodes moves both.
+        g.Tap(Head("One node"));
+        g.Tap(Head("Two node"));
+        Check(graph["a"].X == 13 && moves.Count == 0 && graph.SelectedNodes.Count == 2);
+        var head = Head("One node");
+        g.Drag(head, (head.X + 107, head.Y));
+        Check(graph["a"].X == 120 && graph["b"].X == 410 && moves.Count == 2 && graph.SelectedNodes.Count == 2);
+        System.Threading.Thread.Sleep(420);
+        graph.ReadOnly = true;
+        g.Settle();
+        g.Tap(Head("One node"));
+        Check(graph["a"].X == 120 && graph.SelectedNodes.Count == 1);
+    }
+
+    sealed class LostCamera : ICameraSource
+    {
+        public ulong Texture { get; set; }
+        public int Width => 0;
+        public int Height => 0;
+        public int Tries;
+        public void Resize(int width, int height) { ++Tries; throw new InvalidOperationException("The camera is gone."); }
+        public bool TryViewportToWorld(Vector2 p, out Vector2 world) { world = default; return false; }
+        public bool TryViewportPointToRay(Vector2 p, out Ray ray) { ray = default; return false; }
+    }
+
+    static void SourceViewTests()
+    {
+        // A destroyed camera shows the message instead of throwing every frame.
+        using var h = new Harness();
+        using var view = new CameraView(1000) { Width = 200, Height = 100, ReadMouseWheel = false };
+        var lost = new LostCamera();
+        view.Changed += () => h.Dirty = true;
+        h.Build = t => view.Build(t, 2);
+        h.Update = () => view.Update(h.Canvas, 1 / 60f);
+        view.Attach(lost);
+        h.Settle();
+        Check(lost.Tries == 1);
+
+        // Unmuting gives each video its own volume back; Close stops an attached one and shows it.
+        var player = new VideoView(2000);
+        var quiet = new FakeVideo { Volume = .3f };
+        int changes = 0;
+        player.Changed += () => ++changes;
+        player.Attach(new FakeVideo { Volume = .8f });
+        player.Muted = true;
+        player.Attach(quiet, play: true);
+        Check(quiet.Volume == 0);
+        player.Muted = false;
+        changes = 0;
+        player.Close();
+        Check(quiet.Volume == .3f && !quiet.IsPlaying && changes == 1);
+        // A fullscreen message without a video can still be left.
+        player.FullscreenParent = 1;
+        player.Fullscreen = true;
+        player.HandleEvent(h.Canvas, new WidgetEvent { Id = player.Root, Type = EventType.Cancel });
+        Check(!player.Fullscreen);
     }
 
     static void RatingTests()

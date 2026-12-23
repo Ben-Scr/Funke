@@ -1,0 +1,1 @@
+- **2D objects turned by 90° or 270° have correct bounds.** Width and height were swapped, so a long sprite could vanish at the screen edge while still visible, and clicking it in the editor selected the wrong area. Mirrored objects (negative scale) also get valid bounds for selection.

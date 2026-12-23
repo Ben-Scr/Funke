@@ -103,7 +103,8 @@ public sealed class BottomSheet
         int start = tree.Count;
         BuildCore(tree, overlay);
         tree.ApplyStyles(start, styles);
-        tree.ApplyState(start, enabled, readOnly);
+        // Read-only is the container's alone: the controls inside are the app's.
+        tree.ApplyState(start, enabled, false);
     }
 
     private void BuildCore(WidgetTree tree, ulong overlay)
@@ -137,6 +138,12 @@ public sealed class BottomSheet
     {
         ArgumentNullException.ThrowIfNull(canvas);
         float dt = Ui.Step(ref clock, seconds);
+        if (dragging && (!open || !enabled || !Ui.Exists(canvas, Grip)))
+        {
+            // The release never comes: back to the detent.
+            dragging = false;
+            if (IsOpen && Ui.Exists(canvas, Panel)) Ui.Pose(canvas, Panel, AnimationChannels.Y, 0, Duration * .7f, Curve.EaseOut);
+        }
         if (!open) return;
         // Detents are shares of the overlay's height.
         if (!dragging && canvas.TryGetBounds(overlay, out var area) && area.Height > 0 && MathF.Abs(area.Height - screen) > .5f)
@@ -197,6 +204,7 @@ public sealed class BottomSheet
             case EventType.PointerUp when e.Id == Grip && dragging:
             {
                 dragging = false;
+                if (Ui.Now - lastTime > .1) velocity = 0; // held still before letting go
                 float moved = e.Y - grabY;
                 // The detent nearest to where the sheet was let go, nudged by a fast flick.
                 float released = height - moved - velocity * .15f;

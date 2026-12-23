@@ -21,6 +21,7 @@
 #include "Core/Application.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptSystem.hpp"
+#include "Systems/AudioUpdateSystem.hpp"
 
 #include <exception>
 #include <span>
@@ -550,7 +551,7 @@ namespace Funke {
 				audio->Stop();
 			}
 			else if (Application::GetIsPlaying()) {
-				audio->PlayOnAwakeIfEnabled();
+				AudioUpdateSystem::PlayOnAwake(registry, entity, *audio);
 			}
 		}
 

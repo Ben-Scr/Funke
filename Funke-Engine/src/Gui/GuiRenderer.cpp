@@ -343,7 +343,6 @@ namespace Funke {
 		// Per-pass scratch shared by both GuiRenderers; CollectAndDraw is not re-entrant.
 		UIDrawOrder::OrderLookup s_OrderLookup;
 		std::vector<UIMaskClip> s_ClipByOrder;
-		std::unordered_map<uint32_t, glm::vec4> s_ArcByDrawIndex;
 		// Instance44::InstanceValues - 1 of this pass; the components stay put until it is encoded.
 		std::vector<const MaterialInstanceValuesComponent*> s_InstanceValues;
 		std::vector<glm::vec4> s_EncodedInstanceValues;
@@ -1137,7 +1136,6 @@ namespace Funke {
 			m_InstancesScratch.push_back(inst);
 		}
 
-		s_ArcByDrawIndex.clear();
 		uint32_t arcViewportX = 0, arcViewportY = 0, arcViewportWidth = 0, arcViewportHeight = 0;
 		WebGPUBackend::GetCachedViewport(arcViewportX, arcViewportY, arcViewportWidth, arcViewportHeight);
 		const float arcPixelsPerUnit = std::min(
@@ -1160,9 +1158,10 @@ namespace Funke {
 				Instance44 arc(shape.Center, Vec2{ extent * 2.0f, extent * 2.0f },
 					shape.StartRadians, color, defaultWhite, cs.SortingOrder, cs.SortingLayer, index);
 				ApplyMaskClipToInstance(clip, arc);
+				arc.Arc.Radius = shape.Radius / extent;
+				arc.Arc.HalfWidth = shape.Thickness * 0.5f / extent;
+				arc.Arc.Sweep = sweep;
 				m_InstancesScratch.push_back(arc);
-				s_ArcByDrawIndex.emplace(index,
-					glm::vec4{ shape.Radius / extent, shape.Thickness * 0.5f / extent, sweep, 0.0f });
 			};
 			emitArc(cs.BackgroundColor, shape.SweepRadians, static_cast<uint32_t>(drawIndex) + 1u);
 			emitArc(cs.FillColor, shape.SweepRadians * shape.NormalizedValue, static_cast<uint32_t>(drawIndex) + 2u);
@@ -2157,12 +2156,6 @@ namespace Funke {
 			for (size_t k = 0; k < count; ++k) {
 				const Instance44& instance = m_InstancesScratch[state.ImageOrder[k]];
 				WebGPUSpriteResources::EncodeInstance44(instance, state.EncodedScratch[k]);
-				if (s_ArcByDrawIndex.empty()) continue;
-				if (const auto arc = s_ArcByDrawIndex.find(instance.DrawIndex); arc != s_ArcByDrawIndex.end()) {
-					// UI arcs reuse the UV payload; ordinary sprites keep the shared instance layout.
-					state.EncodedScratch[k].Rot[3] = 1.0f;
-					std::memcpy(state.EncodedScratch[k].Uv, glm::value_ptr(arc->second), sizeof(float) * 4);
-				}
 			}
 			queue.WriteBuffer(canvas.InstanceBuffer, 0, state.EncodedScratch.data(),
 				count * sizeof(WebGPUSpriteResources::SpriteInstance));

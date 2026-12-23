@@ -43,12 +43,13 @@ public:
         if (!box.TryRaycast(ray,distance) || distance != 2) return 3;
         if (!Plane(Vector3.Back,Vector3.Zero).TryRaycast(ray,distance) || distance != 3) return 4;
         if (!ray.TryIntersectSphere(Vector3.Zero,1,distance) || distance != 2) return 5;
+        if (Ray(Vector3.Zero,Vector3(0.0000001f,0,0)).Direction != Vector3.Right) return 5;
         if (Mathf.Repeat(-3,2) != 1 || Mathf.PingPong(9,4) != 1) return 6;
         Vector3 velocity = Vector3.Zero;
         Vector3 smooth = Vector3.SmoothDamp(Vector3.Zero,Vector3.One,velocity,1,0.25f);
         if (smooth.X <= 0 || smooth.X >= 1 || velocity.X <= 0) return 7;
         if (Color.FromHex("#A3F").ToHex() != "#AA33FF") return 8;
-        if (Mathf.Abs(Graph().Evaluate(0.4f)-1.0f) > 0.00001f) return 9;
+        if (Mathf.Abs(Graph().Evaluate(0.4f)-0.4f) > 0.0001f || Mathf.Abs(Graph.Constant(1.0f).Evaluate(0.4f)-1.0f) > 0.0001f) return 9;
         if (PerlinNoise2D(44).Sample(0.25f,-3.125f) != PerlinNoise2D(44).Sample(0.25f,-3.125f)) return 10;
         Funke.Random rng = Funke.Random(1ul);
         if (rng.NextInt() != 158129437) return 11;

@@ -24,7 +24,7 @@ namespace Funke {
 
 	class NativeScript;
 
-	inline constexpr uint32_t k_NativeScriptAbiVersion = 11;
+	inline constexpr uint32_t k_NativeScriptAbiVersion = 12;
 
 	// Strings and callbacks remain owned by the script DLL. Get copies into a caller-owned buffer.
 	struct NativeItemField {

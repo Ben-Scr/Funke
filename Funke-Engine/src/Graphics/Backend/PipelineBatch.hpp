@@ -26,6 +26,10 @@ namespace Funke {
 		// Starts one pipeline; store runs inside Finish on the calling thread. A second pipeline with the stages of one
 		// already started is skipped: created later it takes the compiled shaders from the cache instead of compiling twice.
 		void Add(const wgpu::Device& device, const wgpu::RenderPipelineDescriptor& descriptor, Store store);
+		// The same for a pipeline that is only stored in out, which must outlive Finish. Created at once where IsSupported
+		// is false.
+		void Add(const wgpu::Device& device, const wgpu::RenderPipelineDescriptor& descriptor, wgpu::RenderPipeline& out);
+		void Add(const wgpu::Device& device, const wgpu::ComputePipelineDescriptor& descriptor, wgpu::ComputePipeline& out);
 		// Waits for every started pipeline.
 		void Finish();
 
@@ -33,6 +37,8 @@ namespace Funke {
 		struct Entry {
 			Store Done;
 			wgpu::RenderPipeline Pipeline;
+			wgpu::ComputePipeline Compute;
+			wgpu::ComputePipeline* ComputeOut = nullptr;
 			std::string Error;
 			wgpu::Future Future;
 		};

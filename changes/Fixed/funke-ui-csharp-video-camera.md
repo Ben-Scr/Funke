@@ -1,0 +1,1 @@
+- C# Funke.UI: a `CameraView` whose camera is destroyed shows its message instead of throwing every frame, and attaching the same camera again keeps the new settings. In `VideoView` unmuting restores the volume of the video that is showing, `Close` stops an attached video and clears the picture, and Escape leaves fullscreen when no video could be opened.

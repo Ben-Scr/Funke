@@ -1243,7 +1243,7 @@ using (var dockCanvas = WidgetCanvas.CreatePreview())
     Check(new PathData().MoveTo(0, 0).LineTo(10.5f, 2).CubicTo(1, 2, 3, 4, 5, 6).Close().ToString() == "M0 0 L10.5 2 C1 2 3 4 5 6 Z");
     Check(new PathData().Rectangle(0, 0, 40, 20, 4).ToString().Split('A').Length == 5);
     Check(new PathData().Ring(50, 50, 40, 20, 0, 360).ToString().Split('M').Length == 3);
-    Check(new PathData().Ring(50, 50, 40, 20, -90, 270).ToString().Split('A').Length == 5);
+    Check(new PathData().Ring(50, 50, 40, 20, -90, 270).ToString().Split('A').Length == 7);
     string smooth = new PathData().Smooth([(0, 10), (10, 0), (20, 10)]).ToString();
     Check(smooth.StartsWith("M0 10 C") && smooth.Split('C').Length == 3);
 

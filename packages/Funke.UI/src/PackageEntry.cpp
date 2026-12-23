@@ -21,6 +21,7 @@
 #include "Core/Window.hpp"
 #include "Graphics/Instance44.hpp"
 #include "Graphics/Text/FontManager.hpp"
+#include "Graphics/Text/FontGlyphRaster.hpp"
 #include "Graphics/Text/TextRenderer.hpp"
 #include "Graphics/TextureManager.hpp"
 #include "Gui/ScreenOverlay.hpp"
@@ -231,15 +232,19 @@ namespace Funke::UI {
 		}
 		// A widget whose shape keeps changing (a morphing path, a live chart) is rasterized on a worker thread while
 		// its previous texture stays on screen, so the frame does not wait for it. One job per widget and draw kind.
-		struct PathJob { uint64_t Key = 0; int Width = 0, Height = 0; std::future<std::vector<uint8_t>> Result; };
+		struct PathJob { uint64_t Key = 0, Scope = 0; int Width = 0, Height = 0; std::future<std::vector<uint8_t>> Result; };
 		std::unordered_map<uint64_t, PathJob> s_PathJobs;
-		std::unordered_map<uint64_t, uint64_t> s_OwnerShapes;
+		// The texture a widget showed last, valid only within one showing of its canvas: keys repeat between canvases,
+		// and what a canvas showed before it was hidden is no stand-in for what it shows now.
+		struct OwnerShape { uint64_t Key = 0, Scope = 0; };
+		std::unordered_map<uint64_t, OwnerShape> s_OwnerShapes;
+		uint64_t s_PathHost = 0, s_PathScope = 0;
 		void FinishPathJobs() {
 			for (auto it = s_PathJobs.begin(); it != s_PathJobs.end();) {
 				if (it->second.Result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { ++it; continue; }
 				auto rgba = it->second.Result.get();
 				if (!s_Paths.contains(it->second.Key)) StorePath(it->second.Key, it->second.Width, it->second.Height, rgba);
-				s_OwnerShapes[it->first] = it->second.Key;
+				s_OwnerShapes[it->first] = { it->second.Key, it->second.Scope };
 				it = s_PathJobs.erase(it);
 			}
 		}
@@ -247,27 +252,28 @@ namespace Funke::UI {
 			// Positions and scales are rounded, so a shape that moves keeps its texture despite float noise in its view.
 			auto fine = [](float v) { return uint64_t(std::llround(double(v) * 256)); };
 			const PathMode mode = ModeOf(draw);
+			// Shadows, inner shadows and glass need only the shape's coverage, in white.
+			const bool shadow = mode != PathMode::Paint;
+			const uint64_t fill = shadow ? uint64_t(draw.Color != 0) : draw.Color, line = shadow ? uint64_t(draw.Stroke != 0) : draw.Stroke;
 			uint64_t key = std::hash<std::string_view>{}(draw.Text);
 			for (uint64_t v : { uint64_t(mode), uint64_t(std::hash<std::string_view>{}(draw.Stops)), fine(draw.InsetX * unit), fine(draw.InsetY * unit),
 				uint64_t(mode == PathMode::Glass ? GlassRange(draw, unit) : 0), uint64_t(draw.StrokeEnd) })
 				key = Mix64(key, v);
-			for (uint64_t v : { uint64_t(draw.Color), uint64_t(draw.ColorEnd), uint64_t(draw.Stroke), Bits(draw.Angle), fine(draw.StrokeWidth * unit),
+			for (uint64_t v : { fill, uint64_t(draw.ColorEnd), line, Bits(draw.Angle), fine(draw.StrokeWidth * unit),
 				fine(draw.Dash * unit), fine(draw.DashOffset * unit), fine(draw.Blur * unit), uint64_t(draw.Radial | draw.EvenOdd << 1 | draw.Conic << 2), Bits(draw.Slice),
 				uint64_t(std::llround(double(sx) * 65536)), uint64_t(std::llround(double(sy) * 65536)), fine(left), fine(top),
 				uint64_t(width) << 32 | uint32_t(height), fine(draw.View.X * sx), fine(draw.View.Y * sy) })
 				key = Mix64(key, v);
 			const int frame = Time::GetFrameCount();
-			const uint64_t owner = draw.Owner ? Mix64(draw.Owner, uint64_t(mode) + 1) : 0;
+			const uint64_t owner = draw.Owner ? Mix64(Mix64(draw.Owner, uint64_t(mode) + 1), s_PathHost) : 0;
 			if (auto it = s_Paths.find(key); it != s_Paths.end()) {
 				it->second.Used = frame;
-				if (owner) s_OwnerShapes[owner] = key;
+				if (owner) s_OwnerShapes[owner] = { key, s_PathScope };
 				return it->second.Id;
 			}
 			PathRequest request;
 			request.Text = std::string(draw.Text);
 			request.Mode = mode;
-			// Shadows, inner shadows and glass need only the shape's coverage, in white.
-			const bool shadow = mode != PathMode::Paint;
 			auto& style = request.Style;
 			style.Fill = shadow ? (draw.Color || mode != PathMode::Shadow ? 0xffffffffu : 0u) : draw.Color;
 			style.FillEnd = shadow ? 0 : draw.ColorEnd;
@@ -301,16 +307,16 @@ namespace Funke::UI {
 #endif
 			if (k_Workers && owner && size_t(width) * height >= 65536) {
 				const auto last = s_OwnerShapes.find(owner);
-				const auto shown = last == s_OwnerShapes.end() ? s_Paths.end() : s_Paths.find(last->second);
+				const auto shown = last == s_OwnerShapes.end() || last->second.Scope != s_PathScope ? s_Paths.end() : s_Paths.find(last->second.Key);
 				if (shown != s_Paths.end()) {
 					shown->second.Used = frame;
 					if (!s_PathJobs.contains(owner))
-						s_PathJobs[owner] = { key, width, height, std::async(std::launch::async, [request = std::move(request)] { return RenderPath(request); }) };
+						s_PathJobs[owner] = { key, s_PathScope, width, height, std::async(std::launch::async, [request = std::move(request)] { return RenderPath(request); }) };
 					return shown->second.Id;
 				}
 			}
 			const auto id = StorePath(key, width, height, RenderPath(request));
-			if (owner) s_OwnerShapes[owner] = key;
+			if (owner) s_OwnerShapes[owner] = { key, s_PathScope };
 			return id;
 		}
 		// A rounded box with corners of their own (top left, top right, bottom right, bottom left) as path data in pixels.
@@ -340,11 +346,30 @@ namespace Funke::UI {
 			std::erase_if(s_BoxTexts, [&](const auto& pair) { return frame - pair.second.Used >= 120; });
 		}
 		// Gradient or blended text drawn as an image: the shaped line's coverage, colored along the gradient.
-		struct TextImage { uint64_t Id = 0; int Used = 0; int Width = 0, Height = 0; };
+		struct TextImage { uint64_t Id = 0; int Used = 0; int Width = 0, Height = 0, Pad = 0; float Baseline = 0; };
 		std::unordered_map<uint64_t, TextImage> s_TextImages;
-		const TextImage* TextColors(Font& font, const Draw& draw, float pixelSize) {
+		// Translucent text with an outline fades as one picture; drawn apart, the outline would show through the letters.
+		struct FadedText { Draw Look; float PixelSize = 0, Scale = 1; uint32_t Tint = 0; };
+		bool FadeAsOne(const Draw& draw, float pixelSize, FadedText& out) {
+			const uint32_t ink = draw.Color & 255, edge = draw.Stroke & 255, most = std::max(ink, edge);
+			if (draw.StrokeWidth <= 0 || !edge || ink == 255 || draw.Rich || draw.Text.find('\n') != std::string_view::npos) return false;
+			// What the two alphas keep of the stronger one, in coarse steps: a fade then reuses one picture.
+			auto part = [&](uint32_t a) { return uint32_t(std::lround(float(a) / most * 15)) * 17; };
+			out.Look = draw;
+			out.Look.Color = (draw.Color & ~255u) | part(ink);
+			out.Look.Stroke = (draw.Stroke & ~255u) | part(edge);
+			out.Tint = 0xffffff00u | most;
+			// Text that grows while it fades steps through a few sizes instead of one picture per frame.
+			out.PixelSize = pixelSize <= 64 ? float(FontManager::QuantizeBakeSize(pixelSize))
+				: std::min(192.f, std::round(std::exp2(std::ceil(std::log2(pixelSize) * 4 - .01f) / 4)));
+			out.Scale = pixelSize / out.PixelSize;
+			return out.PixelSize > 0;
+		}
+		const TextImage* TextColors(Font& font, const Draw& draw, float pixelSize, float outline) {
+			if (!(draw.Stroke & 255)) outline = 0;
+			outline = std::clamp(std::round(outline * 8) / 8, 0.f, 256.f);
 			uint64_t key = std::hash<std::string_view>{}(draw.Text);
-			for (uint64_t v : { uint64_t(reinterpret_cast<uintptr_t>(&font)), uint64_t(std::llround(pixelSize * 8)), uint64_t(draw.Style & 3),
+			for (uint64_t v : { uint64_t(reinterpret_cast<uintptr_t>(&font)), uint64_t(std::llround(pixelSize * 8)), uint64_t(draw.Style & 3), Bits(outline), uint64_t(outline > 0 ? draw.Stroke : 0),
 				uint64_t(draw.Color), uint64_t(draw.ColorEnd), Bits(draw.Angle), uint64_t(draw.Radial | draw.Conic << 1) }) key = Mix64(key, v);
 			const int frame = Time::GetFrameCount();
 			auto& entry = s_TextImages[key];
@@ -353,15 +378,20 @@ namespace Funke::UI {
 			std::vector<uint8_t> alpha;
 			int width = 0, height = 0;
 			float baseline = 0;
-			if (!font.RasterizeText(draw.Text, pixelSize, 2, alpha, width, height, baseline, (draw.Style & Italic) ? .2f : 0.f)) { entry.Width = -1; return nullptr; }
-			if (draw.Style & Bold) {
-				// Synthetic bold: each pixel takes the strongest coverage within a small reach.
-				const int reach = std::max(1, int(std::lround(pixelSize * .03f)));
+			const int pad = 2 + int(std::ceil(outline));
+			// Synthetic bold widens every letter to the right and spaces them by as much, like the text renderer's.
+			const float bold = (draw.Style & Bold) ? pixelSize * .035f : 0.f;
+			if (!font.RasterizeText(draw.Text, pixelSize, pad, alpha, width, height, baseline, (draw.Style & Italic) ? .2f : 0.f, bold)) { entry.Width = -1; return nullptr; }
+			if (bold > 0) {
+				// Each pixel takes the strongest coverage within that reach; the last one counts by its share.
+				const int reach = int(std::ceil(bold));
+				const float share = bold - float(reach - 1);
 				std::vector<uint8_t> wide(alpha.size());
 				for (int y = 0; y < height; ++y)
 					for (int x = 0; x < width; ++x) {
 						uint8_t m = 0;
-						for (int k = -reach; k <= reach; ++k) m = std::max(m, alpha[size_t(y) * width + std::clamp(x + k, 0, width - 1)]);
+						for (int k = 0; k <= reach && k <= x; ++k)
+							m = std::max(m, uint8_t(alpha[size_t(y) * width + x - k] * (k == reach ? share : 1.f)));
 						wide[size_t(y) * width + x] = m;
 					}
 				alpha.swap(wide);
@@ -380,7 +410,20 @@ namespace Funke::UI {
 			std::vector<uint8_t> rgba;
 			PathShape::Rasterize(box, ramp, 1, 1, 0, 0, width, height, rgba);
 			for (size_t i = 0; i < alpha.size(); ++i) rgba[i * 4 + 3] = uint8_t(rgba[i * 4 + 3] * alpha[i] / 255);
-			entry = { TextureManager::CreateRuntimeTexture(width, height, rgba.data(), Filter::Bilinear), frame, width, height };
+			if (outline > 0) {
+				// The colored letters over the grown ones.
+				std::vector<uint8_t> grown;
+				FontRaster::Grow(alpha, width, height, outline, grown);
+				const float edge = float(draw.Stroke & 255) / 255;
+				for (size_t i = 0; i < grown.size(); ++i) {
+					const float over = rgba[i * 4 + 3] / 255.f, under = grown[i] / 255.f * edge * (1 - over), sum = over + under;
+					if (sum <= 0) continue;
+					for (int c = 0; c < 3; ++c)
+						rgba[i * 4 + c] = uint8_t((rgba[i * 4 + c] * over + float((draw.Stroke >> (24 - 8 * c)) & 255) * under) / sum + .5f);
+					rgba[i * 4 + 3] = uint8_t(sum * 255 + .5f);
+				}
+			}
+			entry = { TextureManager::CreateRuntimeTexture(width, height, rgba.data(), Filter::Bilinear), frame, width, height, pad, baseline };
 			return entry.Id ? &entry : nullptr;
 		}
 		void TrimTextImages() {
@@ -532,6 +575,7 @@ namespace Funke::UI {
 			EntityHandle Entity;
 			float Width, Height;
 			uint64_t Revision = 0;
+			uint64_t Showing = 1; // Counts up each time the canvas is hidden.
 			LayerSettings Layer;
 			// Focus seen at the end of the last update; a change claims keyboard focus for this canvas.
 			Key LastFocus = 0;
@@ -956,13 +1000,15 @@ namespace Funke::UI {
 				Painted = true;
 				ShownFrame = Time::GetFrameCount();
 				Incomplete = !font;
+				s_PathHost = Serial;
+				s_PathScope = Showing;
 				// The latest fill mask with an opaque center; see `solid` below.
 				TextureHandle solidMask;
 				const SpriteUVRect k_SolidUv{ .5f, .5f, .5f, .5f, false };
 				for (const auto& draw : draws) {
 					const bool glass = draw.Backdrop > 0 || draw.Refraction > 0;
-					const bool ink = (draw.Color & 255) || (draw.ColorEnd & 255) || glass || (draw.Path && (draw.Stroke & 255));
-					if (!ink || draw.Bounds.Width <= 0 || draw.Bounds.Height <= 0) continue;
+					const bool ink = (draw.Color & 255) || (draw.ColorEnd & 255) || glass || (draw.Stroke & 255);
+					if (!ink || draw.Fade <= 0 || draw.Bounds.Width <= 0 || draw.Bounds.Height <= 0) continue;
 					Rect b{ draw.Bounds.X * s, draw.Bounds.Y * s, draw.Bounds.Width * s, draw.Bounds.Height * s };
 					Rect clip{ draw.Clip.X * s, draw.Clip.Y * s, draw.Clip.Width * s, draw.Clip.Height * s };
 					const bool screenAligned = WorldRoot == entt::null && draw.Rotation == 0;
@@ -972,6 +1018,8 @@ namespace Funke::UI {
 						clip = RoundedPixels::Snap(clip);
 						if (b.Width <= 0 || b.Height <= 0 || clip.Width <= 0 || clip.Height <= 0) continue;
 					}
+					// Tints a texture that already holds the draw's colors.
+					const uint32_t faded = 0xffffff00u | uint32_t(std::lround(std::min(draw.Fade, 1.f) * 255));
 					const float fontSize = draw.FontSize * s;
 					const Vec2 center{ b.X + b.Width * .5f - halfW, halfH - b.Y - b.Height * .5f };
 					// Rotated draws turn clockwise on screen around their center; every piece of a shape turns with it.
@@ -1020,15 +1068,17 @@ namespace Funke::UI {
 							if (area.Width <= 0 || area.Height <= 0) return;
 							TextureHandle handle;
 							if (draw.MaskTexture) handle = resolve(draw.MaskTexture);
-							else if (draw.MaskView.Width > 0 && draw.MaskView.Height > 0 && area.Width <= 4096 && area.Height <= 4096) {
+							else if (draw.MaskView.Width > 0 && draw.MaskView.Height > 0) {
 								Draw shape{};
 								shape.Text = draw.MaskPath;
 								shape.Path = true;
 								shape.View = draw.MaskView;
 								shape.Color = 0xffffffffu;
 								shape.EvenOdd = draw.MaskEvenOdd;
-								const int w = std::max(1, int(std::ceil(area.Width))), h = std::max(1, int(std::ceil(area.Height)));
-								const auto id = PathTexture(shape, s, w / draw.MaskView.Width, h / draw.MaskView.Height, 0, 0, w, h);
+								// Past the texture limit the mask is drawn smaller and stretched.
+								const float res = std::min({ 1.f, 4096 / std::max(area.Width, 1.f), 4096 / std::max(area.Height, 1.f) });
+								const int w = std::max(1, int(std::ceil(area.Width * res))), h = std::max(1, int(std::ceil(area.Height * res)));
+								const auto id = PathTexture(shape, s * res, w / draw.MaskView.Width, h / draw.MaskView.Height, 0, 0, w, h);
 								if (id) handle = resolve(id);
 							}
 							if (handle.IsValid()) applyMask(cmd, area, handle, 0);
@@ -1067,6 +1117,35 @@ namespace Funke::UI {
 					auto roundMask = [&](int r) { const auto id = r > 0 ? ShapeMask(r, 0) : 0; return id ? resolve(id) : TextureHandle{}; };
 					if (draw.Path) {
 						if (draw.Text.empty() || draw.View.Width <= 0 || draw.View.Height <= 0) continue;
+						// One circular line (a dial, gauge or progress ring) is drawn by the GPU: its value can change every
+						// frame without a new texture, and nothing trails behind the rest of the widget.
+						if (PathShape::ArcLine arc; draw.StrokeWidth > 0 && (draw.Stroke & 255) && !draw.Color && !draw.ColorEnd && draw.Dash <= 0
+							&& !draw.Material && ModeOf(draw) == PathMode::Paint && (!draw.StrokeEnd || draw.Conic) && PathShape::ParseArc(draw.Text, arc)
+							&& (!draw.StrokeEnd || arc.Centered)) {
+							const float sx = b.Width / draw.View.Width, sy = b.Height / draw.View.Height;
+							if (std::abs(sx - sy) <= sx * .001f) {
+								const float x = b.X + (arc.X - draw.View.X) * sx, y = b.Y + (arc.Y - draw.View.Y) * sx;
+								const float radius = arc.Radius * sx, half = draw.StrokeWidth * s * .5f, extent = radius + half + 2;
+								const Rect area{ x - extent, y - extent, extent * 2, extent * 2 };
+								auto& cmd = images.emplace_back(place(area), Vec2{ area.Width, area.Height }, -turn - arc.Start * 3.14159265f / 180.f,
+									Unpack(draw.Stroke), TextureManager::GetDefaultTexture(DefaultTexture::Square), 0, 0);
+								cmd.Color.a *= std::min(draw.Fade, 1.f);
+								cmd.Blend = std::uint8_t(draw.Blend);
+								cmd.Arc.Radius = radius / extent;
+								cmd.Arc.HalfWidth = half / extent;
+								cmd.Arc.Sweep = -arc.Sweep * 3.14159265f / 180.f;
+								if (draw.StrokeEnd) {
+									cmd.Arc.EndColor = draw.StrokeEnd;
+									cmd.Arc.EndAlpha = std::min(draw.Fade, 1.f);
+									cmd.Arc.Span = draw.Slice > 0 && draw.Slice < 360 ? draw.Slice / 360 : 1.f;
+									const float lead = (arc.Start - draw.Angle) / 360;
+									cmd.Arc.Lead = lead - std::floor(lead);
+								}
+								finish(cmd, area);
+								clipToAncestor(cmd);
+								continue;
+							}
+						}
 						// Rasterized in the draw's own pixels so moving it reuses the texture; huge shapes keep only their
 						// visible part. Shadows grow by their blur.
 						const PathMode mode = ModeOf(draw);
@@ -1074,8 +1153,11 @@ namespace Funke::UI {
 						Rect area{ b.X - blur, b.Y - blur, b.Width + 2 * blur, b.Height + 2 * blur };
 						constexpr float k_Max = 4096;
 						if ((area.Width > k_Max || area.Height > k_Max || area.Width * area.Height > 8e6f) && turn == 0) {
-							const float x0 = std::max(area.X, clip.X), y0 = std::max(area.Y, clip.Y);
-							const float x1 = std::min(area.X + area.Width, clip.X + clip.Width), y1 = std::min(area.Y + area.Height, clip.Y + clip.Height);
+							// A shadow at the edge of the visible part still depends on the shape its blur reaches.
+							const float reach = mode != PathMode::Shadow && mode != PathMode::Inset ? 0.f
+								: std::ceil(draw.Blur * s * 2 + std::max(std::abs(draw.InsetX), std::abs(draw.InsetY)) * s);
+							const float x0 = std::max(area.X, clip.X - reach), y0 = std::max(area.Y, clip.Y - reach);
+							const float x1 = std::min(area.X + area.Width, clip.X + clip.Width + reach), y1 = std::min(area.Y + area.Height, clip.Y + clip.Height + reach);
 							if (x1 <= x0 || y1 <= y0) continue;
 							area = { std::floor(x0), std::floor(y0), std::ceil(x1) - std::floor(x0), std::ceil(y1) - std::floor(y0) };
 						}
@@ -1099,7 +1181,7 @@ namespace Funke::UI {
 							cmd.GlassMaskRange = float(GlassRange(draw, s)) / res;
 							continue;
 						}
-						piece(quad, texture, {}, mode == PathMode::Paint ? 0xffffffffu : draw.Color);
+						piece(quad, texture, {}, mode == PathMode::Paint ? faded : draw.Color);
 						continue;
 					}
 					if (glass && !draw.Text.empty()) {
@@ -1163,12 +1245,12 @@ namespace Funke::UI {
 						auto* textFont = draw.Font ? FontFor(draw.Font) : nullptr;
 						if (!textFont) textFont = font;
 						if (!textFont) continue;
-						const auto* image = TextColors(*textFont, draw, fontSize);
+						const auto* image = TextColors(*textFont, draw, fontSize, draw.StrokeWidth * s);
 						if (!image) continue;
 						const auto handle = resolve(image->Id);
 						if (!handle.IsValid()) continue;
 						const float w = float(image->Width), h = float(image->Height);
-						const float x = draw.Right ? b.X + b.Width - w + 2 : draw.Left ? b.X - 2 : b.X + (b.Width - w) * .5f;
+						const float x = draw.Right ? b.X + b.Width - w + image->Pad : draw.Left ? b.X - image->Pad : b.X + (b.Width - w) * .5f;
 						piece({ x, b.Y + (b.Height - h) * .5f, w, h }, handle, {}, 0xffffffffu);
 						continue;
 					}
@@ -1177,6 +1259,16 @@ namespace Funke::UI {
 						if (!textFont) textFont = font;
 						if (!textFont) continue;
 						textFont = SizedFont(draw.Font, fontSize, textFont, Incomplete);
+						if (FadedText whole; FadeAsOne(draw, fontSize, whole)) {
+							const auto* image = TextColors(*textFont, whole.Look, whole.PixelSize, draw.StrokeWidth * s / whole.Scale);
+							if (const auto handle = image ? resolve(image->Id) : TextureHandle{}; handle.IsValid()) {
+								const float k = whole.Scale, w = image->Width * k, h = image->Height * k, pad = image->Pad * k;
+								const float x = draw.Right ? b.X + b.Width - w + pad : draw.Left ? b.X - pad : b.X + (b.Width - w) * .5f;
+								// On the baseline the opaque letters stand on.
+								piece({ x, b.Y + b.Height * .5f + fontSize * .35f - image->Baseline * k, w, h }, handle, {}, whole.Tint);
+								continue;
+							}
+						}
 						auto& cmd = labels.emplace_back();
 						cmd.FontPtr = textFont;
 						cmd.FontSize = fontSize;
@@ -1188,6 +1280,12 @@ namespace Funke::UI {
 						cmd.Y = center.y - fontSize * .35f;
 						cmd.Scale = fontSize / textFont->GetPixelSize();
 						cmd.Tint = Unpack(draw.Color);
+						if (draw.StrokeWidth > 0 && (draw.Stroke & 255)) {
+							cmd.OutlineWidth = draw.StrokeWidth * s;
+							cmd.OutlineColor = Unpack(draw.Stroke);
+							// The renderer fades outlines with the text; the stroke's alpha already holds the widget's opacity.
+							if (cmd.Tint.a > 0) cmd.OutlineColor.a /= cmd.Tint.a;
+						}
 						cmd.Align = draw.Right ? TextAlignment::Right : draw.Left ? TextAlignment::Left : TextAlignment::Center;
 						cmd.VAlign = TextVerticalAlignment::Middle;
 						cmd.Direction = draw.Rtl ? TextDirection::RightToLeft : TextDirection::Auto;
@@ -1256,9 +1354,20 @@ namespace Funke::UI {
 						// shadows, gradients with stops, corners of their own, gradient or dashed outlines, and their shadows.
 						const bool shade = draw.Blur > 0 && !draw.Inset;
 						const float spread = shade ? std::ceil(draw.Blur * s * 2) : 0.f;
-						const Rect area{ b.X - spread, b.Y - spread, b.Width + 2 * spread, b.Height + 2 * spread };
-						if (area.Width > 4096 || area.Height > 4096) continue;
-						const int width = std::max(1, int(std::ceil(area.Width))), height = std::max(1, int(std::ceil(area.Height)));
+						const Rect full{ b.X - spread, b.Y - spread, b.Width + 2 * spread, b.Height + 2 * spread };
+						// As for paths: a huge box keeps only its visible part, and past the limit a lower resolution.
+						Rect area = full;
+						constexpr float k_Max = 4096;
+						if ((area.Width > k_Max || area.Height > k_Max) && turn == 0) {
+							// A shadow at the edge of the visible part still depends on the shape its blur reaches.
+							const float reach = std::ceil(draw.Blur * s * 2 + std::max(std::abs(draw.InsetX), std::abs(draw.InsetY)) * s);
+							const float x0 = std::max(area.X, clip.X - reach), y0 = std::max(area.Y, clip.Y - reach);
+							const float x1 = std::min(area.X + area.Width, clip.X + clip.Width + reach), y1 = std::min(area.Y + area.Height, clip.Y + clip.Height + reach);
+							if (x1 <= x0 || y1 <= y0) continue;
+							area = { std::floor(x0), std::floor(y0), std::ceil(x1) - std::floor(x0), std::ceil(y1) - std::floor(y0) };
+						}
+						const float res = std::min({ 1.f, k_Max / std::max(area.Width, 1.f), k_Max / std::max(area.Height, 1.f) });
+						const int width = std::max(1, int(std::ceil(area.Width * res))), height = std::max(1, int(std::ceil(area.Height * res)));
 						float corners[4];
 						for (int k = 0; k < 4; ++k) corners[k] = draw.Cornered ? draw.Corners[k] * s : float(fillRadius);
 						// An outline strokes the box inset by half its width, so the stroke stays inside like the ring masks.
@@ -1269,7 +1378,7 @@ namespace Funke::UI {
 						Draw boxed = draw;
 						boxed.Text = shape;
 						boxed.Path = true;
-						boxed.View = { -spread - ring * .5f, -spread - ring * .5f, float(width), float(height) };
+						boxed.View = { -spread - ring * .5f, -spread - ring * .5f, std::max(1.f, std::ceil(full.Width)), std::max(1.f, std::ceil(full.Height)) };
 						if (ring > 0) {
 							boxed.Stroke = draw.Color;
 							boxed.StrokeWidth = draw.Ring;
@@ -1279,10 +1388,10 @@ namespace Funke::UI {
 							boxed.StrokeWidth = 0;
 							boxed.Stroke = 0;
 						}
-						const auto id = PathTexture(boxed, s, 1, 1, 0, 0, width, height);
+						const auto id = PathTexture(boxed, s * res, res, res, (area.X - full.X) * res, (area.Y - full.Y) * res, width, height);
 						const auto texture = id ? resolve(id) : TextureHandle{};
 						if (!texture.IsValid()) continue;
-						piece({ area.X, area.Y, float(width), float(height) }, texture, {}, draw.Inset || shade ? draw.Color : 0xffffffffu);
+						piece({ area.X, area.Y, width / res, height / res }, texture, {}, draw.Inset || shade ? draw.Color : faded);
 					} else if (draw.Blur > 0) {
 						const int blur = std::clamp(int(std::lround(draw.Blur * s)), 1, 128);
 						const int r = std::clamp(int(std::lround(draw.Radius * s)), 0, 256);
@@ -1297,8 +1406,8 @@ namespace Funke::UI {
 						if (!texture.IsValid()) { piece(b); continue; }
 						// Texel centers of the 2x2 texture span the widget, so the ramp starts and ends at its edges.
 						const SpriteUVRect uv = draw.Radial ? SpriteUVRect{} : SpriteUVRect{ .25f, .25f, .75f, .75f, false };
-						if (fillRadius > 0) masked(b, texture, uv, 0xffffffffu, roundMask(fillRadius), float(fillRadius));
-						else piece(b, texture, uv, 0xffffffffu);
+						if (fillRadius > 0) masked(b, texture, uv, faded, roundMask(fillRadius), float(fillRadius));
+						else piece(b, texture, uv, faded);
 					} else {
 						// Whole output pixels keep corners crisp and the cached masks few.
 						const int half = int(shortSide * .5f);
@@ -1619,6 +1728,7 @@ namespace Funke::UI {
 			if (next.Order != host.Layer.Order) ScreenOverlay::SetOrder(host.Owner, host, next.Order);
 			if (host.Layer.Visible && !next.Visible) {
 				// A hidden layer gives up focus, the keyboard and its touches; showing it again starts fresh.
+				++host.Showing;
 				host.Tree.SetFocus(0);
 				host.LastFocus = 0;
 				host.EndKeyboard();

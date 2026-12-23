@@ -16,6 +16,7 @@
 #include "Graphics/RenderApi.hpp"
 #include "Graphics/Renderer2D.hpp"
 #include "Graphics/Renderer3D.hpp"
+#include "Graphics/SpriteQuad.hpp"
 #include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/FontManager.hpp"
 #include "Graphics/Text/TextRenderer.hpp"
@@ -113,8 +114,15 @@ namespace Funke {
 
 			auto& registry = scene.GetRegistry();
 			for (auto [entity, transform] : registry.view<const Transform2DComponent>(entt::exclude<DisabledTag>).each()) {
-				if (registry.all_of<SpriteRendererComponent>(entity)) {
-					include(AABB::FromTransform(transform));
+				if (const auto* sprite = registry.try_get<SpriteRendererComponent>(entity)) {
+					if (sprite->PixelsPerUnit > 0.0f) {
+						const SpriteQuad quad = ResolveSpriteQuad(transform, *sprite);
+						const Vec2 halfExtents{ std::abs(quad.Size.x) * 0.5f, std::abs(quad.Size.y) * 0.5f };
+						include(AABB::Create(quad.Center, halfExtents, transform.GetRotationDegrees()));
+					}
+					else {
+						include(AABB::FromTransform(transform));
+					}
 				}
 				if (auto* text = registry.try_get<TextRendererComponent>(entity)) {
 					include(MeasureWorldText(*text, transform));

@@ -19,7 +19,7 @@ Ordering is part of the contract:
 2. Stop stages every snapshot as a suspended scene and checks names and IDs before it releases the play scenes. If staging fails, Play goes on.
 3. Closing, replacing or reloading a scene drops its history. A step that moved entities between two scenes needs both histories.
 
-`UndoTests` and `StructureUndoTests` cover ordering, merging, linked histories, Inspector edits and asset files; `UIEditorTests` covers the editor's own logic. The source files are listed in [Funke UI Editor › Code](UI-Editor.md#code).
+`UndoTests` and `StructureUndoTests` cover ordering, merging, linked histories, Inspector edits and asset files; `UIEditorTests` covers the editor's own logic. The source files are listed in [Funke Editor › Code](UI-Editor.md#code).
 
 ## Verification records of the previous editor
 

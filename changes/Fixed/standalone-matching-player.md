@@ -1,0 +1,1 @@
+- Starting the standalone game from an editor opened by the Launcher uses the player installed next to that editor. It could pick one from another engine build, which then refused the game's C# scripts.

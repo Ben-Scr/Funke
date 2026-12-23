@@ -1,0 +1,1 @@
+- C++ coroutines and script instances no longer get slower the more of them exist. 20,000 waiting coroutines cost 1.1 ms instead of 9.0 ms a frame, and destroying a script with a coroutine among 5,000 others 1.8 µs instead of 46 µs.

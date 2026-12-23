@@ -29,9 +29,9 @@ public sealed class RangeSlider
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
     /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; dragging = -1; Changed?.Invoke(); } }
     /// <summary>The range is shown but cannot be changed by the user. Code can still change it.</summary>
-    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Changed?.Invoke(); } }
+    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; dragging = -1; Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
     /// <summary>Fires on every change, also while a knob is dragged.</summary>
     public event Action<double, double>? RangeChanged;
@@ -43,8 +43,8 @@ public sealed class RangeSlider
     public double Step { get; set; } = 1;
     /// <summary>The smallest distance between the knobs.</summary>
     public double MinGap { get; set; }
-    public double Low { get => low; set => Set(value, high, false); }
-    public double High { get => high; set => Set(low, value, false); }
+    public double Low { get => low; set => Set(value, high, false, 1); }
+    public double High { get => high; set => Set(low, value, false, 0); }
     /// <summary>The screen-reader name, such as "Price".</summary>
     public string Name { get => name ?? UiStrings.Get("rangeSlider.name"); set => name = value; }
     private string? name;
@@ -65,7 +65,7 @@ public sealed class RangeSlider
     private ulong Frame => first + 1;
     private ulong Knob(int which) => first + 6 + (ulong)which;
 
-    public string Text(double value) => Format?.Invoke(value) ?? value.ToString("0.##", CultureInfo.InvariantCulture);
+    public string Text(double value) => Format?.Invoke(value) ?? Ui.StepText(value, Step);
 
     private double Snap(double value)
     {
@@ -78,7 +78,7 @@ public sealed class RangeSlider
         lo = Snap(lo);
         hi = Snap(hi);
         double gap = Math.Max(0, Math.Min(MinGap, Max - Min));
-        // The knob being moved stops at the other one; set from code, the low end wins.
+        // The knob being moved stops at the other one; an end set from code wins and pushes the other.
         if (hi - lo < gap)
         {
             if (moving == 1) hi = Math.Min(Max, lo + gap);
@@ -153,11 +153,12 @@ public sealed class RangeSlider
             case EventType.PointerDown when e.Id == Frame:
             {
                 canvas.ClaimPointer(Frame);
-                // The nearer knob takes the press; with both on one spot, the side the press is on decides.
+                // The nearer knob takes the press; with both on one spot, the side the press is on decides,
+                // and at an end of the track the knob that can still move.
                 if (!canvas.TryGetBounds(Frame, out var frame)) return true;
                 float at = (e.X - frame.X - KnobSize / 2) / Math.Max(1, frame.Width - KnobSize);
                 float lo = Share(low), hi = Share(high);
-                dragging = Math.Abs(at - lo) < Math.Abs(at - hi) || (lo == hi && at < lo) ? 0 : 1;
+                dragging = lo == hi ? (lo > 0 && (lo >= 1 || at < lo) ? 0 : 1) : Math.Abs(at - lo) < Math.Abs(at - hi) ? 0 : 1;
                 Move(canvas, e.X, dragging);
                 Changed?.Invoke();
                 return true;

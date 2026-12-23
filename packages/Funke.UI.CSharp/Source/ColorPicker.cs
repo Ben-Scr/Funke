@@ -36,7 +36,7 @@ public sealed class ColorPicker
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
     /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; if (!value) { open = false; dragging = -1; } Changed?.Invoke(); } }
     /// <summary>The colour is shown but cannot be changed by the user. Code can still change it.</summary>
     public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Changed?.Invoke(); } }
     private bool enabled = true, readOnly;

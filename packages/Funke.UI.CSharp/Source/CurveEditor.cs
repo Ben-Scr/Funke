@@ -46,10 +46,12 @@ public sealed class CurveEditor
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
     /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; EndInput(); Changed?.Invoke(); } }
     /// <summary>Keys can be chosen and the view panned and zoomed, but the curve does not change.</summary>
-    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Changed?.Invoke(); } }
+    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; EndInput(); Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
+    // A press that is cut off (disabled, or gone from the screen) gets no release.
+    private void EndInput() { fingers = 0; mode = 0; }
     /// <summary>Fires on every change, also while a key or handle is dragged.</summary>
     public event Action<Graph>? CurveChanged;
     /// <summary>Fires when an edit is finished: a drag let go, a key added or removed, a preset applied.</summary>
@@ -60,7 +62,7 @@ public sealed class CurveEditor
     public Graph Curve
     {
         get => curve;
-        set { curve = value ?? new Graph(); selected = -1; Fit(); }
+        set { curve = value ?? new Graph(); mode = 0; Deselect(); Fit(); }
     }
     public IReadOnlyList<CurveKey> Keys => curve.Keys;
     public int SelectedIndex => selected;
@@ -115,6 +117,13 @@ public sealed class CurveEditor
     private float CX(float sx) => minX + sx / Math.Max(1, plotW) * (maxX - minX);
     private float CY(float sy) => minY + (plotH - sy) / Math.Max(1, plotH) * (maxY - minY);
 
+    private void Deselect()
+    {
+        if (selected < 0) return;
+        selected = -1;
+        SelectionChanged?.Invoke(-1);
+    }
+
     /// <summary>Frames the whole curve, handles included.</summary>
     public void Fit()
     {
@@ -160,7 +169,7 @@ public sealed class CurveEditor
             CurvePreset.Bell => [K(0, 0, -.2f, 0, .2f, 0), K(.5f, 1, -.25f, 0, .25f, 0), K(1, 0, -.2f, 0, .2f, 0)],
             _ => [K(0, 0, -.2f, -.2f, .33f, .33f), K(1, 1, -.33f, -.33f, .2f, .2f)]
         };
-        selected = -1;
+        Deselect();
         Fit();
         Notify(true);
     }
@@ -186,6 +195,9 @@ public sealed class CurveEditor
         if (!float.IsFinite(slope) || keys.Count < 2) slope = 0;
         float l = Math.Max(1e-3f, left / 3), r = Math.Max(1e-3f, right / 3);
         keys.Insert(at, new CurveKey(new(x, y), new(-l, -l * slope), new(r, r * slope)));
+        ClampHandles(at - 1);
+        ClampHandles(at);
+        ClampHandles(at + 1);
         Select(at);
         Notify(true);
         return at;
@@ -219,7 +231,8 @@ public sealed class CurveEditor
         if (SnapY > 0) y = MathF.Round(y / SnapY) * SnapY;
         float lo = index > 0 ? keys[index - 1].Position.X + 1e-3f : float.MinValue, hi = index < keys.Count - 1 ? keys[index + 1].Position.X - 1e-3f : float.MaxValue;
         var k = keys[index];
-        k.Position = new(Math.Clamp(x, lo, hi), y);
+        // Between neighbours closer than that there is only the middle.
+        k.Position = new(lo <= hi ? Math.Clamp(x, lo, hi) : lo / 2 + hi / 2, y);
         keys[index] = k;
         ClampHandles(index - 1);
         ClampHandles(index);
@@ -449,6 +462,7 @@ public sealed class CurveEditor
     public void Update(WidgetCanvas canvas)
     {
         ArgumentNullException.ThrowIfNull(canvas);
+        if (!Ui.Exists(canvas, Plot)) EndInput();
         if (canvas.TryGetBounds(Plot, out var plot) && plot.Width > 0 && (MathF.Abs(plot.Width - plotW) > .5f || MathF.Abs(plot.Height - plotH) > .5f))
         {
             plotW = plot.Width;
@@ -458,6 +472,10 @@ public sealed class CurveEditor
         if (enabled && !readOnly && selected >= 0 && canvas.Focused is var f && f >= first && f < first + 4096 && KitKeys.Down(KeyCode.Delete))
             RemoveKey(selected);
     }
+
+    // A keyboard step moves by one snap unit at least; a smaller one would round back.
+    private static float Stepped(float next, float now, float snap) =>
+        snap > 0 && next != now && MathF.Abs(next - now) < snap ? now + MathF.Sign(next - now) * snap : next;
 
     private (int Key, int Part) HitTest(float x, float y)
     {
@@ -521,9 +539,9 @@ public sealed class CurveEditor
             if (e.Id == TimeInput)
             {
                 float lo = selected > 0 ? keys[selected - 1].Position.X : minX, hi = selected < keys.Count - 1 ? keys[selected + 1].Position.X : maxX;
-                MoveKey(selected, lo + (hi - lo) * e.Value, k.Position.Y, true);
+                MoveKey(selected, Stepped(lo + (hi - lo) * e.Value, k.Position.X, SnapX), k.Position.Y, true);
             }
-            else MoveKey(selected, k.Position.X, minY + (maxY - minY) * e.Value, true);
+            else MoveKey(selected, k.Position.X, Stepped(minY + (maxY - minY) * e.Value, k.Position.Y, SnapY), true);
             return true;
         }
         if (e.Id != Plot) return true;
@@ -553,6 +571,7 @@ public sealed class CurveEditor
             case EventType.PointerMove when fingers == 1:
             {
                 if (!taps.Move(px, py) && mode != 4) return true;
+                if (mode is 1 or 2 or 3 && (selected < 0 || selected >= curve.Keys.Count)) mode = 0;
                 if (mode == 1) MoveKey(selected, CX(px + grabX), CY(py + grabY));
                 else if (mode is 2 or 3)
                 {

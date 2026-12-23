@@ -21,9 +21,11 @@ public class MemoryLifecycle : SceneSystem
     private static readonly int requestedTransitions = int.TryParse(Environment.GetEnvironmentVariable("FUNKE_MEMORY_SCENE_CYCLES"), out int cycles) ? cycles : 0;
     private static readonly Stopwatch clock = Stopwatch.StartNew();
     private static int lastSecond = -1;
+    private static long lastFrameTicks, frameTicks, longestFrameTicks, timedFrames;
     public override void OnAwake()
     {
         ++sceneStarts;
+        lastFrameTicks = 0;
         if (Environment.GetEnvironmentVariable("FUNKE_MEMORY_UNCAPPED") == "1")
         {
             Application.RunningInBackground = true;
@@ -34,6 +36,14 @@ public class MemoryLifecycle : SceneSystem
     public override void OnUpdate()
     {
         ++frames;
+        long now = Stopwatch.GetTimestamp();
+        if (lastFrameTicks != 0)
+        {
+            frameTicks += now - lastFrameTicks;
+            longestFrameTicks = Math.Max(longestFrameTicks, now - lastFrameTicks);
+            ++timedFrames;
+        }
+        lastFrameTicks = now;
         int second = (int)clock.Elapsed.TotalSeconds;
         if (outputPath != null && second != lastSecond)
         {
@@ -72,6 +82,11 @@ public class MemoryLifecycle : SceneSystem
             ["sceneDestroys"] = sceneDestroys,
             ["sceneTransitions"] = sceneTransitions,
             ["elapsedSeconds"] = (long)clock.Elapsed.TotalSeconds,
+            ["handles"] = process.HandleCount,
+            ["threads"] = process.Threads.Count,
+            // Wall time between updates since this assembly was loaded; -1 before two frames ran.
+            ["frameMeanMicroseconds"] = timedFrames == 0 ? -1 : frameTicks * 1_000_000 / Stopwatch.Frequency / timedFrames,
+            ["frameLongestMicroseconds"] = timedFrames == 0 ? -1 : longestFrameTicks * 1_000_000 / Stopwatch.Frequency,
             ["privateBytes"] = process.PrivateMemorySize64,
             ["workingSetBytes"] = process.WorkingSet64,
             ["managedLiveEstimateBytes"] = GC.GetTotalMemory(false),

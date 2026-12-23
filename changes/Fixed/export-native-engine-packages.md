@@ -1,0 +1,1 @@
+- **Games with a native engine package build again from a source checkout.** Exporting a project that uses, for example, Funke.UI from an engine built from source stopped with "Native package compilation failed" (MSB4057), because the package targets were requested under names MSBuild does not know.

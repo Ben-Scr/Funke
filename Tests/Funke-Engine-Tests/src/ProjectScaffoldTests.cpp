@@ -27,7 +27,7 @@ namespace {
 		std::filesystem::path Root = std::filesystem::temp_directory_path() / ("funke-sdk-resolver-" + std::to_string(
 			std::chrono::steady_clock::now().time_since_epoch().count()));
 		std::filesystem::path Source = Root / "checkout";
-		std::filesystem::path Executable = Source / "bin/Release-windows-x86_64/Funke-UIEditor";
+		std::filesystem::path Executable = Source / "bin/Release-windows-x86_64/Funke-Editor";
 		std::filesystem::path Sdk = Executable / "EngineSDK";
 
 		~SdkResolverDirectory() {

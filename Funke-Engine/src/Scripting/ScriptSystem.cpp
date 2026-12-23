@@ -46,12 +46,14 @@ namespace Funke {
 		}
 
 		// The per-frame walks used to visit every ScriptComponent, and every entity holding a C# IComponent has one
-		// (an Inspector entry): 100k pooled entities cost ~25 ms a frame. They now walk a cached list of entities
-		// with real scripts, rebuilt when a script entry is added, an assembly loads or ScriptComponents come or go.
+		// (an Inspector entry): 100k pooled entities cost ~25 ms a frame. They now walk cached lists of the entities
+		// whose scripts have work there, rebuilt when a script entry is added or changes state, an assembly loads or
+		// ScriptComponents come or go.
 		struct RunnableCache {
 			uint64_t Generation = ~0ull;
 			size_t ComponentCount = ~size_t(0);
-			std::vector<EntityHandle> Entities;
+			std::vector<EntityHandle> Update;
+			std::vector<EntityHandle> FixedUpdate;
 		};
 		std::unordered_map<const Scene*, RunnableCache> s_RunnableCaches;
 		std::atomic<uint64_t> s_ScriptListGeneration{ 0 };
@@ -70,22 +72,23 @@ namespace Funke {
 			RunnableSnapshot& operator=(const RunnableSnapshot&) = delete;
 		};
 
-		// A snapshot (user callbacks may change the scene) of the enabled entities with real scripts.
-		void CollectRunnableScriptEntities(Scene& scene, std::vector<EntityHandle>& result)
+		// A snapshot (user callbacks may change the scene) of the enabled entities with work in this walk.
+		void CollectRunnableScriptEntities(Scene& scene, ScriptCallback walk, std::vector<EntityHandle>& result)
 		{
 			FUNKE_PROFILE_SCOPE("Scripts.Snapshot");
 			RunnableCache& cache = s_RunnableCaches[&scene];
 			const uint64_t generation = GetScriptListGeneration();
 			const size_t count = scene.GetRegistry().storage<ScriptComponent>().size();
 			if (cache.Generation != generation || cache.ComponentCount != count) {
-				cache.Entities = CollectScriptEntitiesWithScripts(scene);
+				CollectFrameScriptEntities(scene, cache.Update, cache.FixedUpdate);
 				cache.Generation = generation;
 				cache.ComponentCount = count;
 			}
-			FUNKE_PROFILE_VALUE("Scripts.SnapshotAllocations", cache.Entities.size() > result.capacity() ? 1.0f : 0.0f);
-			result.reserve(cache.Entities.size());
+			const std::vector<EntityHandle>& entities = walk == ScriptCallback_FixedUpdate ? cache.FixedUpdate : cache.Update;
+			FUNKE_PROFILE_VALUE("Scripts.SnapshotAllocations", entities.size() > result.capacity() ? 1.0f : 0.0f);
+			result.reserve(entities.size());
 			FUNKE_PROFILE_VALUE("Scripts.SnapshotBytes", float(result.capacity() * sizeof(EntityHandle)));
-			for (EntityHandle entity : cache.Entities) {
+			for (EntityHandle entity : entities) {
 				if (scene.IsValid(entity) && !scene.HasComponent<DisabledTag>(entity)) result.push_back(entity);
 			}
 		}
@@ -425,7 +428,7 @@ namespace Funke {
 #if FUNKE_WITH_PHYSICS3D
 	void ScriptSystem::DispatchCollision3D(const Collision3D& collision, CollisionPhase3D phase)
 	{
-		const auto dispatchToEntity = [&](Scene* scene, EntityHandle self, Scene* otherScene, EntityHandle other, const Vec3& normalTowardSelf) {
+		const auto dispatchToEntity = [&](Scene* scene, EntityHandle self, Scene* otherScene, EntityHandle other, const Vec3& normalTowardSelf, const Vec3& relativeVelocity) {
 			// An earlier callback may have unloaded either scene.
 			if (!scene || !scene->IsLoaded() || !scene->IsValid(self)
 				|| !scene->HasComponent<ScriptComponent>(self)
@@ -443,6 +446,9 @@ namespace Funke {
 				collision.ContactPoint.x, collision.ContactPoint.y, collision.ContactPoint.z,
 				normalTowardSelf.x, normalTowardSelf.y, normalTowardSelf.z };
 			contact.Self = selfID;
+			contact.RelativeVelocityX = relativeVelocity.x;
+			contact.RelativeVelocityY = relativeVelocity.y;
+			contact.RelativeVelocityZ = relativeVelocity.z;
 			ForEachScriptOnEntitySafe(*scene, self,
 				[&](ScriptComponent&, ScriptInstance& instance, size_t) -> bool {
 					ScriptHosts::Dispatch(instance, self, event, contact);
@@ -450,10 +456,10 @@ namespace Funke {
 				});
 		};
 
-		// Collision3D::Normal points from A to B.
-		dispatchToEntity(collision.SceneA, collision.EntityA, collision.SceneB, collision.EntityB, -collision.Normal);
+		// Collision3D::Normal points from A to B; RelativeVelocity is B's minus A's.
+		dispatchToEntity(collision.SceneA, collision.EntityA, collision.SceneB, collision.EntityB, -collision.Normal, collision.RelativeVelocity);
 		if (collision.EntityB != collision.EntityA || collision.SceneB != collision.SceneA) {
-			dispatchToEntity(collision.SceneB, collision.EntityB, collision.SceneA, collision.EntityA, collision.Normal);
+			dispatchToEntity(collision.SceneB, collision.EntityB, collision.SceneA, collision.EntityA, collision.Normal, -collision.RelativeVelocity);
 		}
 	}
 #endif
@@ -490,7 +496,7 @@ namespace Funke {
 
 		// Snapshot: user Update() may add/remove ScriptComponents and entities.
 		RunnableSnapshot snapshot;
-		CollectRunnableScriptEntities(scene, snapshot.Entities);
+		CollectRunnableScriptEntities(scene, ScriptCallback_Update, snapshot.Entities);
 
 		for (EntityHandle entity : snapshot.Entities)
 		{
@@ -541,7 +547,7 @@ namespace Funke {
 		ScriptSceneScope sceneScope(scene);
 
 		RunnableSnapshot snapshot;
-		CollectRunnableScriptEntities(scene, snapshot.Entities);
+		CollectRunnableScriptEntities(scene, ScriptCallback_FixedUpdate, snapshot.Entities);
 		for (EntityHandle entity : snapshot.Entities)
 		{
 			ForEachScriptOnEntitySafe(scene, entity,

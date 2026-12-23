@@ -134,6 +134,8 @@ public sealed class CameraView : IDisposable
     public CameraTexture Attach(Camera3D camera, CameraTextureUpdate update = CameraTextureUpdate.EveryFrame)
     {
         ArgumentNullException.ThrowIfNull(camera);
+        // Let go first: closing afterwards would also close the new texture of the same camera.
+        Release();
         return AttachOwned(camera.RenderToTexture(Math.Max(wantWidth, 1), Math.Max(wantHeight, 1), update));
     }
 
@@ -141,6 +143,8 @@ public sealed class CameraView : IDisposable
     public CameraTexture Attach(Camera2D camera, CameraTextureUpdate update = CameraTextureUpdate.EveryFrame)
     {
         ArgumentNullException.ThrowIfNull(camera);
+        // Let go first: closing afterwards would also close the new texture of the same camera.
+        Release();
         return AttachOwned(camera.RenderToTexture(Math.Max(wantWidth, 1), Math.Max(wantHeight, 1), update));
     }
 
@@ -148,7 +152,6 @@ public sealed class CameraView : IDisposable
     {
         Attach(new CameraTextureSource(texture));
         owned = texture;
-        if (includeScreenUI) texture.IncludeScreenUI = true;
         return texture;
     }
 
@@ -156,8 +159,9 @@ public sealed class CameraView : IDisposable
     public void Attach(ICameraSource camera)
     {
         ArgumentNullException.ThrowIfNull(camera);
-        Close();
+        Release();
         source = camera;
+        if (includeScreenUI && camera is CameraTextureSource shown) shown.CameraTexture.IncludeScreenUI = true;
         shownTexture = camera.Texture;
         sinceResize = float.MaxValue;
         Changed?.Invoke();
@@ -166,6 +170,13 @@ public sealed class CameraView : IDisposable
     /// <summary>Lets go of the source; a camera attached by the view draws the screen again.</summary>
     public void Close()
     {
+        bool showed = source is not null;
+        Release();
+        if (showed) Changed?.Invoke();
+    }
+
+    private void Release()
+    {
         ReleaseFingers();
         owned?.Dispose();
         owned = null;
@@ -173,7 +184,7 @@ public sealed class CameraView : IDisposable
         shownTexture = 0;
     }
 
-    public void Dispose() => Close();
+    public void Dispose() => Release();
 
     public void Build(WidgetTree tree, ulong parent)
     {
@@ -232,8 +243,10 @@ public sealed class CameraView : IDisposable
         if (sinceResize < float.MaxValue) sinceResize += dt;
         if (wantWidth > 0 && (wantWidth != source.Width || wantHeight != source.Height) && sinceResize >= ResizeDelay)
         {
-            source.Resize(wantWidth, wantHeight);
             sinceResize = 0;
+            // A destroyed camera has nothing to resize; the view shows its message until another one is attached.
+            try { source.Resize(wantWidth, wantHeight); }
+            catch (InvalidOperationException) { return; }
             Resized?.Invoke(wantWidth, wantHeight);
             if (source.Texture != shownTexture) Changed?.Invoke();
         }

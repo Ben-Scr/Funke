@@ -27,7 +27,7 @@ public sealed class AccordionSection
 /// turning arrow, and sections below slide when one opens. With <see cref="SingleOpen"/> opening one closes the others.
 /// Build it with Build, pass every event to HandleEvent and rebuild when Changed fires; call Update each frame so the
 /// arrows turn. It uses the widget keys from <c>firstId</c> up to <c>firstId + 4095</c>, and section contents may use
-/// the keys <c>Section(i) + 16</c> up to <c>Section(i) + 63</c> of their own.
+/// the keys <c>Section(i) + 16</c> up to <c>Section(i) + 55</c> of their own.
 /// </summary>
 public sealed class Accordion
 {
@@ -87,7 +87,8 @@ public sealed class Accordion
         int start = tree.Count;
         BuildCore(tree, parent);
         tree.ApplyStyles(start, styles);
-        tree.ApplyState(start, enabled, readOnly);
+        // Read-only is the container's alone: the controls inside are the app's.
+        tree.ApplyState(start, enabled, false);
     }
 
     private void BuildCore(WidgetTree tree, ulong parent)
@@ -154,8 +155,9 @@ public sealed class Accordion
         for (int i = 0; i < count; ++i)
         {
             float angle = Sections[i].Expanded ? 90 : 0;
-            if (turned.TryGetValue(i, out float now) && now == angle && Ui.Exists(canvas, Arrow(i))) continue;
-            if (!Ui.Exists(canvas, Arrow(i))) continue;
+            // An arrow that left the screen comes back unturned.
+            if (!Ui.Exists(canvas, Arrow(i))) { turned.Remove(i); continue; }
+            if (turned.TryGetValue(i, out float now) && now == angle) continue;
             bool first = !turned.ContainsKey(i);
             turned[i] = angle;
             canvas.Animate(Arrow(i), new WidgetAnimation

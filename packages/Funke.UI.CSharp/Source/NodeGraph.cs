@@ -108,10 +108,24 @@ public sealed class NodeGraph
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
     /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; EndInput(); Changed?.Invoke(); } }
     /// <summary>Nodes can be selected, panned and zoomed but not moved, wired or deleted. Code can still change it.</summary>
-    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Changed?.Invoke(); } }
+    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; EndInput(); Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
+    // The nodes a drag moves, with their places when it began.
+    private readonly List<(GraphNode Node, float X, float Y)> group = [];
+    private bool dragged, unselect;
+    private float downX, downY;
+    // A press that is cut off (disabled, or gone from the screen) gets no release.
+    private void EndInput()
+    {
+        fingers = 0;
+        panning = claimed = dragged = unselect = false;
+        moving = null;
+        pulling = null;
+        hoverPort = null;
+        group.Clear();
+    }
     public event Action<GraphLink>? LinkAdded;
     public event Action<GraphLink>? LinkRemoved;
     /// <summary>A node was let go after a drag: its key.</summary>
@@ -449,6 +463,7 @@ public sealed class NodeGraph
     public void Update(WidgetCanvas canvas)
     {
         ArgumentNullException.ThrowIfNull(canvas);
+        if (!Ui.Exists(canvas, Root)) EndInput();
         if (canvas.TryGetBounds(Root, out var area) && area.Width > 0 &&
             (MathF.Abs(area.Width - width) > .5f || MathF.Abs(area.Height - height) > .5f))
         {
@@ -557,36 +572,44 @@ public sealed class NodeGraph
                 Changed?.Invoke();
                 return true;
             }
-            case EventType.PointerDown when !readOnly && NodeOf(e.Id, 1) is { } node:
+            case EventType.PointerDown when NodeOf(e.Id, 1) is { } node:
             {
                 canvas.ClaimPointer(e.Id);
                 claimed = true;
+                dragged = false;
+                // A chosen node may start a drag of the whole choice, so it is let go of on release.
+                unselect = MultiSelect && selected.Contains(node.Key);
                 Tap(node);
-                if (!node.Movable) return true;
                 moving = node;
-                var (gx, gy) = Graph(lx, ly);
-                grabX = gx - node.X;
-                grabY = gy - node.Y;
+                group.Clear();
+                if (!readOnly && node.Movable)
+                    foreach (var other in nodes)
+                        if (other == node || (MultiSelect && other.Movable && selected.Contains(node.Key) && selected.Contains(other.Key))) group.Add((other, other.X, other.Y));
+                (downX, downY) = (lx, ly);
+                (grabX, grabY) = Graph(lx, ly);
                 return true;
             }
             case EventType.PointerMove when moving is not null && NodeOf(e.Id, 1) == moving:
             {
+                if (!dragged && MathF.Abs(lx - downX) + MathF.Abs(ly - downY) <= 6) return true;
+                dragged = true;
                 var (gx, gy) = Graph(lx, ly);
-                moving.X = gx - grabX;
-                moving.Y = gy - grabY;
-                Changed?.Invoke();
+                foreach (var (node, x, y) in group) (node.X, node.Y) = (x + gx - grabX, y + gy - grabY);
+                if (group.Count > 0) Changed?.Invoke();
                 return true;
             }
             case EventType.PointerUp when moving is not null && NodeOf(e.Id, 1) == moving:
             {
-                if (Snap > 0)
-                {
-                    moving.X = MathF.Round(moving.X / Snap) * Snap;
-                    moving.Y = MathF.Round(moving.Y / Snap) * Snap;
-                }
                 var key = moving.Key;
                 moving = null;
-                NodeMoved?.Invoke(key);
+                if (dragged)
+                {
+                    if (Snap > 0)
+                        foreach (var (node, _, _) in group) (node.X, node.Y) = (MathF.Round(node.X / Snap) * Snap, MathF.Round(node.Y / Snap) * Snap);
+                    foreach (var (node, _, _) in group.ToArray()) NodeMoved?.Invoke(node.Key);
+                }
+                else if (unselect && selected.Remove(key)) SelectionChanged?.Invoke();
+                group.Clear();
                 Changed?.Invoke();
                 return true;
             }
@@ -646,12 +669,10 @@ public sealed class NodeGraph
         double now = clock.Elapsed.TotalSeconds;
         bool twice = lastTap.Node == node.Key && now - lastTap.Time < .4;
         lastTap = twice ? ("", 0) : (node.Key, now);
-        if (twice) { NodeActivated?.Invoke(node.Key); return; }
-        if (MultiSelect && selected.Contains(node.Key)) { selected.Remove(node.Key); SelectionChanged?.Invoke(); Changed?.Invoke(); }
-        else Select(node.Key, MultiSelect);
-        // Picked nodes come to the front.
-        nodes.Remove(node);
-        nodes.Add(node);
+        if (twice) { unselect = false; NodeActivated?.Invoke(node.Key); return; }
+        if (!unselect) Select(node.Key, MultiSelect);
+        // Picked nodes come to the front, unless the selection's handler removed this one.
+        if (nodes.Remove(node)) nodes.Add(node);
     }
 
     /// <summary>Takes the palette's colors, for a light or dark look.</summary>

@@ -399,6 +399,7 @@ namespace Funke {
 #endif
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
+			if (RunAutomation::BlocksEvent(event)) continue;
 			const bool gamepad = event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION && event.type < SDL_EVENT_FINGER_DOWN;
 			if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type < SDL_EVENT_AUDIO_DEVICE_ADDED && !gamepad) {
 				g_LastUserEvent = std::chrono::steady_clock::now();

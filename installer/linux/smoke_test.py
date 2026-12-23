@@ -99,7 +99,7 @@ def verify(installer: Path, root: Path, report: Path, dotnet: Path) -> None:
         python = sys.executable
         run("legacy-launcher", [python, str(helper_dir / "application_smoke_test.py"), "--binary", str(current / "Funke-Launcher-Legacy")])
         run("launcher", [python, str(helper_dir / "application_smoke_test.py"), "--binary", str(current / "Funke-Launcher")])
-        run("ui-editor", [python, str(helper_dir / "application_smoke_test.py"), "--binary", str(current / "Funke-UIEditor"), "--editor-project"])
+        run("ui-editor", [python, str(helper_dir / "application_smoke_test.py"), "--binary", str(current / "Funke-Editor"), "--editor-project"])
         for profile in ("Runtime-Development", "Runtime-Dist"):
             run(profile, [python, str(helper_dir / "runtime_smoke_test.py"), "--binary",
                           str(current / "EngineSDK" / profile / "Funke-Runtime"), "--require-scripting"])

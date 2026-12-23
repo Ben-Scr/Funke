@@ -52,7 +52,7 @@ namespace Funke {
 		}
 
 		const glm::mat3 rotation(axes[0], axes[1], axes[2]);
-		outRotationDegrees = glm::degrees(glm::eulerAngles(glm::quat_cast(rotation)));
+		outRotationDegrees = ToEulerDegrees(glm::quat_cast(rotation));
 	}
 
 }

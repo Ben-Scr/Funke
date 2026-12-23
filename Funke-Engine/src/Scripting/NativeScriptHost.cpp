@@ -44,8 +44,8 @@ namespace Funke {
 		if (!scene) { *x = 0; *y = 0; return; }
 		auto handle = static_cast<EntityHandle>(entityID);
 		if (!scene->HasComponent<Transform2DComponent>(handle)) { *x = 0; *y = 0; return; }
-		auto& t = scene->GetComponent<Transform2DComponent>(handle);
-		*x = t.Position.x; *y = t.Position.y;
+		const Vec2 position = ScriptTransform2D::GetCurrentWorld(*scene, handle, scene->GetComponent<Transform2DComponent>(handle)).Position;
+		*x = position.x; *y = position.y;
 	}
 	static void API_SetPosition(uint32_t entityID, float x, float y) {
 		Scene* scene = ScriptEngine::GetScene();
@@ -425,7 +425,7 @@ namespace Funke {
 
 	bool NativeScriptHost::IsLiveInstance(const NativeScript* script) const
 	{
-		return script && std::find(m_LiveInstances.begin(), m_LiveInstances.end(), script) != m_LiveInstances.end();
+		return script && m_LiveOrder.contains(script);
 	}
 
 	bool NativeScriptHost::Reload()
@@ -452,7 +452,8 @@ namespace Funke {
 
 		script->m_Entity = entity;
 		script->m_Scene = scene;
-		m_LiveInstances.push_back(script);
+		m_LiveInstances.emplace(++m_LastInstance, script);
+		m_LiveOrder[script] = m_LastInstance;
 		return script;
 	}
 
@@ -461,9 +462,10 @@ namespace Funke {
 		if (!script) return;
 
 		// Erase BEFORE OnDestroy: re-entrant calls (DestroyAllInstances, Reload) from within OnDestroy would otherwise double-destroy this pointer.
-		auto it = std::find(m_LiveInstances.begin(), m_LiveInstances.end(), script);
-		if (it == m_LiveInstances.end()) return;
-		m_LiveInstances.erase(it);
+		const auto it = m_LiveOrder.find(script);
+		if (it == m_LiveOrder.end()) return;
+		m_LiveInstances.erase(it->second);
+		m_LiveOrder.erase(it);
 		++m_CallbackDepth;
 
 		CancelCoroutines(script);
@@ -494,67 +496,99 @@ namespace Funke {
 	uint64_t NativeScriptHost::RunCoroutine(NativeScript* owner, Coroutine routine) {
 		if (!routine.m_Handle || !IsLiveInstance(owner) || m_DestroyingAll) return 0;
 		const auto id = ++m_LastRoutine;
-		m_Routines.emplace(id, std::make_shared<Routine>(Routine{owner, std::move(routine)}));
-		StepRoutine(id, true, false, 0);
+		auto task = std::make_shared<Routine>(Routine{owner, std::move(routine)});
+		m_Routines.push_back({ id, task });
+		m_RoutinesByOwner[owner].insert(id);
+		StepRoutine(id, std::move(task), true);
 		return id;
 	}
 
+	NativeScriptHost::RoutineSlot* NativeScriptHost::FindRoutine(uint64_t id) {
+		const auto it = std::lower_bound(m_Routines.begin(), m_Routines.end(), id,
+			[](const RoutineSlot& slot, uint64_t value) { return slot.Id < value; });
+		return it != m_Routines.end() && it->Id == id && it->Task ? &*it : nullptr;
+	}
+
+	void NativeScriptHost::RemoveRoutine(uint64_t id) {
+		RoutineSlot* slot = FindRoutine(id);
+		if (!slot) return;
+		// Destroyed last: destructors of locals in the frame can start or stop other coroutines.
+		const std::shared_ptr<Routine> removed = std::move(slot->Task);
+		slot->Task = nullptr;
+		++m_FinishedRoutines;
+		if (const auto owner = m_RoutinesByOwner.find(removed->Owner); owner != m_RoutinesByOwner.end()) {
+			owner->second.erase(id);
+			if (owner->second.empty()) m_RoutinesByOwner.erase(owner);
+		}
+		CompactRoutines();
+	}
+
+	void NativeScriptHost::CompactRoutines() {
+		// The pump walks the list by index. Waiting for a share of it keeps many removals from being quadratic.
+		if (m_PumpDepth != 0 || m_FinishedRoutines * 4 <= m_Routines.size()) return;
+		std::erase_if(m_Routines, [](const RoutineSlot& slot) { return !slot.Task; });
+		m_FinishedRoutines = 0;
+	}
+
 	void NativeScriptHost::CancelCoroutines(NativeScript* owner, uint64_t id) {
-		// Destructors of locals in a cancelled frame can themselves stop other coroutines.
-		for (auto it = id ? m_Routines.find(id) : m_Routines.begin(); it != m_Routines.end();) {
-			const auto key = it->first;
-			if (it->second->Owner == owner) {
-				auto removed = m_Routines.extract(it);
-			}
-			if (id) break;
-			it = m_Routines.upper_bound(key);
+		if (id) {
+			const RoutineSlot* slot = FindRoutine(id);
+			if (slot && slot->Task->Owner == owner) RemoveRoutine(id);
+			return;
+		}
+		// Looked up again each time: a cancelled frame can itself stop or start coroutines.
+		for (auto it = m_RoutinesByOwner.find(owner); it != m_RoutinesByOwner.end(); it = m_RoutinesByOwner.find(owner)) {
+			RemoveRoutine(*it->second.begin());
 		}
 	}
 
-	void NativeScriptHost::StepRoutine(uint64_t id, bool initial, bool fixed, float deltaTime) {
-		const auto it = m_Routines.find(id);
-		if (it == m_Routines.end() || it->second->Running) return;
-		// Keep the frame alive if the script stops itself while it is running.
+	// `routine` keeps the frame alive if the script stops itself while it is running.
+	void NativeScriptHost::StepRoutine(uint64_t id, std::shared_ptr<Routine> routine, bool initial) {
 		struct CallbackGuard {
 			uint32_t& Depth;
 			~CallbackGuard() { --Depth; }
 		} guard{++m_CallbackDepth};
-		auto routine = it->second;
 		auto handle = routine->Task.m_Handle;
 		auto& promise = handle.promise();
 		using Phase = Coroutine::promise_type::Phase;
-		if (!initial && fixed != (promise.Next == Phase::Fixed)) return;
-		if (!initial && promise.Next == Phase::Update && promise.Frames > 1) { --promise.Frames; return; }
-		if (!initial && promise.Next == Phase::Time && (promise.Seconds -= deltaTime) > 0) return;
 		routine->Running = true;
 		try {
 			std::optional<ScriptSystemInternal::ScriptSceneScope> scope;
 			if (auto* scene = routine->Owner->GetScene()) scope.emplace(*scene);
 			if (initial || promise.Next != Phase::Predicate || promise.Predicate()) {
 				promise.Predicate = {};
-				if (m_Routines.contains(id)) handle.resume();
+				if (FindRoutine(id)) handle.resume();
 				if (handle.done()) {
-					m_Routines.erase(id);
+					RemoveRoutine(id);
 					if (promise.Error) std::rethrow_exception(promise.Error);
 				}
 			}
 		} catch (const std::exception& e) {
-			m_Routines.erase(id);
+			RemoveRoutine(id);
 			FNK_CORE_ERROR_TAG("NativeScript", "Coroutine {} failed: {}", id, e.what());
 		} catch (...) {
-			m_Routines.erase(id);
+			RemoveRoutine(id);
 			FNK_CORE_ERROR_TAG("NativeScript", "Coroutine {} failed", id);
 		}
 		routine->Running = false;
 	}
 
 	void NativeScriptHost::PumpCoroutines(bool fixed, float deltaTime) {
-		const uint64_t last = m_LastRoutine;
-		for (auto it = m_Routines.begin(); it != m_Routines.end() && it->first <= last;) {
-			const auto id = it->first;
-			StepRoutine(id, false, fixed, deltaTime);
-			it = m_Routines.upper_bound(id);
+		using Phase = Coroutine::promise_type::Phase;
+		// Coroutines started meanwhile are appended behind `count` and wait for the next pump.
+		const size_t count = m_Routines.size();
+		++m_PumpDepth;
+		for (size_t i = 0; i < count; ++i) {
+			const RoutineSlot& slot = m_Routines[i];
+			if (!slot.Task || slot.Task->Running) continue;
+			auto& promise = slot.Task->Task.m_Handle.promise();
+			if (fixed != (promise.Next == Phase::Fixed)) continue;
+			if (promise.Next == Phase::Update && promise.Frames > 1) { --promise.Frames; continue; }
+			if (promise.Next == Phase::Time && (promise.Seconds -= deltaTime) > 0) continue;
+			StepRoutine(slot.Id, slot.Task, false);
 		}
+		--m_PumpDepth;
+		CompactRoutines();
 	}
 
 	void NativeScriptHost::DestroyAllInstances()
@@ -562,7 +596,7 @@ namespace Funke {
 		if (m_DestroyingAll) return;
 		m_DestroyingAll = true;
 		// Callbacks may remove themselves or another live script; resolve each entry after the callback returns.
-		while (!m_LiveInstances.empty()) DestroyInstance(m_LiveInstances.back());
+		while (!m_LiveInstances.empty()) DestroyInstance(m_LiveInstances.rbegin()->second);
 		m_DestroyingAll = false;
 	}
 

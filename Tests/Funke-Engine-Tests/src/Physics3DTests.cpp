@@ -103,6 +103,30 @@ namespace {
 	}
 }
 
+TEST_CASE("Physics3D: a contact reports the relative velocity from before the impact") {
+	bool continuous = false;
+	float speed = 5.0f;
+	SUBCASE("discrete") {}
+	SUBCASE("continuous, crossing the target within one step") { continuous = true; speed = 200.0f; }
+	auto scene = Scene::CreateDetachedScene("Impact speed");
+	Entity target = CreateBox(*scene, Vec3(0.0f), { 0.2f, 4.0f, 4.0f });
+	Entity bullet = CreateBox(*scene, { -3.0f, 0.0f, 0.0f });
+	auto& body = bullet.AddComponent<Rigidbody3DComponent>();
+	body.GravityScale = 0.0f;
+	body.LinearDrag = 0.0f;
+	body.ContinuousCollision = continuous;
+	PhysicsWorld3D world;
+	Run(*scene, world, 1);
+	world.SetLinearVelocity(bullet.GetHandle(), { speed, 0.0f, 0.0f });
+	ContactLog log;
+	Run(*scene, world, 60, &log);
+	REQUIRE(log.Has(CollisionPhase3D::Enter, bullet.GetHandle(), target.GetHandle(), false));
+	for (const auto& [collision, phase] : log.Events) {
+		const float bMinusA = collision.EntityA == bullet.GetHandle() ? -speed : speed;
+		CHECK(collision.RelativeVelocity.x == doctest::Approx(bMinusA).epsilon(0.02)); // Stay and Exit repeat it.
+	}
+}
+
 TEST_CASE("Physics3D: settled sleeping roots skip pose work and still observe teleports") {
 	auto scene = Scene::CreateDetachedScene("Sleeping Pose Cache");
 	Entity box = CreateBox(*scene, { 2.0f, 3.0f, 0.0f });

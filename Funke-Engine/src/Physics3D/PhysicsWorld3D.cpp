@@ -182,9 +182,12 @@ namespace Funke {
 			? FromJolt(JPH::Vec3(manifold.mBaseOffset))
 			: FromJolt(JPH::Vec3(manifold.GetWorldSpaceContactPointOn1(0)));
 		contact.Normal = FromJolt(manifold.mWorldSpaceNormal);
+		// Jolt reports a new contact before it solves it, for continuous bodies too.
+		contact.RelativeVelocity = FromJolt(body2.GetLinearVelocity() - body1.GetLinearVelocity());
 		if (contact.B < contact.A) {
 			std::swap(contact.A, contact.B);
 			contact.Normal = -contact.Normal;
+			contact.RelativeVelocity = -contact.RelativeVelocity;
 		}
 		return contact;
 	}
@@ -204,6 +207,14 @@ namespace Funke {
 		const BodyOwner* owner = FindBodyOwner(id);
 		const Impl::BodyRecord* record = owner ? owner->World->FindRecord(owner->Entity) : nullptr;
 		return record && record->Motion != JPH::EMotionType::Static;
+	}
+
+	Vec3 PhysicsWorld3D::Simulation::GetCharacterVelocity(JPH::BodyID id) const {
+		const BodyOwner* owner = FindBodyOwner(id);
+		if (!owner) return Vec3(0.0f);
+		const auto record = owner->World->Characters.find(owner->Entity);
+		if (record == owner->World->Characters.end() || !record->second.Character || record->second.Character->GetInnerBodyID() != id) return Vec3(0.0f);
+		return FromJolt(record->second.Character->GetLinearVelocity());
 	}
 
 	bool PhysicsWorld3D::Simulation::IsAsleep(JPH::BodyID id) const {
@@ -248,7 +259,8 @@ namespace Funke {
 					pair.B = contact.B;
 					pair.IsTrigger = contact.IsTrigger;
 					pair.Entered = true;
-					PendingEvents.push_back({ contact.A, contact.B, CollisionPhase3D::Enter, pair.IsTrigger, pair.Point, pair.Normal });
+					pair.RelativeVelocity = contact.RelativeVelocity + GetCharacterVelocity(contact.B) - GetCharacterVelocity(contact.A);
+					PendingEvents.push_back({ contact.A, contact.B, CollisionPhase3D::Enter, pair.IsTrigger, pair.Point, pair.Normal, pair.RelativeVelocity });
 				}
 				continue;
 			}
@@ -260,7 +272,7 @@ namespace Funke {
 					pair.Sleeping = true;
 					continue;
 				}
-				PendingEvents.push_back({ pair.A, pair.B, CollisionPhase3D::Exit, pair.IsTrigger, pair.Point, pair.Normal });
+				PendingEvents.push_back({ pair.A, pair.B, CollisionPhase3D::Exit, pair.IsTrigger, pair.Point, pair.Normal, pair.RelativeVelocity });
 				ActivePairs.erase(it);
 			}
 		}
@@ -269,12 +281,12 @@ namespace Funke {
 			const ActivePair& pair = it->second;
 			if (pair.Sleeping && !IsAsleep(pair.A) && !IsAsleep(pair.B)) {
 				// Woke up without the contact coming back, e.g. teleported away.
-				PendingEvents.push_back({ pair.A, pair.B, CollisionPhase3D::Exit, pair.IsTrigger, pair.Point, pair.Normal });
+				PendingEvents.push_back({ pair.A, pair.B, CollisionPhase3D::Exit, pair.IsTrigger, pair.Point, pair.Normal, pair.RelativeVelocity });
 				it = ActivePairs.erase(it);
 				continue;
 			}
 			if (!pair.Entered && !pair.Sleeping) {
-				PendingEvents.push_back({ pair.A, pair.B, CollisionPhase3D::Stay, pair.IsTrigger, pair.Point, pair.Normal });
+				PendingEvents.push_back({ pair.A, pair.B, CollisionPhase3D::Stay, pair.IsTrigger, pair.Point, pair.Normal, pair.RelativeVelocity });
 			}
 			++it;
 		}
@@ -298,7 +310,7 @@ namespace Funke {
 					continue;
 				}
 				if (notifyExit && !(leavingA && leavingB)) {
-					PendingEvents.push_back({ pair.A, pair.B, CollisionPhase3D::Exit, pair.IsTrigger, pair.Point, pair.Normal });
+					PendingEvents.push_back({ pair.A, pair.B, CollisionPhase3D::Exit, pair.IsTrigger, pair.Point, pair.Normal, pair.RelativeVelocity });
 					if (!pair.IsTrigger) left.push_back(leavingA ? pair.B : pair.A);
 				}
 				it = ActivePairs.erase(it);
@@ -423,6 +435,7 @@ namespace Funke {
 			}
 			collision.ContactPoint = e.Point;
 			collision.Normal = e.Normal;
+			collision.RelativeVelocity = e.RelativeVelocity;
 			collision.IsTrigger = e.IsTrigger;
 			resolved.emplace_back(collision, e.Phase);
 		}

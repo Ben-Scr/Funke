@@ -96,7 +96,9 @@ public sealed class PathData
     public PathData Circle(float cx, float cy, float radius) => Ellipse(cx, cy, radius, radius);
 
     public PathData Ellipse(float cx, float cy, float rx, float ry) =>
-        MoveTo(cx + rx, cy).ArcTo(rx, ry, 0, false, true, cx - rx, cy).ArcTo(rx, ry, 0, false, true, cx + rx, cy).Close();
+        // Quarters: rounded numbers would shift the center of half circles by up to a pixel.
+        MoveTo(cx + rx, cy).ArcTo(rx, ry, 0, false, true, cx, cy + ry).ArcTo(rx, ry, 0, false, true, cx - rx, cy)
+            .ArcTo(rx, ry, 0, false, true, cx, cy - ry).ArcTo(rx, ry, 0, false, true, cx + rx, cy).Close();
 
     /// <summary>An arc of a circle as an open line, from startDegrees clockwise by sweepDegrees (0 points right,
     /// 90 down). Stroke it for gauges and progress rings.</summary>
@@ -132,10 +134,11 @@ public sealed class PathData
         return Close();
     }
 
-    // Arcs of at most 180 degrees each, so the large-arc flag is never ambiguous.
+    // Arcs of at most 90 degrees each: the large-arc flag is never ambiguous, and the rounded numbers of a piece near
+    // 180 degrees would move its center, so a dial would wobble around the half.
     private PathData ArcPieces(float cx, float cy, float radius, float start, float sweep)
     {
-        int pieces = Math.Max(1, (int)MathF.Ceiling(MathF.Abs(sweep) / 180));
+        int pieces = Math.Max(1, (int)MathF.Ceiling(MathF.Abs(sweep) / 90));
         for (int i = 1; i <= pieces; ++i)
         {
             var (x, y) = Polar(cx, cy, radius, start + sweep * i / pieces);

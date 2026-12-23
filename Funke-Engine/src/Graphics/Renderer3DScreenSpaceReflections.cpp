@@ -22,7 +22,7 @@ namespace Funke {
 			glm::vec4 Viewport{ 0.0f };
 			glm::vec4 Projection{ 0.0f };
 			glm::vec4 Trace{ 0.0f };
-			glm::vec4 Unused{ 0.0f };
+			glm::vec4 DepthEnd{ 0.0f };
 			glm::vec4 Params{ 0.0f };
 		};
 		static_assert(sizeof(SsrUniforms) == 80);
@@ -37,13 +37,12 @@ struct SsrScene {
 	viewport: vec4<f32>,    // xy = viewport origin in target pixels, zw = its size
 	projection: vec4<f32>,  // view depth = y / (depth + x); zw = 1 / target size
 	trace: vec4<f32>,       // x = steps, y = longest ray (world units), z = thickness per unit of view depth
-	unused: vec4<f32>,
-	params: vec4<f32>,      // x = 1 when the colour was captured, y = depth: 1 single-sample, > 1 its sample count
+	depthEnd: vec4<f32>,    // xy = last texel of the depth
+	params: vec4<f32>,      // x = 1 when the colour was captured
 };
 @group(2) @binding(0) var ssrColor: texture_2d<f32>;
 @group(2) @binding(1) var ssrSampler: sampler;
 @group(2) @binding(2) var ssrDepth: texture_depth_2d;
-@group(2) @binding(3) var ssrDepthMsaa: texture_depth_multisampled_2d;
 @group(2) @binding(4) var<uniform> ssr: SsrScene;
 
 const SSR_ROUGHNESS_START: f32 = 0.3;
@@ -51,13 +50,9 @@ const SSR_ROUGHNESS_END: f32 = 0.6;
 const SSR_NEAR_STEP: f32 = 0.5;
 const SSR_REFINE: i32 = 6;
 
-// One sample is enough with MSAA: reading all of them for every step of every ray was most of the cost of the effect.
+// With MSAA this holds the first sample: one is enough for a ray, and marching over multisampled depth cost far more.
 fn ssrSceneDepth(pixel: vec2<f32>) -> f32 {
-	if (ssr.params.y > 1.5) {
-		let p = clamp(vec2<i32>(pixel), vec2<i32>(0), vec2<i32>(textureDimensions(ssrDepthMsaa)) - vec2<i32>(1));
-		return textureLoad(ssrDepthMsaa, p, 0);
-	}
-	let p = clamp(vec2<i32>(pixel), vec2<i32>(0), vec2<i32>(textureDimensions(ssrDepth)) - vec2<i32>(1));
+	let p = vec2<i32>(clamp(pixel, vec2<f32>(0.0), ssr.depthEnd.xy));
 	return textureLoad(ssrDepth, p, 0);
 }
 
@@ -108,17 +103,32 @@ fn ssrTrace(origin: vec3<f32>, direction: vec3<f32>, jitter: f32) -> vec3<f32> {
 	let steps = min(ssr.trace.x, max(ceil(pixels), 1.0));
 	var previous = 0.0;
 	var previousDepth = clipOrigin.w;
-	for (var i = 1.0; i <= steps; i += 1.0) {
+	// Four steps at a time, so their depth reads do not wait for each other.
+	for (var i = 1.0; i <= steps; i += 4.0) {
+		let step = vec4<f32>(i, i + 1.0, i + 2.0, i + 3.0);
 		// Finer steps near the surface, where contact reflections are judged.
-		let f = (i - jitter) / steps;
-		let s = f * mix(SSR_NEAR_STEP, 1.0, f);
-		let point = ssrPoint(ray, s);
-		let behind = ssrBehind(point);
-		let thickness = ssr.trace.z * point.z;
+		let f = (step - vec4<f32>(jitter)) / steps;
+		let s = f * mix(vec4<f32>(SSR_NEAR_STEP), vec4<f32>(1.0), f);
+		let px = mix(vec4<f32>(ray.start.x), vec4<f32>(ray.end.x), s);
+		let py = mix(vec4<f32>(ray.start.y), vec4<f32>(ray.end.y), s);
+		let pz = vec4<f32>(1.0) / mix(vec4<f32>(ray.start.z), vec4<f32>(ray.end.z), s);
+		let depths = vec4<f32>(ssrSceneDepth(vec2<f32>(px.x, py.x)), ssrSceneDepth(vec2<f32>(px.y, py.y)),
+			ssrSceneDepth(vec2<f32>(px.z, py.z)), ssrSceneDepth(vec2<f32>(px.w, py.w)));
+		let behind = pz - vec4<f32>(ssr.projection.y) / (depths + vec4<f32>(ssr.projection.x));
 		// The ray covers a range of depths since the last step; a surface anywhere in it is a candidate.
-		if (behind > 0.0 && behind < thickness + abs(point.z - previousDepth)) {
-			var near = previous;
-			var far = s;
+		let covered = ssr.trace.z * pz + abs(pz - vec4<f32>(previousDepth, pz.xyz));
+		let candidates = (step <= vec4<f32>(steps)) & (depths < vec4<f32>(1.0)) & (behind > vec4<f32>(0.0)) & (behind < covered);
+		if (!any(candidates)) {
+			previous = s.w;
+			previousDepth = pz.w;
+			continue;
+		}
+		let starts = vec4<f32>(previous, s.xyz);
+		for (var k = 0; k < 4; k++) {
+			if (!candidates[k]) { continue; }
+			let thickness = ssr.trace.z * pz[k];
+			var near = starts[k];
+			var far = s[k];
 			for (var j = 0; j < SSR_REFINE; j++) {
 				let middle = 0.5 * (near + far);
 				if (ssrBehind(ssrPoint(ray, middle)) > 0.0) { far = middle; } else { near = middle; }
@@ -133,8 +143,8 @@ fn ssrTrace(origin: vec3<f32>, direction: vec3<f32>, jitter: f32) -> vec3<f32> {
 				return vec3<f32>(hit.xy * ssr.projection.zw, fade);
 			}
 		}
-		previous = s;
-		previousDepth = point.z;
+		previous = s.w;
+		previousDepth = pz.w;
 	}
 	return vec3<f32>(0.0);
 }
@@ -195,7 +205,8 @@ fn ssrAmbientSpecular(position: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness
 @fragment
 fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
 	let s = sampleSurface(in);
-	if (in.surface.w > 1.5 && s.coverage < material.params.x) { discard; }
+	// discard alone lets the shader run on, rays included.
+	if (in.surface.w > 1.5 && s.coverage < material.params.x) { discard; return vec4<f32>(0.0); }
 	let metallic = clamp(in.surface.x * s.mr.b, 0.0, 1.0);
 	let roughness = clamp(in.surface.y * s.mr.g, 0.045, 1.0);
 	let a = roughness * roughness;
@@ -206,13 +217,13 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 	// Rays back towards the camera leave the screen through the surface itself.
 	let weight = (1.0 - smoothstep(SSR_ROUGHNESS_START, SSR_ROUGHNESS_END, roughness)) * (1.0 - smoothstep(0.0, 0.5, dot(r, v)));
 	let fog = ssrFogAmount(in.worldPos, in.fogged);
-	if (in.surface.z < 0.5 || weight <= 0.0 || ssr.params.x < 0.5 || fog > 0.98) { discard; }
+	if (in.surface.z < 0.5 || weight <= 0.0 || ssr.params.x < 0.5 || fog > 0.98) { discard; return vec4<f32>(0.0); }
 	// Interleaved gradient noise against banding; fixed per pixel, so still images stay still.
 	let jitter = fract(52.9829189 * fract(dot(in.clip_position.xy, vec2<f32>(0.06711056, 0.00583715))));
 	let depth = length(in.worldPos - frame.relativeCameraPos.xyz);
 	let hit = ssrTrace(in.worldPos + n * (0.002 * depth + 0.01), r, jitter);
 	let amount = hit.z * weight;
-	if (amount <= 0.0) { discard; }
+	if (amount <= 0.0) { discard; return vec4<f32>(0.0); }
 
 	let exposure = max(frame.cameraPos.w, 1e-4);
 	var shown = ssrDecode(textureLoad(ssrColor, vec2<i32>(in.clip_position.xy), 0).rgb);
@@ -229,6 +240,90 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 	return vec4<f32>(encodeOutput(applyFog(toneMap(color * exposure), in.worldPos, in.fogged)), 1.0);
 }
 )WGSL";
+	}
+
+	wgpu::TextureView Renderer3D::GpuState::ResolveSsrDepth(wgpu::Device device, wgpu::CommandEncoder& encoder,
+		const wgpu::TextureView& depth, uint32_t width, uint32_t height) {
+		if (!SsrDepthPipeline) {
+			wgpu::ShaderSourceWGSL wgsl{};
+			wgsl.code = R"WGSL(
+@group(0) @binding(0) var source: texture_depth_multisampled_2d;
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+	let uv = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
+	return vec4<f32>(uv * 2.0 - vec2<f32>(1.0), 0.0, 1.0);
+}
+@fragment
+fn fs_main(@builtin(position) position: vec4<f32>) -> @builtin(frag_depth) f32 {
+	return textureLoad(source, vec2<i32>(position.xy), 0);
+}
+)WGSL";
+			wgpu::ShaderModuleDescriptor moduleDesc{};
+			moduleDesc.nextInChain = &wgsl;
+			moduleDesc.label = "renderer3d-ssr-depth";
+			const wgpu::ShaderModule module = device.CreateShaderModule(&moduleDesc);
+			wgpu::FragmentState fragment{};
+			fragment.module = module;
+			fragment.entryPoint = "fs_main";
+			wgpu::DepthStencilState state{};
+			state.format = wgpu::TextureFormat::Depth32Float;
+			state.depthWriteEnabled = true;
+			state.depthCompare = wgpu::CompareFunction::Always;
+			wgpu::RenderPipelineDescriptor desc{};
+			desc.label = "renderer3d-ssr-depth-pipeline";
+			desc.vertex.module = module;
+			desc.vertex.entryPoint = "vs_main";
+			desc.fragment = &fragment;
+			desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
+			desc.depthStencil = &state;
+			desc.multisample.count = 1;
+			desc.multisample.mask = 0xFFFFFFFF;
+			SsrDepthPipeline = device.CreateRenderPipeline(&desc);
+			++g_PipelineCreations;
+			if (!SsrDepthPipeline) return nullptr;
+		}
+		constexpr wgpu::TextureFormat format = wgpu::TextureFormat::Depth32Float;
+		SceneCopy& copy = PickSceneCopy(SsrDepthCopies, width, height, format, 1);
+		if (!copy.Matches(width, height, format, 1)) {
+			wgpu::TextureDescriptor desc{};
+			desc.size = { width, height, 1 };
+			desc.format = format;
+			desc.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
+			desc.label = "renderer3d-ssr-depth";
+			copy.Texture = device.CreateTexture(&desc);
+			copy.View = copy.Texture ? copy.Texture.CreateView() : nullptr;
+			SsrGroup = nullptr;
+		}
+		if (!copy.View) return nullptr;
+		if (!SsrDepthGroup || SsrDepthGroupSource != depth.Get()) {
+			wgpu::BindGroupEntry entry{};
+			entry.binding = 0;
+			entry.textureView = depth;
+			wgpu::BindGroupDescriptor desc{};
+			desc.label = "renderer3d-ssr-depth-bg";
+			desc.layout = SsrDepthPipeline.GetBindGroupLayout(0);
+			desc.entryCount = 1;
+			desc.entries = &entry;
+			SsrDepthGroup = device.CreateBindGroup(&desc);
+			SsrDepthGroupSource = SsrDepthGroup ? depth.Get() : nullptr;
+			if (!SsrDepthGroup) return nullptr;
+		}
+		wgpu::RenderPassDepthStencilAttachment attachment{};
+		attachment.view = copy.View;
+		attachment.depthLoadOp = wgpu::LoadOp::Clear;
+		attachment.depthClearValue = 1.0f;
+		attachment.depthStoreOp = wgpu::StoreOp::Store;
+		wgpu::RenderPassDescriptor desc{};
+		desc.label = "renderer3d-ssr-depth";
+		desc.depthStencilAttachment = &attachment;
+		GpuPassTrace passTrace(encoder, desc);
+		wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&desc);
+		pass.SetPipeline(SsrDepthPipeline);
+		pass.SetBindGroup(0, SsrDepthGroup);
+		pass.Draw(3);
+		pass.End();
+		passTrace.Resolve();
+		return copy.View;
 	}
 
 	bool Renderer3D::GpuState::EnsureScreenSpaceReflections(wgpu::Device device) {
@@ -315,6 +410,14 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 		desc.depthStencil = &depth;
 		desc.multisample.count = sampleCount;
 		desc.multisample.mask = 0xFFFFFFFF;
+		if (Batch) {
+			Batch->Add(device, desc, [this, key](wgpu::RenderPipeline created, const std::string& error) {
+				++g_PipelineCreations;
+				if (!created) FNK_CORE_ERROR_TAG("Renderer3D", "The screen-space reflection pipeline could not be created: {}", error);
+				SsrPipelines.emplace(key, std::move(created));
+			});
+			return nullptr;
+		}
 		wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc);
 		++g_PipelineCreations;
 		SsrPipelines.emplace(key, pipeline);
@@ -332,10 +435,13 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 		if (SsrDraws.empty() || !EnsureScreenSpaceReflections(device)) return 0;
 		FUNKE_PROFILE_SCOPE("Renderer3D.ScreenSpaceReflections");
 		const wgpu::TextureView colorCopy = CaptureSceneColor(device, encoder, target);
-		const wgpu::TextureView sceneDepth = target.HasDepth ? WebGPUBackend::LookupFramebufferDepthSampleViewForAttachment(target.DepthView)
+		wgpu::TextureView sceneDepth = target.HasDepth ? WebGPUBackend::LookupFramebufferDepthSampleViewForAttachment(target.DepthView)
 			: GetOwnDepthSampleView();
 		if (!colorCopy || !sceneDepth) return 0;
-		const bool depthMs = target.HasDepth && target.SampleCount > 1;
+		if (target.HasDepth && target.SampleCount > 1) {
+			sceneDepth = ResolveSsrDepth(device, encoder, sceneDepth, target.Width, target.Height);
+			if (!sceneDepth) return 0;
+		}
 
 		uint32_t x = 0, y = 0, width = target.Width, height = target.Height;
 		if (!WebGPUBackend::GetCachedViewport(x, y, width, height) || width == 0 || height == 0) {
@@ -349,19 +455,20 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 		uniforms.Projection = glm::vec4(projection[2][2], projection[3][2],
 			1.0f / static_cast<float>(target.Width), 1.0f / static_cast<float>(target.Height));
 		uniforms.Trace = glm::vec4(high ? 48.0f : 24.0f, high ? 80.0f : 30.0f, 0.02f, 0.0f);
-		uniforms.Params = glm::vec4(1.0f, depthMs ? static_cast<float>(target.SampleCount) : 1.0f, 0.0f, 0.0f);
+		uniforms.DepthEnd = glm::vec4(static_cast<float>(target.Width) - 1.0f, static_cast<float>(target.Height) - 1.0f, 0.0f, 0.0f);
+		uniforms.Params = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
 		device.GetQueue().WriteBuffer(SsrUniformBuffer, 0, &uniforms, sizeof(uniforms));
 
-		if (!SsrGroup || SsrGroupColor != colorCopy.Get() || SsrGroupDepth != sceneDepth.Get() || SsrGroupMs != depthMs) {
+		if (!SsrGroup || SsrGroupColor != colorCopy.Get() || SsrGroupDepth != sceneDepth.Get()) {
 			wgpu::BindGroupEntry entries[5] = {};
 			entries[0].binding = 0;
 			entries[0].textureView = colorCopy;
 			entries[1].binding = 1;
 			entries[1].sampler = SceneInputSampler;
 			entries[2].binding = 2;
-			entries[2].textureView = depthMs ? SceneInputDummyDepthView : sceneDepth;
+			entries[2].textureView = sceneDepth;
 			entries[3].binding = 3;
-			entries[3].textureView = depthMs ? sceneDepth : SceneInputDummyDepthMsView;
+			entries[3].textureView = SceneInputDummyDepthMsView;
 			entries[4].binding = 4;
 			entries[4].buffer = SsrUniformBuffer;
 			entries[4].size = sizeof(SsrUniforms);
@@ -373,9 +480,19 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 			SsrGroup = device.CreateBindGroup(&desc);
 			SsrGroupColor = SsrGroup ? colorCopy.Get() : nullptr;
 			SsrGroupDepth = SsrGroup ? sceneDepth.Get() : nullptr;
-			SsrGroupMs = depthMs;
 		}
 		if (!SsrGroup) return 0;
+
+		const auto drawSurfaces = [this, format = target.ColorFormat, samples = target.SampleCount](const wgpu::RenderPassEncoder& pass) {
+			pass.SetBindGroup(2, SsrGroup);
+			GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() },
+				{ InstanceBuffer.Get(), format, k_DepthFormat, samples }, SsrDraws);
+		};
+		if (ScenePass) {
+			// These sample a resolved depth, so the attachment stays writable for the draws that follow.
+			ScenePass->Add("renderer3d-ssr", drawSurfaces, MultisampledScenePass::Reads::ColorCopy);
+			return static_cast<uint32_t>(SsrDraws.size());
+		}
 
 		wgpu::RenderPassColorAttachment colorAttachment{};
 		colorAttachment.view = target.ColorView;
@@ -394,9 +511,7 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 		GpuPassTrace passTrace(encoder, passDesc);
 		wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&passDesc);
 		WebGPUBackend::ApplyCachedViewportToPass(pass);
-		pass.SetBindGroup(2, SsrGroup);
-		GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() },
-			{ InstanceBuffer.Get(), target.ColorFormat, k_DepthFormat, target.SampleCount }, SsrDraws);
+		drawSurfaces(pass);
 		pass.End();
 		passTrace.Resolve();
 		return static_cast<uint32_t>(SsrDraws.size());

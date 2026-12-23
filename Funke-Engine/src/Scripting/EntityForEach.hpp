@@ -44,7 +44,9 @@ namespace Funke {
 		auto view = scene.GetRegistry().view<Components...>();
 
 		std::vector<EntityHandle> entities;
-		entities.reserve(static_cast<std::size_t>(view.size_hint()));
+		// A view of one component knows its exact size and has no size_hint.
+		if constexpr (requires { view.size_hint(); }) entities.reserve(static_cast<std::size_t>(view.size_hint()));
+		else entities.reserve(static_cast<std::size_t>(view.size()));
 		for (auto entity : view) {
 			entities.push_back(entity);
 		}

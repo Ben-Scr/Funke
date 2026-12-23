@@ -268,6 +268,23 @@ namespace Funke {
 		return settings;
 	}
 
+	// What phones and tablets start with unless the project sets its own values: the project's look without the effects
+	// that cost a phone GPU the most. Only ever lowers a setting.
+	inline GraphicsSettings MakeMobileGraphicsSettings(GraphicsSettings settings) noexcept {
+		if (settings.AntiAliasing == AntiAliasingMode::MSAA4x) settings.AntiAliasing = AntiAliasingMode::Off;
+		settings.PostProcessingQuality = PostProcessingQualityLevel::Low;
+		settings.ShadowQuality = std::min(settings.ShadowQuality, ShadowQualityLevel::Medium);
+		settings.ShadowCascades = 1;
+		settings.SoftShadows = SoftShadowsQualityLevel::Off;
+		settings.VolumetricFog = VolumetricFogQualityLevel::Off;
+		settings.HdrSceneColor = false;
+		settings.AmbientOcclusion = AmbientOcclusionQualityLevel::Off;
+		settings.ScreenSpaceReflections = ScreenSpaceReflectionsQualityLevel::Off;
+		settings.IndirectDiffuse = IndirectDiffuseQualityLevel::Off;
+		settings.AnisotropicFiltering = std::min(settings.AnisotropicFiltering, AnisotropicFilteringLevel::X2);
+		return settings;
+	}
+
 	enum class GraphicsApplyStatus : uint8_t {
 		Applied = 0,
 		Unchanged = 1,

@@ -18,8 +18,8 @@ The full gate:
 Agent development adds two companion gates against the same extracted installation:
 
 ```powershell
-python scripts/ci/editor_bridge_test.py --cli C:\TestPayload\Funke\funke.exe --editor C:\TestPayload\Funke\Funke-UIEditor.exe --output C:\Temp\AgentChecks
-python scripts/ci/agent_workflow_test.py --cli C:\TestPayload\Funke\funke.exe --editor C:\TestPayload\Funke\Funke-UIEditor.exe --output C:\Temp\AgentChecks --timeout 240
+python scripts/ci/editor_bridge_test.py --cli C:\TestPayload\Funke\funke.exe --editor C:\TestPayload\Funke\Funke-Editor.exe --output C:\Temp\AgentChecks
+python scripts/ci/agent_workflow_test.py --cli C:\TestPayload\Funke\funke.exe --editor C:\TestPayload\Funke\Funke-Editor.exe --output C:\Temp\AgentChecks --timeout 240
 ```
 
 The first checks real CLI exit codes, typed queries and transactional authoring. The second creates an external project and local managed package, authors player/coin/UI through batches, runs real inputs, verifies state and screenshots, checks intentional failures, recompiles a changed script and repeats. Its sparse test checkout also needs `Tests/Agent/` and the helper scripts; engine sources are not required. CI runs the agent gates on Windows, Linux (Xvfb) and macOS and uploads evidence. A configured gate is not proof of a passed run: record the concrete report/build ID and platform when reporting verification. These companion checks complement the source/toolchain isolation and relocated-player checks below.

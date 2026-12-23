@@ -215,6 +215,13 @@ public class PlanePickingTests
     }
 
     [Fact]
+    public void RayNormalizesTinyDirections()
+    {
+        Assert.Equal(Vector3.Right, new Ray(Vector3.Zero, new Vector3(1e-7f, 0, 0)).Direction);
+        Assert.Equal(new Vector3(0, 0, -1), new Ray(Vector3.One, Vector3.Zero).Direction);
+    }
+
+    [Fact]
     public void OffsetTiltedPlaneUsesWorldUnits()
     {
         Plane plane = new(new Vector3(1, 1, 0), new Vector3(0, 2, 0));

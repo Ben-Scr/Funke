@@ -92,3 +92,13 @@ TEST_CASE("Transform3D ECB total planning and storage cost comparison") {
 	}
 	JobSystem::Shutdown();
 }
+
+TEST_CASE("Transform3D keeps a rotation at a yaw of 90 degrees") {
+	for (float yaw : { 90.0f, -90.0f }) for (float pitch = -175.0f; pitch <= 175.0f; pitch += 5.0f) {
+		const glm::quat rotation = glm::angleAxis(glm::radians(yaw), glm::vec3(0, 1, 0)) * glm::angleAxis(glm::radians(pitch), glm::vec3(1, 0, 0));
+		Transform3DComponent transform;
+		transform.SetLocalRotationQuat(rotation);
+		CAPTURE(yaw); CAPTURE(pitch);
+		CHECK(std::abs(glm::dot(rotation, transform.GetLocalRotationQuat())) > 0.99999f);
+	}
+}

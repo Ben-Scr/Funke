@@ -11,7 +11,7 @@ public readonly record struct GradientStop(float Position, uint Color);
 /// <summary>
 /// A gradient editor: the gradient on a bar (over a checkerboard, so transparency shows) with its color stops as
 /// markers under it. Tap the bar or the marker track to add a stop with the color found there, drag a marker to move
-/// it, drag it well away from the bar (or press Delete) to remove it; a gradient keeps at least two stops. The chosen
+/// it, drag it well away from the bar (or use the remove button) to remove it; a gradient keeps at least two stops. The chosen
 /// stop's color is picked with a <see cref="ColorPicker"/> under the bar, opacity included. Each marker is focusable:
 /// the keyboard and screen readers choose one and move it with the arrow keys. Read the result as <see cref="Stops"/>,
 /// sample it with <see cref="Evaluate"/>, or put it on a widget with <see cref="ApplyTo"/> (Background, BackgroundEnd
@@ -45,10 +45,13 @@ public sealed class GradientEditor
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
     /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Picker.Enabled = value; Changed?.Invoke(); } }
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; EndDrag(); Picker.Enabled = value; Changed?.Invoke(); } }
     /// <summary>The gradient and its stops are shown, a stop can be chosen to see its color, but nothing changes.</summary>
-    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Picker.ReadOnly = value; Changed?.Invoke(); } }
+    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; EndDrag(); Picker.ReadOnly = value; Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
+    private bool moved;
+    private float grab;
+    private void EndDrag() { dragging = -1; removing = pressedEmpty = false; }
     /// <summary>Fires on every change, also while a stop is dragged or its color picked.</summary>
     public event Action<IReadOnlyList<GradientStop>>? GradientChanged;
     /// <summary>Fires when an edit is finished: a stop let go, added, removed or its color settled.</summary>
@@ -179,7 +182,7 @@ public sealed class GradientEditor
         // A checkerboard behind the colors, so transparent stops read as such.
         tree.Add(new(first + 8, Kind.Grid, Bar) { Columns = (uint)k_MaxChecks, RowHeight = BarHeight / 2 });
         for (int i = 0; i < k_MaxChecks * 2; ++i)
-            tree.Add(new(first + 128 + (ulong)i, Kind.Box, first + 8) { Background = (i / k_MaxChecks + i % k_MaxChecks) % 2 == 0 ? 0xc5cad3ffu : 0x00000001u });
+            tree.Add(new(first + 384 + (ulong)i, Kind.Box, first + 8) { Background = (i / k_MaxChecks + i % k_MaxChecks) % 2 == 0 ? 0xc5cad3ffu : 0x00000001u });
         var fill = new Widget(Fill, Kind.Box, Bar);
         string hint = ApplyTo(ref fill);
         tree.Add(fill, "", "", hint);
@@ -228,7 +231,7 @@ public sealed class GradientEditor
     private float PositionAt(WidgetCanvas canvas, float x)
     {
         if (!canvas.TryGetBounds(Surface, out var surface)) return 0;
-        return Math.Clamp((x - surface.X - Inset) / Math.Max(1, surface.Width - 2 * Inset), 0, 1);
+        return (x - surface.X - Inset) / Math.Max(1, surface.Width - 2 * Inset);
     }
 
     private int StopAt(WidgetCanvas canvas, float x, float reach)
@@ -287,6 +290,8 @@ public sealed class GradientEditor
         if (at < 0) at = stops.Count;
         stops.Insert(at, stop);
         if (selected == index) selected = at;
+        else if (index < selected && at >= selected) --selected;
+        else if (index > selected && at <= selected) ++selected;
         Notify(commit);
         return at;
     }
@@ -350,6 +355,8 @@ public sealed class GradientEditor
                 {
                     canvas.ClaimPointer(Surface);
                     dragging = hit;
+                    moved = false;
+                    grab = stops[hit].Position - PositionAt(canvas, e.X);
                     if (selected != hit) Select(hit);
                 }
                 return true;
@@ -359,7 +366,8 @@ public sealed class GradientEditor
                 // Dragged far below the markers, the stop shows as removed and goes on release.
                 bool away = canvas.TryGetBounds(Surface, out var surface) && (e.Y > surface.Y + surface.Height + 40 || e.Y < surface.Y - 40) && stops.Count > 2;
                 if (away != removing) { removing = away; Changed?.Invoke(); }
-                if (!away) dragging = MoveStop(dragging, PositionAt(canvas, e.X));
+                moved |= away || MathF.Abs(e.X - downX) > 3;
+                if (!away && moved) dragging = MoveStop(dragging, PositionAt(canvas, e.X) + grab);
                 return true;
             }
             case EventType.PointerUp when dragging >= 0:
@@ -367,7 +375,7 @@ public sealed class GradientEditor
                 int index = dragging;
                 dragging = -1;
                 if (removing) { removing = false; RemoveStop(index); }
-                else Notify(true);
+                else if (moved) Notify(true);
                 return true;
             }
             case EventType.PointerUp when pressedEmpty:

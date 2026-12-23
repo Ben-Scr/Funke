@@ -6,7 +6,7 @@ namespace Funke.UI.Widgets;
 public abstract class WidgetView : IDisposable
 {
     private readonly WidgetTree tree = new();
-    private bool dirty = true;
+    private bool dirty = true, followUp;
     private bool disposed;
 
     protected WidgetView(WidgetCanvas canvas) => Canvas = canvas;
@@ -44,9 +44,20 @@ public abstract class WidgetView : IDisposable
 
         if (!dirty) return;
         tree.Clear();
-        Build(tree);
-        Canvas.Submit(tree);
         dirty = false;
+        try
+        {
+            Build(tree);
+            Canvas.Submit(tree);
+        }
+        catch
+        {
+            dirty = true;
+            throw;
+        }
+        // A change made while building shows with one more build; a Build that always changes something stops there.
+        if (dirty && followUp) dirty = false;
+        followUp = dirty;
     }
 
     public void Dispose()

@@ -28,6 +28,7 @@
 namespace Funke::Cli {
 	 namespace {
 		using Clock = std::chrono::steady_clock;
+		constexpr std::chrono::seconds k_EditorShutdownLimit{ 30 };
 		using JsonValue = Json::Value;
 		JsonValue Object() { return JsonValue::MakeObject(); }
 		std::string Text(const JsonValue& object, std::string_view key) {
@@ -448,8 +449,8 @@ namespace Funke::Cli {
 			}
 			run.Process = std::async(std::launch::async, [&run, editor, project, runId, timeout] {
 				std::ofstream log(run.Directory / "editor.log", std::ios::binary);
-				return Process::Run({ Path::ToUtf8(editor), "--project=" + Path::ToUtf8(project), "--background", "--mute", "--prefs-profile=" + runId },
-					run.Directory, std::chrono::milliseconds(static_cast<int64_t>(timeout * 1000)),
+				return Process::Run({ Path::ToUtf8(editor), "--project=" + Path::ToUtf8(project), "--background", "--mute", "--scripted-input-only", "--prefs-profile=" + runId },
+					run.Directory, std::chrono::milliseconds(static_cast<int64_t>(timeout * 1000)) + k_EditorShutdownLimit,
 					[&log](std::string_view output) { log.write(output.data(), static_cast<std::streamsize>(output.size())); log.flush(); },
 					[&run](unsigned long pid) { run.Pid.store(pid); });
 			});
@@ -500,22 +501,31 @@ namespace Funke::Cli {
 		}
 		catch (const TestError& error) { run.Report.AddMember("status", "failed"); run.Report.AddMember("code", error.Code); run.Report.AddMember("error", error.what()); }
 		catch (const std::exception& error) { run.Report.AddMember("status", "failed"); run.Report.AddMember("code", "runner_failed"); run.Report.AddMember("error", error.what()); }
+		bool closingAccepted = false;
 		if (!run.Editor.Endpoint.empty()) {
 			try { Write(run.Directory / "logs.json", Json::Stringify(run.Call("logs"), true)); } catch (...) {}
 			if (Text(run.Report, "status") != "passed") {
 				try { auto args = Object(); args.AddMember("path", Path::ToUtf8(run.Directory / "failure.png")); run.Call("screenshot", args, 3000); } catch (...) {}
 			}
 			try { run.Call("stop", Object(), 3000); } catch (...) {}
-			try { auto shutdown = Object(); shutdown.AddMember("pid", static_cast<uint64_t>(run.Pid.load())); run.Call("shutdown", shutdown, 3000); } catch (...) {}
+			try { auto shutdown = Object(); shutdown.AddMember("pid", static_cast<uint64_t>(run.Pid.load())); run.Call("shutdown", shutdown, 3000); closingAccepted = true; } catch (...) {}
 		}
 		if (run.Process.valid()) {
-			if (run.Process.wait_for(std::chrono::seconds(3)) != std::future_status::ready) Process::CancelAll();
+			// The steps have already decided the result: a busy PC may take its time to close the editor, a hang still fails.
+			const auto closing = Clock::now();
+			// An editor that did not even take the request is not closing; don't hold up its failed run.
+			const auto limit = closingAccepted || Text(run.Report, "status") == "passed" ? k_EditorShutdownLimit : std::chrono::seconds(3);
+			if (run.Process.wait_for(limit) != std::future_status::ready) Process::CancelAll();
 			const auto process = run.Process.get();
+			run.Report.AddMember("editorShutdownSeconds", std::chrono::duration<double>(Clock::now() - closing).count());
 			run.Report.AddMember("editorExitCode", process.ExitCode);
 			run.Report.AddMember("editorTimedOut", process.TimedOut);
 			run.Report.AddMember("editorCancelled", process.Cancelled);
 			if (Text(run.Report, "status") == "passed" && !process.Succeeded()) {
 				run.Report.AddMember("status", "failed"); run.Report.AddMember("code", "editor_shutdown_failed");
+				run.Report.AddMember("error", process.Cancelled ? "Every step passed, but the editor did not close within "
+					+ std::to_string(k_EditorShutdownLimit.count()) + " s and was stopped; see editor.log"
+					: "Every step passed, but the editor failed while closing (exit code " + std::to_string(process.ExitCode) + "); see editor.log");
 			}
 		}
 		if (Text(run.Report, "status").empty()) run.Report.AddMember("status", "failed");

@@ -129,6 +129,8 @@ public sealed class Chart
     {
         ArgumentNullException.ThrowIfNull(tree);
         tree.Add(new(first, Kind.Column, parent) { Gap = 10 }, "", ChartName()).Part("chart");
+        // The data may have shrunk since the choice.
+        if (selected >= (Type == ChartKind.Donut ? Series.FirstOrDefault()?.Values.Count ?? 0 : Points)) selected = -1;
         if (ShowLegend && Series.Count > 0) BuildLegend(tree);
         if (Type == ChartKind.Donut) { BuildDonut(tree); return; }
 
@@ -136,7 +138,8 @@ public sealed class Chart
         tree.Add(new(first + 40, Kind.Row, first) { Gap = 8 });
         tree.Add(new(first + 41, Kind.Stack, first + 40) { Width = AxisWidth, Options = Options.ExcludeSemantics });
         tree.Add(new(Plot, Kind.Stack, first + 40) { Options = Options.PointerEvents | Options.ExcludeSemantics }).Part("chart.plot");
-        int lines = (int)Math.Round((high - low) / step);
+        // A fixed Max need not be a step: the last line stays inside the plot.
+        int lines = (int)Math.Floor((high - low) / step + 1e-6);
         for (int k = 0; k <= Math.Min(lines, 20); ++k)
         {
             double value = low + k * step;
@@ -161,6 +164,7 @@ public sealed class Chart
                 float group = plotWidth / Math.Max(1, points), bar = group * .72f / count;
                 for (int j = 0; j < n; ++j)
                 {
+                    if (!double.IsFinite(series.Values[j])) continue;
                     float top = Y(Math.Max(series.Values[j], 0)), bottom = Y(Math.Min(series.Values[j], 0));
                     tree.Add(new(Segment(s, j), Kind.Box, Plot)
                     {
@@ -173,22 +177,29 @@ public sealed class Chart
             if (n > 1)
             {
                 // One shape per series, in plot units: the line, and under it the area down to the axis.
-                var path = new (float X, float Y)[n];
-                for (int j = 0; j < n; ++j) path[j] = (X(j), Y(series.Values[j]));
+                // A value that is not a number leaves a gap.
                 var line = new PathData();
-                if (Smooth) line.Smooth(path);
-                else line.Polyline(path);
-                if (ShowArea)
+                string area = "";
+                float floor = Y(Math.Max(low, Math.Min(0, high)));
+                for (int from = 0; from < n; ++from)
                 {
-                    float floor = Y(Math.Max(low, Math.Min(0, high)));
-                    string area = line + $" L{path[^1].X.ToString("0.##", CultureInfo.InvariantCulture)} {floor.ToString("0.##", CultureInfo.InvariantCulture)}" +
+                    var path = new List<(float X, float Y)>();
+                    for (; from < n && double.IsFinite(series.Values[from]); ++from) path.Add((X(from), Y(series.Values[from])));
+                    if (path.Count < 2) continue;
+                    var part = new PathData();
+                    if (Smooth) part.Smooth(path); else part.Polyline(path);
+                    if (Smooth) line.Smooth(path); else line.Polyline(path);
+                    area += (area.Length > 0 ? " " : "") + part + $" L{path[^1].X.ToString("0.##", CultureInfo.InvariantCulture)} {floor.ToString("0.##", CultureInfo.InvariantCulture)}" +
                         $" L{path[0].X.ToString("0.##", CultureInfo.InvariantCulture)} {floor.ToString("0.##", CultureInfo.InvariantCulture)} Z";
+                }
+                if (ShowArea && area.Length > 0)
+                {
                     tree.Add(new(Segment(s, 1), Kind.Path, Plot)
                     {
                         Background = Ui.Fade(series.Color, 0x66), BackgroundEnd = Ui.Fade(series.Color, 0), GradientAngle = 90, Options = Options.ExcludeSemantics
                     }, area).Part("chart.area");
                 }
-                tree.Add(new(Segment(s, 0), Kind.Path, Plot)
+                if (area.Length > 0) tree.Add(new(Segment(s, 0), Kind.Path, Plot)
                 {
                     BorderWidth = LineWidth, BorderColor = series.Color, Options = Options.ExcludeSemantics
                 }, line.ToString()).Part("chart.line");
@@ -196,6 +207,7 @@ public sealed class Chart
             if (ShowDots || n == 1)
                 for (int j = 0; j < n; ++j)
                 {
+                    if (!double.IsFinite(series.Values[j])) continue;
                     float size = j == selected ? LineWidth * 4 : LineWidth * 2.4f;
                     tree.Add(new(Dot(s, j), Kind.Box, Plot)
                     {
@@ -208,19 +220,21 @@ public sealed class Chart
         {
             tree.Add(new(first + 61, Kind.Stack, first) { Height = FontSize * 1.5f, Options = Options.ExcludeSemantics });
             // Labels thin out so they do not overlap: every second, third, ... one when they are crowded.
-            int every = Math.Max(1, (int)Math.Ceiling(Math.Min(Labels.Count, k_MaxLabels) * FontSize * 3.2f / Math.Max(1, plotWidth)));
-            for (int j = 0; j < Math.Min(Labels.Count, Math.Min(points, k_MaxLabels)); j += every)
+            int labels = Math.Min(Labels.Count, points);
+            int every = Math.Max(1, Math.Max((int)Math.Ceiling(points * FontSize * 3.2f / Math.Max(1, plotWidth)), (labels + k_MaxLabels - 1) / k_MaxLabels));
+            for (int j = 0; j < labels; j += every)
             {
                 // Centered under its point; one that would stick out past an end lines up with that end instead.
                 float left = AxisWidth + 8 + X(j) - 60, limit = AxisWidth + 8 + plotWidth - 120;
-                tree.Add(new(first + 400 + (ulong)j, Kind.Text, first + 61)
+                tree.Add(new(first + 400 + (ulong)(j / every), Kind.Text, first + 61)
                 {
                     X = Math.Clamp(left, 0, Math.Max(0, limit)), Width = 120, FontSize = FontSize * .85f, Foreground = MutedTextColor,
                     Align = left > limit ? TextAlign.Right : left < 0 ? TextAlign.Left : TextAlign.Center
                 }, Labels[j]).Part("chart.label");
             }
         }
-        if (selected >= 0 && selected < points) BuildBubble(tree, X(selected), Series.Where(s => selected < s.Values.Count).Min(s => Y(s.Values[selected])));
+        if (selected >= 0 && selected < points) BuildBubble(tree, X(selected),
+            Series.Where(s => selected < s.Values.Count && double.IsFinite(s.Values[selected])).Select(s => Y(s.Values[selected])).DefaultIfEmpty(plotHeight / 2).Min());
     }
 
     private string ChartName() =>
@@ -270,7 +284,7 @@ public sealed class Chart
                 .Part("chart.tooltipLabel");
         for (int s = 0; s < Math.Min(Series.Count, k_MaxSeries); ++s)
         {
-            if (selected >= Series[s].Values.Count) continue;
+            if (selected >= Series[s].Values.Count || !double.IsFinite(Series[s].Values[selected])) continue;
             ulong row = bubble + 2 + (ulong)s * 3;
             tree.Add(new(row, Kind.Row, bubble) { Height = FontSize * 1.4f, Gap = 6 });
             tree.Add(new(row + 1, Kind.Box, row) { Width = 8, Height = 8, AlignY = .5f, Radius = 4, Background = Series[s].Color });

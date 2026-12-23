@@ -22,11 +22,10 @@ namespace Funke {
 		// Copies the entity's world position (Transform3D, or Transform2D at z 0) into the source; dt > 0 also
 		// derives its velocity for the doppler effect.
 		static void SyncPosition(const entt::registry& registry, EntityHandle entity, AudioSourceComponent& source, float dt);
+		// Starts a PlayOnAwake source at its entity's position. Every awake path (scene start, spawn, enable) goes through it.
+		static void PlayOnAwake(const entt::registry& registry, EntityHandle entity, AudioSourceComponent& source);
 
 	private:
-		// Pulled out so re-spawn-after-Start could reuse it later. Today only
-		// Start() calls this; documenting the contract makes future expansion
-		// (e.g. polling for newly-added AudioSourceComponents) cheap.
 		void StartPlayOnAwake(Scene& scene);
 	};
 }

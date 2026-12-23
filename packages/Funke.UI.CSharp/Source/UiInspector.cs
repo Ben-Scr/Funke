@@ -382,7 +382,7 @@ public sealed class UiInspector : IDisposable
             int index = rows.Count;
             rows.Add(key);
             string text = info.Text.Replace('\n', ' ');
-            if (text.Length > 28) text = text[..28] + "…";
+            text = Ui.Shorten(text, 28);
             string label = new string(' ', depth * 3) + info.Spec.Type + " " + WidgetCanvas.FormatKey(key)
                 + (text.Length > 0 ? $"  \"{text}\"" : "");
             bool selected = key == Selected;
@@ -433,7 +433,7 @@ public sealed class UiInspector : IDisposable
             if ((a.Spec.Options & Options.Disabled) != 0) { enabled = false; break; }
         s.Append("\nEnabled: ").Append(enabled ? "yes" : "no").Append("  read-only: ").Append(readOnly ? "yes" : "no");
         s.Append(ci, $"  value {w.Value:0.###}");
-        if (info.Text.Length > 0) s.Append("\nText: \"").Append(info.Text.Length > 120 ? info.Text[..120] + "…" : info.Text).Append('"');
+        if (info.Text.Length > 0) s.Append("\nText: \"").Append(Ui.Shorten(info.Text, 120)).Append('"');
         if (info.AccessibleName.Length > 0) s.Append("\nName: \"").Append(info.AccessibleName).Append('"');
         Target.Semantics(semantics);
         // Absent from the tree: excluded, hidden, offscreen in a closed scroll, or behind an open Modal.

@@ -4,11 +4,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.util
+import itertools
 import json
 import math
 import os
 from pathlib import Path
 import shutil
+import statistics
 import subprocess
 import threading
 import time
@@ -58,6 +60,40 @@ def hide_test_window(process, timeout):
             return
         time.sleep(0.1)
     raise RuntimeError("The test Editor's SDL window could not be hidden")
+
+
+def trend(samples, label, warmup_seconds):
+    """Growth after the warmup: least-squares slope per hour and the medians of the first and last quarter."""
+    chosen = [s for s in samples if s.get("label") == label and s["elapsed"] >= warmup_seconds]
+    if len(chosen) < 8:
+        return None
+    hours = [s["elapsed"] / 3600 for s in chosen]
+    middle = statistics.fmean(hours)
+    spread = sum((h - middle) ** 2 for h in hours)
+    quarter = max(1, len(chosen) // 4)
+    result = {}
+    for key in ("privateBytes", "workingSetBytes", "managedLiveEstimateBytes", "managedCommittedBytes", "handles", "threads",
+                "loadedAssemblies", "pendingContextsAlive", "frameMeanMicroseconds", "frameLongestMicroseconds"):
+        values = [s.get(key, -1) for s in chosen]
+        if min(values) < 0:
+            continue
+        mean = statistics.fmean(values)
+        result[key] = {"perHour": sum((h - middle) * (v - mean) for h, v in zip(hours, values)) / spread,
+                       "firstQuarterMedian": statistics.median(values[:quarter]),
+                       "lastQuarterMedian": statistics.median(values[-quarter:]), "max": max(values)}
+    return {"samples": len(chosen), "metrics": result}
+
+
+def count_errors(log):
+    counts = {"error": 0, "critical": 0, "exception": 0}
+    if log.exists():
+        with log.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                lowered = line.lower()
+                for key in ("error", "critical"):
+                    counts[key] += f"[{key}]" in lowered
+                counts["exception"] += "exception" in lowered
+    return counts
 
 
 def run(args):
@@ -189,7 +225,8 @@ def run(args):
                               "first": report["samples"][0], "last": report["samples"][-1]}), flush=True)
             return
         with (root / "process.log").open("wb") as log:
-            process = subprocess.Popen([str(editor), f"--project={project}", "--background", "--mute"],
+            # The bridge only shuts down an editor with a test profile.
+            process = subprocess.Popen([str(editor), f"--project={project}", "--background", "--mute", "--prefs-profile=test-memory-lifecycle"],
                 cwd=editor.parent, env=env, stdout=log, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
         report["pid"] = process.pid
         if args.hidden_window:
@@ -220,7 +257,10 @@ def run(args):
         if args.collect_every > 0:
             call("exec", {"command": "memory.lifecycle.collect"})
         snapshot("baseline-post-gc" if args.collect_every > 0 else "baseline", 0)
-        for cycle in range(1, args.cycles + 1):
+        finish = time.monotonic() + args.duration if args.duration else None
+        for cycle in itertools.count(1) if finish else range(1, args.cycles + 1):
+            if finish and time.monotonic() >= finish:
+                break
             if args.mode in ("play", "mixed"):
                 play_args = {"seconds": args.play_seconds, "size": "640x360"} if args.play_seconds > 0 else {
                     "frames": args.frames, "size": "640x360", "fixedStep": "60"}
@@ -243,9 +283,10 @@ def run(args):
             state = snapshot("after-cycle", cycle)
             if args.mode in ("reload", "mixed") and state["revision"] != cycle + 1:
                 raise RuntimeError("Reload left stale code")
-            if args.collect_every > 0 and (cycle % args.collect_every == 0 or cycle == args.cycles):
+            if args.collect_every > 0 and (cycle % args.collect_every == 0 or (not finish and cycle == args.cycles)):
                 call("exec", {"command": "memory.lifecycle.collect"})
                 snapshot("post-gc", cycle)
+            report["completedCycles"] = cycle
         call("shutdown", {"pid": process.pid})
         process.wait(timeout=30)
         report["exitCode"] = process.returncode
@@ -264,6 +305,8 @@ def run(args):
             process.terminate()
             process.wait(timeout=15)
         report["wallSeconds"] = time.monotonic() - started
+        report["logged"] = count_errors(root / "process.log")
+        report["trends"] = {label: trend(report["samples"], label, args.warmup) for label in ("stopped", "playing", "post-gc")}
         report["binariesAfter"] = hashes()
         bridge_support.write_json(root / "report.json", report)
 
@@ -274,6 +317,9 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--mode", choices=("play", "reload", "mixed", "scene", "steady"), required=True)
     parser.add_argument("--cycles", type=int, default=24)
+    parser.add_argument("--duration", type=int, default=0,
+                        help="Repeat cycles for this many seconds instead of --cycles; --timeout must be longer")
+    parser.add_argument("--warmup", type=int, default=600, help="Seconds left out of the growth summary")
     parser.add_argument("--frames", type=int, default=8)
     parser.add_argument("--play-seconds", type=float, default=0,
                         help="Unscaled Play-time interval instead of fixed-step frame count (0 disables, maximum 25 seconds)")
@@ -287,6 +333,8 @@ if __name__ == "__main__":
     parser.add_argument("--collect-seconds", type=int, default=0)
     parser.add_argument("--scene-cycles", type=int, default=0)
     arguments = parser.parse_args()
+    if arguments.duration and (arguments.duration < 0 or arguments.timeout <= arguments.duration or arguments.mode == "steady"):
+        parser.error("--duration needs a bridge mode and a longer --timeout")
     if arguments.cycles < 1 or arguments.frames < 1 or arguments.collect_every < 0:
         parser.error("Cycle/frame counts must be positive; collection cadence must be nonnegative")
     if not math.isfinite(arguments.play_seconds) or not 0 <= arguments.play_seconds <= 25:

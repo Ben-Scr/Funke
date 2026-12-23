@@ -74,6 +74,38 @@ Settings with a fixed set of values are stored by name. An unknown name falls ba
 | Animation › Half Rate From | 0 – 100000, **20** | world units from the camera from which they update every 2nd frame |
 | Animation › Quarter Rate From | 0 – 100000, **40** | world units from the camera from which they update every 4th frame |
 
+## Phones and tablets
+
+The `graphics` settings are what PCs, the editor and the Web use. Android and iOS games start with the same settings, minus the effects that cost a phone GPU the most. Nothing is ever raised:
+
+| Setting | On phones and tablets |
+|---|---|
+| Anti-Aliasing | MSAA4x becomes Off; FXAA stays |
+| Post-Processing Quality | Low |
+| Shadow Quality | at most Medium |
+| Shadow Cascades | 1 |
+| Soft Shadows, Volumetric Fog, Ambient Occlusion, Indirect Light, Screen-Space Reflections | Off |
+| HDR Scene Color | off |
+| Anisotropic Filtering | at most 2x |
+
+Everything else, such as Render Scale, Shadow Distance, Max Lights and Exposure, follows `graphics`.
+
+To choose your own values, turn on **Project Settings → Graphics → Phones → Custom Phone Settings**. The editor then stores a second block, and later changes to `graphics` no longer affect phones. Written by hand, the block may hold only the keys you want to change; the others keep the values from the table:
+
+```json
+{
+  "mobileGraphics": {
+    "antiAliasing": "FXAA",
+    "volumetricFog": "Low",
+    "renderScale": 0.8
+  }
+}
+```
+
+It takes the same keys as `graphics`. An empty `mobileGraphics` object means the automatic values.
+
+`RenderSettings.Get()` returns the phone values on a phone, and `RenderSettings.ResetToDefaults()` goes back to them. A game that applies its own quality level at startup replaces them, so its options menu needs a lighter default on phones (`Engine.Platform`), or it should start from `RenderSettings.Get()`.
+
 ## Shadow cascades
 
 One shadow map has to cover the whole **Shadow Distance**. At 40 units that is sharp enough. At a few hundred units its texels are larger than small objects, so nearby shadows turn into smears or disappear. **Shadow Cascades** splits the distance into 2 to 4 maps: the near ones cover little ground and are sharp, the far ones cover the rest.
@@ -135,6 +167,8 @@ Because FXAA only sees the final image, it also softens hard color edges inside 
 Custom shaders that pick an atlas tile from the UV need a small margin under MSAA, see [Custom Shaders › Mesh3D](Custom-Shaders.md#mesh3d).
 
 MSAA 4x uses multisampled WebGPU color and depth targets. It costs memory and bandwidth: the four-sample color and depth attachments alone take about 63 MiB at 1920×1080 with four-byte formats, before resolve targets and other buffers. Measure its cost on the target device. **Anti-Aliasing Quality** only applies to FXAA.
+
+The scene is drawn and resolved in one render pass, so phone GPUs can keep the samples in tile memory. Volumetric fog, screen-space reflections, indirect light, weighted-blended surfaces, soft particles and shaders with `@sceneInputs` read the scene in between; each makes the samples go through memory and costs more on phones with MSAA than without. On a Pixel 9a (23 December 2026, 2424 × 1080, those screen effects off), MSAA 4x added about 8 to 10 ms per frame in three of four example games. That is why phones start without it; offer it as an option.
 
 In the editor, the Game View shows anti-aliasing as the game will. The Editor View shows it when its **Post Processing** toggle is on.
 

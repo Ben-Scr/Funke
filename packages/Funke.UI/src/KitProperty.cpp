@@ -1198,7 +1198,7 @@ namespace Funke::UI::Kit {
 			const int from = m_DragSection, to = m_DropSection;
 			m_DragSection = m_DropSection = -1;
 			m_LiftY = 0;
-			if (to >= 0 && to != from && size_t(to) < Sections.size() && Sections[size_t(from)].Movable && Sections[size_t(to)].Movable && SectionMoved)
+			if (to >= 0 && to != from && size_t(from) < Sections.size() && size_t(to) < Sections.size() && Sections[size_t(from)].Movable && Sections[size_t(to)].Movable && SectionMoved)
 				SectionMoved(from, to);
 			Notify();
 			return true;
@@ -1336,8 +1336,11 @@ namespace Funke::UI::Kit {
 				// The final value may arrive on release, even when the slider keeps keyboard focus.
 				Begin(s, r);
 				const float value = p.Min + std::clamp(e.Value, 0.f, 1.f) * (p.Max - p.Min);
-				p.Values[0] = p.Type == PropertyType::Int ? std::round(value) : value;
-				if (IsExact(p.Exact[0])) p.Exact[0] = double(p.Values[0]);
+				p.Values[0] = value;
+				if (IsExact(p.Exact[0])) {
+					p.Exact[0] = Converted(value, p.Exact[0]);
+					p.Values[0] = Rounded(p.Exact[0]);
+				}
 				p.Mixed = 0;
 				document.SetText(FieldKey(s, r, 0), Format(p, 0));
 				if (ValueChanged) ValueChanged(s, r, 0);
@@ -1434,6 +1437,8 @@ namespace Funke::UI::Kit {
 		// After a cancelled drag the boxes stay Animated until they have slid back.
 		if (m_Settle > 0 && (m_Settle -= dt) <= 0) { m_Settle = 0; Notify(); }
 		const int sections = std::min(int(Sections.size()), k_MaxSections);
+		// The drag's end is reported by its section, which can be gone by then.
+		if (m_DragSection >= 0 && !document.GetDrag().Source) { m_DragSection = m_DropSection = -1; m_LiftY = 0; Notify(); }
 		const int d = m_DragSection;
 		if (d < 0 || d >= sections) return;
 		const DragState drag = document.GetDrag();

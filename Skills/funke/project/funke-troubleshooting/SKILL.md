@@ -9,7 +9,7 @@ Work in this order. Most failures in Funke projects are silent at the point wher
 
 1. **Compile state.** `funke editor status --json` (script build result and compiler errors) or `funke editor recompile`. A failed compile keeps the old assembly loaded, so the game runs old code.
 2. **Validation.** `funke validate --project <root>` reports broken JSON, metas, GUIDs, references, modules and shaders.
-3. **The log.** `funke editor logs --level warning --tail 80`, or the files in `%LOCALAPPDATA%\Funke\Logs\` (`Funke-UIEditor.log`, `Funke-Runtime.log`). Lines are `[time] [logger] [level] message`. Read warnings too.
+3. **The log.** `funke editor logs --level warning --tail 80`, or the files in `%LOCALAPPDATA%\Funke\Logs\` (`Funke-Editor.log`, `Funke-Runtime.log`). Lines are `[time] [logger] [level] message`. Read warnings too.
 4. **A screenshot of the running game**, opened and looked at.
 
 Do not change code before these four say where the problem is.

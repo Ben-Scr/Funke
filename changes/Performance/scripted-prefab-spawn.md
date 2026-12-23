@@ -1,0 +1,1 @@
+- Spawning prefabs with scripts and adding scripts at runtime is about eight times faster: 200 scripted spawns a frame take 2.7 ms instead of 22 ms, 200 `AddComponent` calls with a script 2.3 ms instead of 21 ms.

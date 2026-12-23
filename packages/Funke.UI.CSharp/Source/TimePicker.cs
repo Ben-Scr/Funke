@@ -28,8 +28,8 @@ public sealed class TimePicker
     /// <summary>Restyles the control's parts by class (see Funke-UI.md); null takes the tree's <see cref="WidgetTree.Styles"/>.</summary>
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
-    /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    /// <summary>False dims the control, closes its popover and it takes no input.</summary>
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; if (!value) popup.Open = false; Changed?.Invoke(); } }
     /// <summary>The time is shown but cannot be changed by the user. Code can still change it.</summary>
     public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
@@ -170,13 +170,19 @@ public sealed class TimePicker
             int step = Math.Clamp(MinuteStep, 1, 30);
             // Steps land on multiples of the step, so 07 goes to 10 and then 15.
             minute = sign > 0 ? (minute / step + 1) * step : ((minute + step - 1) / step - 1) * step;
-            minute = (minute % 60 + 60) % 60;
+            if (minute >= 60) minute = 0;
+            else if (minute < 0) minute = 59 / step * step;
         }
         TimeChanged?.Invoke(Time);
         Changed?.Invoke();
     }
 
-    public void Update(WidgetCanvas canvas) => repeater.Tick();
+    public void Update(WidgetCanvas canvas)
+    {
+        // A held arrow that is disabled or leaves the screen gets no release.
+        if (!enabled || readOnly || !Ui.Exists(canvas, Root)) repeater.Stop();
+        repeater.Tick();
+    }
 
     public bool HandleEvent(WidgetCanvas canvas, in WidgetEvent e)
     {

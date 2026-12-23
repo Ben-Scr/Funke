@@ -17,8 +17,13 @@ namespace Funke::UI::Kit {
 			static constexpr float k_Steps[] = { .001f, .002f, .005f, .01f, .02f, .05f, .1f, .2f, .25f, .5f, 1, 2, 5, 10, 20, 50, 100, 200, 500,
 				1000, 2000, 5000, 10000 };
 			for (float step : k_Steps) if (step * unitsPerValue >= minUnits) return step;
-			return 10000;
+			for (float decade = 10000; decade < 1e30f; decade *= 10)
+				for (float step : { decade * 2, decade * 5, decade * 10 }) if (step * unitsPerValue >= minUnits) return step;
+			return 1e30f;
 		}
+
+		// Digits after the point that show multiples of the step exactly.
+		int StepDecimals(float step) { return step < .01f ? 3 : step < .1f || step == .25f ? 2 : step < 1 ? 1 : 0; }
 
 		void Point(std::string& out, char command, float x, float y) {
 			out += command;
@@ -200,7 +205,7 @@ namespace Funke::UI::Kit {
 		std::string ticks;
 		const float first = std::floor(XToTime(0) / minor) * minor, last = XToTime(width);
 		int labels = 0;
-		const int decimals = major < .01f ? 3 : major < .1f ? 2 : major < 1 ? 1 : 0;
+		const int decimals = StepDecimals(major);
 		for (float t = first; t <= last && labels < 64; t += minor) {
 			const float x = TimeToX(t);
 			const bool isMajor = std::abs(std::remainder(t, major)) < minor * .25f;
@@ -757,10 +762,12 @@ namespace Funke::UI::Kit {
 			Point(grid, 'L', TimeToX(t), height);
 		}
 		const float ppv = height / std::max(ValueMax - ValueMin, 1e-5f);
-		const float valueStep = NiceStep(ppv, FontSize * 2.6f);
+		constexpr int k_MaxLabels = 32;
+		// Tall views take a wider step, so the labels reach the top.
+		const float valueStep = NiceStep(ppv, std::max(FontSize * 2.6f, height / (k_MaxLabels - 2)));
 		int labels = 0;
-		const int decimals = valueStep < .01f ? 3 : valueStep < .1f ? 2 : valueStep < 1 ? 1 : 0;
-		for (float v = std::floor(ValueMin / valueStep) * valueStep; v <= ValueMax && labels < 32; v += valueStep) {
+		const int decimals = StepDecimals(valueStep);
+		for (float v = std::floor(ValueMin / valueStep) * valueStep; v <= ValueMax && labels < k_MaxLabels; v += valueStep) {
 			const float y = ValueToY(v);
 			const bool zero = std::abs(v) < valueStep * .01f;
 			Point(zero ? axis : grid, 'M', 0, y);
@@ -927,6 +934,8 @@ namespace Funke::UI::Kit {
 			if (m_Mode == Mode::Keys) {
 				float dt = XToTime(x) - XToTime(m_DownX);
 				if (SnapStep > 0 && !m_Shift) dt = std::round(dt / SnapStep) * SnapStep;
+				// The keys keep their distances: the earliest one stops all of them at 0.
+				for (float origin : m_OriginTimes) dt = std::max(dt, -origin);
 				const float dv = (m_DownY - y) / ppv;
 				for (size_t i = 0; i < m_Selection.size() && i < m_OriginTimes.size(); ++i) {
 					CurveKey& k = Curves[size_t(m_Selection[i].Row)].Keys[size_t(m_Selection[i].Key)];

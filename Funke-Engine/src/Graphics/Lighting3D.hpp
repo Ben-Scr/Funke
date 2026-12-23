@@ -97,6 +97,28 @@ namespace Funke::Lighting3D {
 		const glm::vec3& lightDirection, float shadowDistance, int cascadeCount, uint32_t tileResolution,
 		const glm::dvec3& worldOrigin = glm::dvec3(0.0));
 
+	// Where a caster can be whose shadow one cascade shows in the camera's view: the part of the view the cascade covers,
+	// extended towards the light. Boxes outside the light's own frustum are not rejected here.
+	struct ShadowCasterRegion {
+		// Outward plane normals; a box beyond any plane casts no visible shadow. Count 0 accepts everything.
+		std::array<glm::vec4, 14> Planes;
+		int Count = 0;
+
+		bool Contains(const glm::vec3& center, const glm::vec3& extent) const {
+			for (int i = 0; i < Count; ++i) {
+				const glm::vec4& plane = Planes[static_cast<size_t>(i)];
+				const float nearest = glm::dot(glm::vec3(plane), center) - glm::dot(glm::abs(glm::vec3(plane)), extent);
+				if (nearest > plane.w) return false;
+			}
+			return true;
+		}
+	};
+
+	// filterRadius: farthest world distance, across the light, at which the shadow filter still reads the map.
+	// The arguments before it are those of ComputeShadowCascades.
+	FUNKE_API ShadowCasterRegion ComputeShadowCasterRegion(const glm::mat4& cameraView, const glm::mat4& cameraProjection,
+		const glm::vec3& lightDirection, const ShadowCascadeSet& cascades, int cascade, float filterRadius);
+
 	// All cascades share one depth texture. One cascade uses the whole map of the shadow quality; two sit side by
 	// side and three or four in a 2x2 grid, each at half that resolution, so cascades never need more memory
 	// than the single map.

@@ -291,7 +291,7 @@ jobs:
         run: |
           .\scripts\dev\Build.ps1 UIEditor,CLI,ScriptCompiler -Config Release -NoRegenCheck
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $editor = 'bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe'
+          $editor = 'bin/Release-windows-x86_64/Funke-Editor/Funke-Editor.exe'
           scripts/ci/install_software_renderer.ps1 -Destination (Split-Path $editor)
           python scripts/ci/editor_bridge_test.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor $editor --ui-editor --output "$env:RUNNER_TEMP/agent-evidence"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -418,7 +418,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/ci/launcher_keyboard_test.py --binary "$bundle/Funke-Launcher.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/ci/application_smoke_test.py --binary "$bundle/Funke-UIEditor.exe" --editor-project
+          python scripts/ci/application_smoke_test.py --binary "$bundle/Funke-Editor.exe" --editor-project
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Archived Launcher + Editor + Dist Runtime Smoke Tests
@@ -437,7 +437,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/ci/application_smoke_test.py --binary $launcher
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/ci/application_smoke_test.py --binary "$stage/Funke-UIEditor.exe" --editor-project
+          python scripts/ci/application_smoke_test.py --binary "$stage/Funke-Editor.exe" --editor-project
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $runtime = Join-Path $stage 'EngineSDK/Runtime-Dist/Funke-Runtime.exe'
           python scripts/ci/runtime_smoke_test.py --binary $runtime --require-scripting
@@ -580,9 +580,9 @@ jobs:
           $dotnetDir = Split-Path (Get-Command dotnet).Source
           $env:PATH = "$dotnetDir;$env:SystemRoot/System32;$env:SystemRoot"
           scripts/ci/install_software_renderer.ps1 -Destination $install
-          & $python scripts/ci/editor_bridge_test.py --cli "$install/funke.exe" --editor "$install/Funke-UIEditor.exe" --ui-editor --output "$env:RUNNER_TEMP/agent-evidence"
+          & $python scripts/ci/editor_bridge_test.py --cli "$install/funke.exe" --editor "$install/Funke-Editor.exe" --ui-editor --output "$env:RUNNER_TEMP/agent-evidence"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python scripts/ci/agent_workflow_test.py --cli "$install/funke.exe" --editor "$install/Funke-UIEditor.exe" --output "$env:RUNNER_TEMP/agent-evidence" --timeout 240
+          & $python scripts/ci/agent_workflow_test.py --cli "$install/funke.exe" --editor "$install/Funke-Editor.exe" --output "$env:RUNNER_TEMP/agent-evidence" --timeout 240
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload standalone verification evidence
@@ -795,7 +795,7 @@ jobs:
         if: ${{ !inputs.linux_core_only }}
         run: |
           make config=dist verbose=1 -j"$(nproc)" Funke-Runtime
-          make config=release verbose=1 -j"$(nproc)" Funke-Engine Funke-Managed Funke-Runtime Funke-UIEditor Funke-CLI Funke-Launcher
+          make config=release verbose=1 -j"$(nproc)" Funke-Engine Funke-Managed Funke-Runtime Funke-Editor Funke-CLI Funke-Launcher
 
       # Keep the sibling paths used by `funke create` for ScriptCore and `funke build` for SDK licenses.
       - name: Pack funke CLI for the Web export lane
@@ -878,7 +878,7 @@ jobs:
 
       - name: Build Linux Debug Targets
         if: ${{ !inputs.linux_core_only }}
-        run: make config=debug verbose=1 -j"$(nproc)" Funke-Engine Funke-Runtime Funke-UIEditor
+        run: make config=debug verbose=1 -j"$(nproc)" Funke-Engine Funke-Runtime Funke-Editor
 
       - name: Linux Runtime Smoke Test
         id: runtime
@@ -912,8 +912,8 @@ jobs:
             echo "::error::Intentional editor lane failure for the sanitizer independence check"
             exit 1
           fi
-          xvfb-run -a sh -c 'openbox & exec "$@"' sh python3 scripts/ci/editor_bridge_test.py --cli bin/Release-linux-x86_64/Funke-CLI/funke --editor bin/Release-linux-x86_64/Funke-UIEditor/Funke-UIEditor --ui-editor --output "$RUNNER_TEMP/agent-evidence"
-          xvfb-run -a sh -c 'openbox & exec "$@"' sh python3 scripts/ci/agent_workflow_test.py --cli bin/Release-linux-x86_64/Funke-CLI/funke --editor bin/Release-linux-x86_64/Funke-UIEditor/Funke-UIEditor --output "$RUNNER_TEMP/agent-evidence" --timeout 240 --probe-linux-startup
+          xvfb-run -a sh -c 'openbox & exec "$@"' sh python3 scripts/ci/editor_bridge_test.py --cli bin/Release-linux-x86_64/Funke-CLI/funke --editor bin/Release-linux-x86_64/Funke-Editor/Funke-Editor --ui-editor --output "$RUNNER_TEMP/agent-evidence"
+          xvfb-run -a sh -c 'openbox & exec "$@"' sh python3 scripts/ci/agent_workflow_test.py --cli bin/Release-linux-x86_64/Funke-CLI/funke --editor bin/Release-linux-x86_64/Funke-Editor/Funke-Editor --output "$RUNNER_TEMP/agent-evidence" --timeout 240 --probe-linux-startup
 
       - name: Upload Linux Agent Evidence
         if: ${{ always() && !inputs.linux_core_only }}
@@ -1278,7 +1278,7 @@ jobs:
       - name: Build macOS Targets
         run: |
           make config=dist verbose=1 -j"$(sysctl -n hw.ncpu)" Funke-Runtime
-          make config=release verbose=1 -j"$(sysctl -n hw.ncpu)" Funke-Engine Funke-Managed Funke-Runtime Funke-UIEditor Funke-CLI Funke-Launcher
+          make config=release verbose=1 -j"$(sysctl -n hw.ncpu)" Funke-Engine Funke-Managed Funke-Runtime Funke-Editor Funke-CLI Funke-Launcher
 
       - name: macOS Native Scripting Convenience SDK Test
         run: python3 scripts/ci/native_scripting_test.py --sdk bin/Release-macosx-arm64/Funke-Launcher/EngineSDK --test-exe bin/Release-macosx-arm64/Funke-Editor-Tests/Funke-Editor-Tests --output bin-int/native-scripting-ci --generator "Unix Makefiles"
@@ -1309,8 +1309,8 @@ jobs:
 
       - name: macOS Agent Editor Workflow
         run: |
-          python3 scripts/ci/editor_bridge_test.py --cli bin/Release-macosx-arm64/Funke-CLI/funke --editor bin/Release-macosx-arm64/Funke-UIEditor/Funke-UIEditor --ui-editor --output "$RUNNER_TEMP/agent-evidence"
-          python3 scripts/ci/agent_workflow_test.py --cli bin/Release-macosx-arm64/Funke-CLI/funke --editor bin/Release-macosx-arm64/Funke-UIEditor/Funke-UIEditor --output "$RUNNER_TEMP/agent-evidence" --timeout 240
+          python3 scripts/ci/editor_bridge_test.py --cli bin/Release-macosx-arm64/Funke-CLI/funke --editor bin/Release-macosx-arm64/Funke-Editor/Funke-Editor --ui-editor --output "$RUNNER_TEMP/agent-evidence"
+          python3 scripts/ci/agent_workflow_test.py --cli bin/Release-macosx-arm64/Funke-CLI/funke --editor bin/Release-macosx-arm64/Funke-Editor/Funke-Editor --output "$RUNNER_TEMP/agent-evidence" --timeout 240
 
       - name: Upload macOS Agent Evidence
         if: always()

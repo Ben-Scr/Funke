@@ -1,0 +1,1 @@
+- Scripts without `Update` or `FixedUpdate` are left out of the frame and physics step completely once they have started, in C# and C++. 20,000 scripts that only react to events cost 1.0 ms instead of 3.9 ms a frame.

@@ -301,7 +301,7 @@ def _kind(path: Path) -> str:
         return "Texture"
     if ext in (".ttf", ".otf"):
         return "Font"
-    if ext in (".wav", ".mp3", ".flac"):
+    if ext in (".wav", ".mp3", ".ogg", ".flac"):
         return "Audio"
     return {".dataasset": "DataAsset", ".prefab": "Prefab", ".scene": "Scene"}.get(ext, "Other")
 

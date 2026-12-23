@@ -50,6 +50,45 @@ def emit_snippet_fixture(project: Path) -> None:
     (project / "Assets/Snippets.cpp").write_text(source, encoding="utf-8")
 
 
+def emit_pch_fixtures(project: Path) -> None:
+    """Sources that must not get the precompiled header: each fails to compile when it does."""
+    probe = "#ifdef FUNKE_API\n#error The precompiled header was applied\n#endif\n"
+    sdk = "#include <Funke/Scripting.hpp>\n"
+    assets = project / "Assets"
+    fixtures = {
+        "PchMacro.cpp": "/* first\n#include <Funke/Scripting.hpp>\n*/\n#define PCH_PROBE 1\n" + probe + sdk,
+        "PchBom.cpp": "\ufeff#define PCH_PROBE 1\n" + probe + sdk,
+        "PchConfig.hpp": "#ifndef PCH_CONFIG\n#define PCH_CONFIG\n#define PCH_PROBE 1\n" + probe + "#endif\n",
+        "PchHeader.cpp": '#include "PchConfig.hpp"\n' + sdk,
+        "PchLibrary.cpp": "#include <stdint.h>\n" + probe + sdk,
+        "PchPlain.cpp": "#include <vector>\n#ifdef FUNKE_API\n#error The precompiled header was applied\n#endif\n",
+    }
+    for name, text in fixtures.items():
+        (assets / name).write_text(text, encoding="utf-8")
+    # Reaches the SDK header through a guarded project header and a standard one: this one must get it.
+    (assets / "PchShared.hpp").write_text("#ifndef PCH_SHARED\n#define PCH_SHARED\n#include <vector>\n" + sdk + "#endif\n", encoding="utf-8")
+    (assets / "PchUser.cpp").write_text('// uses it\n#include "PchShared.hpp"\n', encoding="utf-8")
+
+
+def check_pch_build(build: Path) -> None:
+    """The default must actually precompile the sources that start with the SDK header."""
+    for name in ("compile_commands.json", "*NativeScripts.vcxproj"):
+        for path in build.glob(name):
+            text = path.read_text(encoding="utf-8")
+            if path.suffix == ".json":
+                users = {Path(entry["file"]).name for entry in json.loads(text) if "cmake_pch.hxx" in entry["command"]}
+                users = {name for name in users if name.endswith(".cpp")}
+            else:
+                sources = re.findall(r'<ClCompile Include="([^"]+)"(?: />|>(.*?)</ClCompile>)', text, re.S)
+                users = {re.split(r"[\\/]", source)[-1] for source, body in sources if "NotUsing" not in body}
+            if "PchUser.cpp" not in users or "Gameplay.cpp" not in users:
+                raise RuntimeError(f"Sources without the precompiled header: {users}")
+            if skipped := users & {"PchMacro.cpp", "PchBom.cpp", "PchHeader.cpp", "PchLibrary.cpp", "PchPlain.cpp"}:
+                raise RuntimeError(f"Sources that must not get the precompiled header: {skipped}")
+            return
+    raise RuntimeError("No build description to check the precompiled header with")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk", type=Path, required=True)
@@ -85,6 +124,7 @@ def main() -> None:
         env = {**os.environ, "FUNKE_NATIVE_TEST_PROJECT": str(project)}
         run([exe, "--test-case=Native scripting convenience emits real project fixtures", "--no-skip"], mode + "-generate", env)
         emit_snippet_fixture(project)
+        emit_pch_fixtures(project)
         if mode == "baseline":
             includes = "#include <Scripting/NativeScript.hpp>\n#include <Core/Input.hpp>\n#include <Scene/SceneManager.hpp>"
             for source in (project / "Assets").glob("*.cpp"):
@@ -93,7 +133,9 @@ def main() -> None:
         build = project / "NativeScripts/build"
         run([args.cmake, "-S", project / "NativeScripts", "-B", build, "-G", args.generator,
              f"-DFUNKE_DIR={sdk.as_posix()}", f"-DCMAKE_BUILD_TYPE={args.config}",
-             "-DFUNKE_NATIVE_USE_PCH=" + ("ON" if mode == "pch" else "OFF")], mode + "-configure")
+             *([] if mode == "pch" else ["-DFUNKE_NATIVE_USE_PCH=OFF"])], mode + "-configure")
+        if mode == "pch":
+            check_pch_build(build)
         command = [args.cmake, "--build", build, "--config", args.config]
         timings = {"initial_build": run(command, mode + "-build")}
         if args.benchmark:

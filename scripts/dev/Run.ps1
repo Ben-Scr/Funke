@@ -119,7 +119,7 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 . (Join-Path $PSScriptRoot "LoaderExitCodes.ps1")
-$exeName = if ($App -eq "Editor") { "Funke-UIEditor" } else { "Funke-$App" }
+$exeName = if ($App -eq "Editor") { "Funke-Editor" } else { "Funke-$App" }
 $outputFolder = if ($Variant) { "$Config-windows-x86_64-$Variant" } else { "$Config-windows-x86_64" }
 $exe = Join-Path $repoRoot "bin\$outputFolder\$exeName\$exeName.exe"
 if (-not (Test-Path -LiteralPath $exe)) { throw "Not built: $exe (run scripts\dev\Build.ps1 $App -Config $Config)" }

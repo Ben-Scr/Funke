@@ -1,0 +1,1 @@
+- **Prefab thumbnails frame sprites with `Pixels Per Unit` correctly.** The preview used the transform scale instead of the sprite's native size and pivot.

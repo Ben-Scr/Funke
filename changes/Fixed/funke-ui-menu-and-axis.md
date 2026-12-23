@@ -1,0 +1,1 @@
+- Funke.UI menus skip disabled entries and separators when an arrow key opens a submenu, and a disabled submenu no longer opens from the keyboard. Children of a `Wrap` follow `WidthPercent`, the curve editor labels its value axis to the top in tall views and with values in the millions, and long log tooltips no longer end in half a character.

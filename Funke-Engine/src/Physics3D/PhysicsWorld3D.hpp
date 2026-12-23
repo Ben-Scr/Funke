@@ -72,6 +72,9 @@ namespace Funke {
 		Vec3 ContactPoint{ 0.0f };
 		// Points from A to B.
 		Vec3 Normal{ 0.0f };
+		// Linear velocity of B minus that of A when the contact began, before the step resolved it.
+		// Stay and Exit repeat it.
+		Vec3 RelativeVelocity{ 0.0f };
 		// At least one side is a trigger: routed to OnTrigger*3D.
 		bool IsTrigger = false;
 	};

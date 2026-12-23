@@ -12,6 +12,10 @@ internal static class Ui
     public static double Now => s_Clock.Elapsed.TotalSeconds;
     public static uint Fade(uint color, uint alpha) => color & 0xffffff00 | alpha;
 
+    /// <summary>The text's first characters and "…" when it is longer; an emoji is never cut in half.</summary>
+    public static string Shorten(string text, int length) =>
+        text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)] + "…";
+
     /// <summary>Seconds since the last call, from the caller's value when it gives one.</summary>
     public static float Step(ref double last, float seconds)
     {
@@ -34,6 +38,14 @@ internal static class Ui
             canvas.SetGeometry(id, geometry);
         }
         catch (ArgumentException) { }
+    }
+
+    /// <summary>A number with as many decimals as the step needs, at least two and at most six.</summary>
+    public static string StepText(double value, double step, bool thousands = false)
+    {
+        int decimals = 2;
+        for (double scaled = Math.Abs(step) * 100; decimals < 6 && Math.Abs(scaled - Math.Round(scaled)) > 1e-6; scaled *= 10) ++decimals;
+        return value.ToString((thousands ? "#,0." : "0.") + new string('#', decimals), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public static bool Exists(WidgetCanvas canvas, ulong id)

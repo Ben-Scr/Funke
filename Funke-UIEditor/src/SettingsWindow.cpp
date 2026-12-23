@@ -506,6 +506,43 @@ namespace Funke::UIEditor::SettingsWindows {
 					whenEnabled(FloatRow("Indirect Radius", [&g]() -> float& { return g.IndirectDiffuseRadius; },
 						GraphicsSettings::MinIndirectDiffuseRadius, GraphicsSettings::MaxIndirectDiffuseRadius, .05f, "Maximum distance to a lit surface in world units."), g.IndirectDiffuse),
 				} });
+				{
+					SettingSection phones{ "Phones", "phone tablet mobile android ios graphics quality performance default msaa effects light" };
+					SettingRow custom{ "Custom Phone Settings", "Off: phones and tablets use the settings above without MSAA and the costly 3D effects.", PropertyType::Bool };
+					custom.Read = [&p](Kit::Property& v) { v.Values[0] = p.MobileGraphics ? 1.f : 0.f; };
+					custom.Write = [&p](const Kit::Property& v) {
+						if (v.Values[0] == 0) p.MobileGraphics.reset();
+						else if (!p.MobileGraphics) p.MobileGraphics = MakeMobileGraphicsSettings(p.Graphics);
+					};
+					phones.Rows.push_back(std::move(custom));
+					// Hidden rows may still be read once after the switch is turned off.
+					const auto m = [&p]() -> GraphicsSettings& {
+						static GraphicsSettings s_Automatic;
+						return p.MobileGraphics ? *p.MobileGraphics : s_Automatic = MakeMobileGraphicsSettings(p.Graphics);
+					};
+					const auto add = [&p, &phones](SettingRow row) {
+						row.Visible = [&p] { return p.MobileGraphics.has_value(); };
+						phones.Rows.push_back(std::move(row));
+					};
+					add(SliderRow("Render Scale", [m]() -> float& { return m().RenderScale; }, GraphicsSettings::MinRenderScale, GraphicsSettings::MaxRenderScale));
+					add(EnumRow("Anti-Aliasing", "Off\nFXAA\nMSAA 4x", [m]() -> AntiAliasingMode& { return m().AntiAliasing; }));
+					add(BoolRow("Enable Post-Processing", [m]() -> bool& { return m().PostProcessingEnabled; }));
+					add(EnumRow("Post-Processing Quality", "Low\nMedium\nHigh", [m]() -> PostProcessingQualityLevel& { return m().PostProcessingQuality; }));
+					add(EnumRow("Particle Quality", "Off\nLow\nMedium\nHigh", [m]() -> ParticleQualityLevel& { return m().ParticleQuality; }));
+					add(EnumRow("Texture Quality", "Full\nHalf\nQuarter", [m]() -> TextureQualityLevel& { return m().TextureQuality; }));
+					add(EnumRow("Anisotropic Filtering", "Off\n2x\n4x\n8x\n16x", [m]() -> AnisotropicFilteringLevel& { return m().AnisotropicFiltering; }));
+					add(EnumRow("Shadow Quality", "Off\nLow\nMedium\nHigh", [m]() -> ShadowQualityLevel& { return m().ShadowQuality; }));
+					add(FloatRow("Shadow Distance", [m]() -> float& { return m().ShadowDistance; }, GraphicsSettings::MinShadowDistance, GraphicsSettings::MaxShadowDistance, .5f));
+					add(IntRow("Shadow Cascades", [m]() -> int32_t& { return m().ShadowCascades; }, GraphicsSettings::MinShadowCascades, GraphicsSettings::MaxShadowCascades));
+					add(EnumRow("Soft Shadows", "Off\nLow\nHigh", [m]() -> SoftShadowsQualityLevel& { return m().SoftShadows; }));
+					add(IntRow("Max Lights", [m]() -> int32_t& { return m().MaxLights; }, GraphicsSettings::MinMaxLights, GraphicsSettings::MaxMaxLights));
+					add(EnumRow("Volumetric Fog", "Off\nLow\nHigh", [m]() -> VolumetricFogQualityLevel& { return m().VolumetricFog; }));
+					add(BoolRow("HDR Scene Color", [m]() -> bool& { return m().HdrSceneColor; }));
+					add(EnumRow("Ambient Occlusion", "Off\nLow\nHigh", [m]() -> AmbientOcclusionQualityLevel& { return m().AmbientOcclusion; }));
+					add(EnumRow("Screen-Space Reflections", "Off\nLow\nHigh", [m]() -> ScreenSpaceReflectionsQualityLevel& { return m().ScreenSpaceReflections; }));
+					add(EnumRow("Indirect Light", "Off\nLow\nHigh", [m]() -> IndirectDiffuseQualityLevel& { return m().IndirectDiffuse; }));
+					c.Sections.push_back(std::move(phones));
+				}
 				c.Sections.push_back({ "Animation", "animation animator skinned mesh distance rate update rate lod level of detail far frames fps culling performance", {
 					Live(BoolRow("Distance Rate", [&g]() -> bool& { return g.AnimationDistanceRateEnabled; }), p),
 					Live(FloatRow("Half Rate From", [&g]() -> float& { return g.AnimationHalfRateDistance; }, 0, GraphicsSettings::MaxAnimationRateDistance, .5f), p),

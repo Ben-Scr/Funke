@@ -19,6 +19,7 @@
 #include "Scripting/NativeScript.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptEngine.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
 #include "Core/Application.hpp"
 #include "Core/Window.hpp"
 #include "Components/UI/SliderComponent.hpp"
@@ -272,6 +273,17 @@ TEST_CASE("Bolt EntityScript keeps independent object fields between callbacks" 
 	CHECK(first.GetComponent<Transform2DComponent>().Position.x == 21.0f);
 	CHECK(second.GetComponent<Transform2DComponent>().Position.x == 22.0f);
 #endif
+	{
+		const float before = first.GetComponent<Transform2DComponent>().Position.x;
+		ScriptHostContact impact;
+		impact.RelativeVelocityX = 1.0f;
+		impact.RelativeVelocityY = 2.0f;
+		impact.RelativeVelocityZ = 4.0f;
+		ScriptEngine::SetScene(scene.get());
+		ScriptHosts::Dispatch(first.GetComponent<ScriptComponent>().Scripts.front(), first.GetHandle(), ScriptHostEvent::CollisionEnter3D, impact);
+		ScriptEngine::SetScene(nullptr);
+		CHECK(first.GetComponent<Transform2DComponent>().Position.x == before + 124.0f);
+	}
 	REQUIRE(ScriptSystem::RemoveScript(first, 0));
 	CHECK(first.GetComponent<Transform2DComponent>().Position.y == 4.0f);
 	const float removedX = first.GetComponent<Transform2DComponent>().Position.x;

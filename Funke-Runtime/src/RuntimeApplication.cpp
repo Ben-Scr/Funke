@@ -53,7 +53,11 @@ public:
 			: "Funke Runtime Application " + std::string(FNK_VERSION);
 
 		if (project) {
+#if defined(FNK_PLATFORM_ANDROID) || defined(FNK_PLATFORM_IOS)
+			config.Graphics = project->ResolveMobileGraphics();
+#else
 			config.Graphics = project->Graphics;
+#endif
 			config.WindowSpecification = WindowSpecification(
 				project->BuildWidth, project->BuildHeight, title,
 				project->BuildResizable, true, project->BuildFullscreen);

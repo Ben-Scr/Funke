@@ -268,8 +268,10 @@ namespace Funke::UI::Kit {
 			m_Context = nullptr;
 			m_KeyRow = -1;
 		}
-		if (item.Invoked) item.Invoked();
-		if (Chosen) Chosen(item);
+		// The action may rebuild the menus, and with them this item.
+		MenuItem chosen = item;
+		if (chosen.Invoked) chosen.Invoked();
+		if (Chosen) Chosen(chosen);
 		Notify();
 	}
 
@@ -602,21 +604,26 @@ namespace Funke::UI::Kit {
 		auto* items = ItemsAt(depth);
 		if (!items || items->empty()) return false;
 		const int count = std::min(int(items->size()), k_MaxItems);
+		auto selectable = [](const MenuItem& item) { return !item.Separator && item.Enabled; };
 		auto step = [&](int direction) {
 			int row = m_KeyRow;
 			for (int tries = 0; tries < count; ++tries) {
 				row = row < 0 ? (direction > 0 ? 0 : count - 1) : (row + direction + count) % count;
-				if (!(*items)[size_t(row)].Separator && (*items)[size_t(row)].Enabled) break;
+				if (selectable((*items)[size_t(row)])) { m_KeyRow = row; break; }
 			}
-			m_KeyRow = row;
+			Notify();
+		};
+		auto enter = [&](const MenuItem& item) {
+			m_Path.push_back(m_KeyRow);
+			const auto first = std::find_if(item.Items.begin(), item.Items.end(), selectable);
+			m_KeyRow = first == item.Items.end() ? -1 : int(first - item.Items.begin());
 			Notify();
 		};
 		if (keys.WasPressed(KeyCode::Down)) { step(1); return true; }
 		if (keys.WasPressed(KeyCode::Up)) { step(-1); return true; }
-		if (keys.WasPressed(KeyCode::Right) && m_KeyRow >= 0 && m_KeyRow < count && !(*items)[size_t(m_KeyRow)].Items.empty()) {
-			m_Path.push_back(m_KeyRow);
-			m_KeyRow = 0;
-			Notify();
+		if (keys.WasPressed(KeyCode::Right) && m_KeyRow >= 0 && m_KeyRow < count && !(*items)[size_t(m_KeyRow)].Items.empty()
+			&& selectable((*items)[size_t(m_KeyRow)])) {
+			enter((*items)[size_t(m_KeyRow)]);
 			return true;
 		}
 		if (keys.WasPressed(KeyCode::Left) && m_Path.size() > 1) {
@@ -627,8 +634,9 @@ namespace Funke::UI::Kit {
 		}
 		if ((keys.WasPressed(KeyCode::Enter) || keys.WasPressed(KeyCode::KpEnter)) && m_KeyRow >= 0 && m_KeyRow < count) {
 			MenuItem& item = (*items)[size_t(m_KeyRow)];
-			if (!item.Items.empty()) { m_Path.push_back(m_KeyRow); m_KeyRow = 0; Notify(); }
-			else if (item.Enabled && !item.Separator) Run(item, item.Checkable);
+			if (!selectable(item)) return true;
+			if (!item.Items.empty()) enter(item);
+			else Run(item, item.Checkable);
 			return true;
 		}
 		return false;

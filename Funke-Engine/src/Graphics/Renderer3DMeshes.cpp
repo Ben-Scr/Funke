@@ -3,6 +3,7 @@
 #include "Graphics/Renderer3DInternal.hpp"
 #include "Scene/EditorVisibility.hpp"
 #include "Diagnostics/DebugStats.hpp"
+#include "Components/Graphics/PostProcessing2DComponent.hpp"
 #include "Components/Graphics/MaterialInstanceValuesComponent.hpp"
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/PhysicsLayerComponent.hpp"
@@ -64,6 +65,41 @@ namespace Funke {
 		bool KeyHidden(uint64_t key) { return (key & k_KeyHiddenBit) != 0; }
 
 		uint32_t KeyTextureSlot(uint64_t key) { return static_cast<uint32_t>(key & 0xFFFFFFFFu); }
+	}
+
+	void Renderer3D::GpuState::GroupOpaqueItems(size_t count) {
+		// Thousands of items share few batches: rank the batches, then sort small ranks instead of whole items.
+		if (count < 2) return;
+		const size_t mask = std::bit_ceil(count * 2) - 1;
+		GroupTable.assign(mask + 1, UINT32_MAX);
+		ItemGroups.clear();
+		GroupOfItem.resize(count);
+		for (size_t i = 0; i < count; ++i) {
+			const DrawItem& item = DrawItems[i];
+			const uint64_t pipeline = uint64_t(item.Custom) << 8 | static_cast<uint64_t>(item.Pass);
+			const uint64_t hash = (item.Key ^ pipeline * 0xD6E8FEB86659FD93ull) * 0x9E3779B97F4A7C15ull;
+			size_t slot = static_cast<size_t>(hash >> 32) & mask;
+			while (GroupTable[slot] != UINT32_MAX
+				&& (ItemGroups[GroupTable[slot]].Key != item.Key || ItemGroups[GroupTable[slot]].Pipeline != pipeline)) {
+				slot = (slot + 1) & mask;
+			}
+			if (GroupTable[slot] == UINT32_MAX) {
+				GroupTable[slot] = static_cast<uint32_t>(ItemGroups.size());
+				ItemGroups.push_back({ pipeline, item.Key, GroupTable[slot] });
+			}
+			GroupOfItem[i] = GroupTable[slot];
+		}
+		std::sort(ItemGroups.begin(), ItemGroups.end(), [](const ItemGroup& a, const ItemGroup& b) {
+			return a.Pipeline != b.Pipeline ? a.Pipeline < b.Pipeline : a.Key < b.Key;
+		});
+		// The table is free again: it now holds each batch's rank.
+		for (size_t rank = 0; rank < ItemGroups.size(); ++rank) GroupTable[ItemGroups[rank].Id] = static_cast<uint32_t>(rank);
+		ItemRanks.resize(count);
+		for (size_t i = 0; i < count; ++i) ItemRanks[i] = { GroupTable[GroupOfItem[i]], static_cast<uint32_t>(i) };
+		// Items of one batch stay in the order this sort gives them: it decides which of two coplanar surfaces shows.
+		std::sort(ItemRanks.begin(), ItemRanks.end(), [](const ItemRank& a, const ItemRank& b) { return a.Rank < b.Rank; });
+		OrderedItems.assign(DrawItems.begin(), DrawItems.begin() + static_cast<ptrdiff_t>(count));
+		for (size_t i = 0; i < count; ++i) DrawItems[i] = OrderedItems[ItemRanks[i].Index];
 	}
 
 	bool Renderer3D::GpuState::UploadInstances(const wgpu::Queue& queue) {
@@ -155,6 +191,19 @@ namespace Funke {
 		const Camera3DView& View;
 	};
 
+	bool Renderer3D::SunShadowReadAnywhere() const {
+		if (m_Gpu->MeshesReadSunShadow) return true;
+		const PostProcessing2DComponent* settings = m_PostProcess && m_PostProcess->Active ? m_PostProcess->Settings : nullptr;
+		if (!settings) return false;
+		for (size_t i = 0, count = settings->EffectCount(); i < count; ++i) {
+			if (settings->CustomEffects[i] == 0 || (settings->DisabledEffects & (1u << i))) continue;
+			const Material* material = MaterialLibrary::Get(settings->CustomEffects[i]);
+			const CustomShaderProgram* program = material && material->Shader != 0 ? CustomShaderGpu::GetProgram(material->Shader, ShaderTarget::PostProcess) : nullptr;
+			if (program && program->Description.ReadsSunShadow) return true;
+		}
+		return false;
+	}
+
 	void Renderer3D::RenderMeshes(Scene& scene, const Camera3DView& view, const MirrorPass* mirror) {
 		GpuState& gpu = *m_Gpu;
 		const entt::registry& registry = scene.GetRegistry();
@@ -199,6 +248,20 @@ namespace Funke {
 		std::array<FrustumPlanes, Lighting3D::k_MaxShadowCascades> candidateShadowFrustums;
 		for (size_t i = 0; i < cascadeCount; ++i) candidateShadowFrustums[i] = ExtractFrustum(cascades.Cascades[i].ViewProjection);
 
+		// Casters whose shadow the view cannot show stay out of the sun's map. Mirrored passes and probes shade other places.
+		std::array<Lighting3D::ShadowCasterRegion, Lighting3D::k_MaxShadowCascades> casterRegions;
+		if (shadowsEnabled && !mirror && !SunShadowReadAnywhere()) {
+			const float reach = std::tan(glm::radians(std::clamp(lighting.Selected[static_cast<size_t>(lighting.ShadowedLight)].AngularSize, 0.0f, 20.0f)) * 0.5f);
+			for (size_t i = 0; i < cascadeCount; ++i) {
+				const Lighting3D::ShadowCascade& cascade = cascades.Cascades[i];
+				// softShadow's widest search, its smallest filter with the normal offset, and pixels on a triangle's edge.
+				const float filter = std::min(256.0f * cascades.Cascades[0].TexelWorldSize, reach * cascade.DepthRange)
+					+ 5.0f * cascade.TexelWorldSize + 0.002f * cascade.FarDistance;
+				casterRegions[i] = Lighting3D::ComputeShadowCasterRegion(mainRelativeView, mainView.Projection,
+					lighting.Selected[static_cast<size_t>(lighting.ShadowedLight)].Direction, cascades, static_cast<int>(i), filter);
+			}
+		}
+
 		// Point/spot shadows: the per-view tile budget of their own atlas, nearest lights first.
 		const Lighting3D::ShadowAtlasLayout localAtlas = Lighting3D::GetLocalShadowAtlasLayout(
 			wireframe ? 0u : shadowResolution, WebGPUBackend::GetMaxTextureDimension2D());
@@ -241,6 +304,7 @@ namespace Funke {
 		}
 
 		gpu.Instances.clear();
+		gpu.LightProbeBounds.clear();
 		gpu.DrawItems.clear();
 		gpu.FrameTextures.clear();
 		ResetFrameLookup(gpu.FrameTextureSlots);
@@ -248,7 +312,12 @@ namespace Funke {
 		gpu.FrameSkinning.clear();
 		ResetFrameLookup(gpu.FrameMeshSlots);
 		gpu.FrameCustoms.clear();
-		ResetFrameLookup(gpu.FrameMaterials);
+		gpu.FrameMaterials.clear();
+		gpu.FrameParts.clear();
+		ResetFrameLookup(gpu.FrameMaterialSlots);
+		ResetFrameLookup(gpu.FrameImportedMaterialSlots);
+		ResetFrameLookup(gpu.FramePartRanges);
+		ResetFrameLookup(gpu.FrameMeshAssets);
 		for (const auto& primitive : gpu.Meshes) gpu.FrameMeshes.push_back(&primitive);
 		// Shaded custom pipelines only: wireframe edges and the standard shader draw the undisplaced mesh.
 		const bool outline = !mirror && view.Outline && view.Outline->Owner == &scene && view.Outline->Wireframe == wireframe;
@@ -284,36 +353,70 @@ namespace Funke {
 			return slot->second;
 		};
 
+		using RenderTransformCache = GpuState::RenderTransformCache;
+		using WorldEntry = RenderTransformCache::Entry;
 		const auto* hierarchy = registry.storage<HierarchyComponent>();
-		auto relativeWorld = [&](EntityHandle entity) {
+		auto openWorlds = [](Scene& owner) {
+			auto& ownerRegistry = owner.GetRegistry();
+			auto* cache = ownerRegistry.ctx().find<RenderTransformCache>();
+			if (!cache) cache = &ownerRegistry.ctx().emplace<RenderTransformCache>();
+			if (const size_t entities = ownerRegistry.storage<EntityHandle>().size(); cache->Entries.size() < entities) {
+				cache->Entries.resize(entities + entities / 2);
+			}
+			return cache;
+		};
+		RenderTransformCache* worlds = openWorlds(scene);
+		auto computeWorld = [&](EntityHandle entity, const Transform3DComponent& transform, WorldEntry& entry) {
 			// A root already has a float local basis. Only parent chains need
 			// double-precision composition before subtracting the render origin.
 			if (!hierarchy || !hierarchy->contains(entity) || hierarchy->get(entity).Parent == entt::null) {
-				auto world = submitRegistry->get<Transform3DComponent>(entity).GetLocalMatrix();
-				world[3] -= glm::vec4(origin, 0.0f);
-				return world;
+				const glm::mat4 world = transform.GetLocalMatrix();
+				entry.Basis = glm::mat3(world);
+				entry.Translation = glm::dvec3(world[3]);
 			}
-			auto world = Transform3DHierarchySystem::ComputeWorldMatrixPrecise(*submitRegistry, entity);
-			world[3] -= glm::dvec4(origin, 0.0);
-			return glm::mat4(world);
+			else {
+				const glm::dmat4 world = Transform3DHierarchySystem::ComputeWorldMatrixPrecise(*submitRegistry, entity);
+				entry.Basis = glm::mat3(world);
+				entry.Translation = glm::dvec3(world[3]);
+			}
+			entry.Normal = glm::transpose(glm::inverse(entry.Basis));
+			entry.Entity = entity;
+			entry.Version = transform.WorldVersion;
 		};
-		bool parallelTransforms = JobSystem::CanParallelize(ParallelWorkload::Rendering3D) && (meshes.size_hint() >= 32768
-			|| (meshes.size_hint() >= 8192 && hierarchy && hierarchy->size() >= 8192));
-		if (parallelTransforms) {
-			gpu.PreparedTransforms.resize(meshes.size_hint());
-			size_t count = 0;
+		WorldEntry uncached;
+		auto isCurrent = [&](EntityHandle entity, const Transform3DComponent& transform) {
+			const size_t index = entt::to_entity(entity);
+			return index < worlds->Entries.size() && transform.WorldVersion != 0
+				&& worlds->Entries[index].Version == transform.WorldVersion && worlds->Entries[index].Entity == entity;
+		};
+		// Valid until the next call: transforms the hierarchy pass never reaches share one scratch entry.
+		auto worldOf = [&](EntityHandle entity, const Transform3DComponent& transform) -> const WorldEntry& {
+			const size_t index = entt::to_entity(entity);
+			if (isCurrent(entity, transform)) return worlds->Entries[index];
+			WorldEntry& entry = transform.WorldVersion != 0 && index < worlds->Entries.size() ? worlds->Entries[index] : uncached;
+			computeWorld(entity, transform, entry);
+			return entry;
+		};
+		auto relativeWorld = [&](const WorldEntry& entry) {
+			glm::mat4 world(entry.Basis);
+			world[3] = glm::vec4(glm::vec3(entry.Translation - glm::dvec3(origin)), 1.0f);
+			return world;
+		};
+		if (JobSystem::CanParallelize(ParallelWorkload::Rendering3D) && meshes.size_hint() >= 8192) {
+			gpu.StaleTransforms.clear();
 			size_t parented = 0;
 			for (EntityHandle entity : meshes) {
-				gpu.PreparedTransforms[count++].Entity = entity;
+				const auto& transform = meshes.get<const Transform3DComponent>(entity);
+				if (transform.WorldVersion == 0 || entt::to_entity(entity) >= worlds->Entries.size() || isCurrent(entity, transform)) continue;
+				gpu.StaleTransforms.push_back(entity);
 				if (hierarchy && hierarchy->contains(entity) && hierarchy->get(entity).Parent != entt::null) ++parented;
 			}
-			gpu.PreparedTransforms.resize(count);
-			parallelTransforms = count >= 32768 || parented >= 8192;
-			if (parallelTransforms) ParallelFor(0, count, [&](size_t i) {
-				auto& item = gpu.PreparedTransforms[i];
-				item.World = relativeWorld(item.Entity);
-				item.Normal = glm::transpose(glm::inverse(glm::mat3(item.World)));
-			}, 512);
+			if (gpu.StaleTransforms.size() >= 32768 || parented >= 8192) {
+				ParallelFor(size_t(0), gpu.StaleTransforms.size(), [&](size_t i) {
+					const EntityHandle entity = gpu.StaleTransforms[i];
+					computeWorld(entity, submitRegistry->get<Transform3DComponent>(entity), worlds->Entries[entt::to_entity(entity)]);
+				}, 512);
+			}
 		}
 		gpu.SkinnedCandidates.clear();
 		gpu.PendingPoses.clear();
@@ -346,74 +449,116 @@ namespace Funke {
 			return ((layer ? layer->Mask : uint64_t(1)) & mirror->LayerMask) != 0;
 		};
 
-		auto submit = [&](const glm::vec3& localMin, const glm::vec3& localMax, const glm::mat4& world,
-			uint64_t materialGuid, const Color& color, bool lit, bool castShadows, bool cullable, auto&& resolveMesh, const ImportedMeshMaterial* imported = nullptr, const MeshAsset* model = nullptr, uint64_t modelGuid = 0, const glm::mat3* normal = nullptr) {
-			// The view's shadow maps already hold every caster.
-			if (viewShadows) castShadows = false;
-			anyCaster |= castShadows;
-			hadCandidates |= submitScene == &scene;
-			const Material* selectedMaterial = imported ? &imported->Surface : MaterialLibrary::Get(materialGuid);
-			auto [memo, firstUse] = gpu.FrameMaterials.try_emplace(reinterpret_cast<uintptr_t>(selectedMaterial ? selectedMaterial : &k_FallbackMaterial));
-			auto& prepared = memo->second;
-			if (firstUse) {
-				prepared.Value = selectedMaterial;
-				const Material* material = prepared.Value ? prepared.Value : &k_FallbackMaterial;
-				// A user shader replaces the standard one; its color input is the renderer's Color alone.
-				prepared.Program = material->Shader != 0 && m_ViewOptions.Lighting && m_ViewOptions.AllowsShader(material->Shader) && gpu.CustomBindings.IsInitialized()
-					? CustomShaderGpu::GetProgram(material->Shader, ShaderTarget::Mesh3D) : nullptr;
-				prepared.Transparent = prepared.Program ? prepared.Program->Description.Blend != ShaderBlend::Opaque
-					: material->Surface == MaterialSurface::Transparent;
-				prepared.WeightedBlended = !prepared.Program && IsWeightedBlended(*material);
-				prepared.ShadowOff = !prepared.Program && material->Surface == MaterialSurface::Transparent
-					&& material->TransparentShadows == TransparentShadowMode::None;
-				if (prepared.Program) {
-					prepared.Emissive.w = material->Fog ? 1.0f : 0.0f;
-					prepared.InstanceValues = PackInstanceValues(*material, prepared.Program->Description);
-				}
-				else {
-					prepared.Color = ToVec4(material->BaseColor);
-					prepared.Emissive = glm::vec4((material->LinearColorFactors ? glm::vec3(ToVec4(material->EmissiveColor)) : Lighting3D::SrgbToLinear(material->EmissiveColor)) * std::max(material->EmissiveIntensity, 0.0f),
-						material->Fog ? 1.0f : 0.0f);
-					prepared.Surface = { material->Metallic, material->Roughness, material->Lit ? 1.0f : 0.0f, static_cast<float>(material->Surface) };
-					prepared.UvTransform = { material->Tiling.x, material->Tiling.y, material->Offset.x, material->Offset.y };
-				}
+		// Frame slot of a material: an asset by GUID, or one inside a model file.
+		auto frameMaterial = [&](uint64_t guid, const ImportedMeshMaterial* imported) -> uint32_t {
+			auto& slots = imported ? gpu.FrameImportedMaterialSlots : gpu.FrameMaterialSlots;
+			auto [slot, inserted] = slots.try_emplace(imported ? reinterpret_cast<uintptr_t>(imported) : guid,
+				static_cast<uint32_t>(gpu.FrameMaterials.size()));
+			if (!inserted) return slot->second;
+			auto& prepared = gpu.FrameMaterials.emplace_back();
+			prepared.Guid = guid;
+			prepared.Value = imported ? &imported->Surface : MaterialLibrary::Get(guid);
+			const Material* material = prepared.Value ? prepared.Value : &k_FallbackMaterial;
+			// A user shader replaces the standard one; its color input is the renderer's Color alone.
+			prepared.Program = material->Shader != 0 && m_ViewOptions.Lighting && m_ViewOptions.AllowsShader(material->Shader) && gpu.CustomBindings.IsInitialized()
+				? CustomShaderGpu::GetProgram(material->Shader, ShaderTarget::Mesh3D) : nullptr;
+			if (prepared.Program && prepared.Program->Description.ReadsSunShadow && !gpu.MeshesReadSunShadow) {
+				gpu.MeshesReadSunShadow = true;
+				casterRegions = {};
 			}
-			const CustomShaderProgram* program = prepared.Program;
+			prepared.Transparent = prepared.Program ? prepared.Program->Description.Blend != ShaderBlend::Opaque
+				: material->Surface == MaterialSurface::Transparent;
+			prepared.WeightedBlended = !prepared.Program && IsWeightedBlended(*material);
+			prepared.ShadowOff = !prepared.Program && material->Surface == MaterialSurface::Transparent
+				&& material->TransparentShadows == TransparentShadowMode::None;
+			if (prepared.Program) {
+				prepared.Emissive.w = material->Fog ? 1.0f : 0.0f;
+				prepared.InstanceValues = PackInstanceValues(*material, prepared.Program->Description);
+			}
+			else {
+				prepared.Color = ToVec4(material->BaseColor);
+				prepared.Emissive = glm::vec4((material->LinearColorFactors ? glm::vec3(ToVec4(material->EmissiveColor)) : Lighting3D::SrgbToLinear(material->EmissiveColor)) * std::max(material->EmissiveIntensity, 0.0f),
+					material->Fog ? 1.0f : 0.0f);
+				prepared.Surface = { material->Metallic, material->Roughness, material->Lit ? 1.0f : 0.0f, static_cast<float>(material->Surface) };
+				prepared.UvTransform = { material->Tiling.x, material->Tiling.y, material->Offset.x, material->Offset.y };
+			}
+			return slot->second;
+		};
+		auto deforms = [&](const GpuState::FrameMaterial& material) {
+			return material.Program && material.Program->Description.HasVertexFunction;
+		};
 
+		struct Culled {
+			glm::vec3 Center, Extent;
+			MeshVisibility Visibility;
+			uint8_t LocalTiles = 0;
+			bool IsNeeded() const { return Visibility.IsNeeded() || LocalTiles != 0; }
+		};
+		auto cull = [&](const glm::vec3& localCenter, const glm::vec3& localExtent, const glm::mat4& world, bool cullable, bool castShadows) {
 			// Arvo: the world AABB of a transformed local box.
-			glm::vec3 localExtent = (localMax - localMin) * 0.5f;
-			if (program && program->Description.HasVertexFunction) {
-				cullable &= program->Description.Displacement > 0.0f;
-				localExtent += glm::vec3(program->Description.Displacement);
+			Culled result;
+			result.Center = glm::vec3(world * glm::vec4(localCenter, 1.0f));
+			result.Extent = glm::abs(glm::vec3(world[0])) * localExtent.x + glm::abs(glm::vec3(world[1])) * localExtent.y
+				+ glm::abs(glm::vec3(world[2])) * localExtent.z;
+			result.Visibility = ClassifyMeshVisibility(cameraFrustum,
+				shadowsEnabled ? candidateShadowFrustums.data() : nullptr, cascadeCount, result.Center, result.Extent, cullable, castShadows);
+			if (cullable && result.Visibility.CastsShadow) {
+				for (size_t i = 0; i < cascadeCount; ++i) {
+					if ((result.Visibility.Cascades >> i & 1) && !casterRegions[i].Contains(result.Center, result.Extent)) result.Visibility.Cascades &= static_cast<uint8_t>(~(1u << i));
+				}
+				result.Visibility.CastsShadow = result.Visibility.Cascades != 0;
 			}
-			const glm::vec3 worldCenter = glm::vec3(world * glm::vec4((localMin + localMax) * 0.5f, 1.0f));
-			const glm::mat3 basis(world);
-			const glm::vec3 worldExtent = glm::abs(basis[0]) * localExtent.x + glm::abs(basis[1]) * localExtent.y
-				+ glm::abs(basis[2]) * localExtent.z;
-			if (prepared.ShadowOff) castShadows = false;
-			MeshVisibility visibility = ClassifyMeshVisibility(cameraFrustum,
-				shadowsEnabled ? candidateShadowFrustums.data() : nullptr, cascadeCount, worldCenter, worldExtent, cullable, castShadows);
-			if (submitScene != &scene) visibility.Visible = false;
+			if (submitScene != &scene) result.Visibility.Visible = false;
+			if (castShadows) {
+				for (size_t tile = 0; tile < localTileCount; ++tile) {
+					if (!cullable || IntersectsFrustum(localShadowFrustums[tile], result.Center, result.Extent)) result.LocalTiles |= static_cast<uint8_t>(1u << tile);
+				}
+			}
+			return result;
+		};
+
+		// One renderer: its box, transform and flags are shared by every submesh.
+		struct Submission {
+			glm::vec3 LocalCenter, LocalExtent;
+			glm::mat4 World;
+			const glm::mat3& Normal;
+			const Color& Tint;
+			bool Lit, CastShadows, Cullable;
+			Culled Shared;
+		};
+		auto submit = [&](const Submission& item, uint32_t materialSlot, auto&& resolveMesh, const ImportedMeshMaterial* imported = nullptr, const MeshAsset* model = nullptr, uint64_t modelGuid = 0) {
+			auto& prepared = gpu.FrameMaterials[materialSlot];
+			const CustomShaderProgram* program = prepared.Program;
+			const glm::mat4& world = item.World;
+			const Color& color = item.Tint;
+			Culled culled = item.Shared;
+			if (deforms(prepared)) {
+				culled = cull(item.LocalCenter, item.LocalExtent + glm::vec3(program->Description.Displacement), world,
+					item.Cullable && program->Description.Displacement > 0.0f, item.CastShadows);
+			}
+			MeshVisibility& visibility = culled.Visibility;
+			if (prepared.ShadowOff) {
+				visibility.CastsShadow = false;
+				visibility.Cascades = 0;
+				culled.LocalTiles = 0;
+			}
 			// Surfaces that read the reflection or the scene behind, and other layers, stay out of the mirror image but
 			// still cast the shadows the main view samples.
 			if (mirror && visibility.Visible && ((program && (program->Description.ReadsReflection || program->Description.ReadsScene))
 				|| !inMirrorLayers(submitEntity))) {
 				visibility.Visible = false;
 			}
-			uint8_t localTiles = 0;
-			if (castShadows) {
-				for (size_t tile = 0; tile < localTileCount; ++tile) {
-					if (!cullable || IntersectsFrustum(localShadowFrustums[tile], worldCenter, worldExtent)) localTiles |= static_cast<uint8_t>(1u << tile);
-				}
-			}
-			if (!visibility.IsNeeded() && localTiles == 0) return;
+			if (!culled.IsNeeded()) return;
+			const glm::vec3& worldCenter = culled.Center;
+			const glm::vec3& worldExtent = culled.Extent;
+			const uint8_t localTiles = culled.LocalTiles;
 			const std::optional<size_t> meshIndex = resolveMesh();
 			if (!meshIndex) return;
 			if (!prepared.ResourcesResolved) {
 				const Material* material = prepared.Value ? prepared.Value : &k_FallbackMaterial;
 				if (program) {
 					prepared.Custom = static_cast<uint32_t>(gpu.FrameCustoms.size()) + 1;
-					gpu.FrameCustoms.push_back({ materialGuid, material, program, nullptr, nullptr });
+					gpu.FrameCustoms.push_back({ prepared.Guid, material, program, nullptr, nullptr });
 				}
 				else {
 					std::array<uint64_t, 5> textures{};
@@ -437,10 +582,10 @@ namespace Funke {
 				}
 				prepared.ResourcesResolved = true;
 			}
-			MeshInstance instance{};
+			const auto instanceIndex = static_cast<uint32_t>(gpu.Instances.size());
+			MeshInstance& instance = gpu.Instances.emplace_back();
 			for (int i = 0; i < 4; ++i) instance.Model[i] = world[i];
-			const glm::mat3 normalMatrix = normal ? *normal : glm::transpose(glm::inverse(glm::mat3(world)));
-			for (int i = 0; i < 3; ++i) instance.Normal[i] = glm::vec4(normalMatrix[i], 0.0f);
+			for (int i = 0; i < 3; ++i) instance.Normal[i] = glm::vec4(item.Normal[i], 0.0f);
 			instance.Color = prepared.Color * (prepared.Value && prepared.Value->LinearColorFactors
 				? glm::vec4(Lighting3D::SrgbToLinear(color), color.a) : ToVec4(color));
 			instance.Emissive = prepared.Emissive;
@@ -452,78 +597,120 @@ namespace Funke {
 					ApplyInstanceValues(program->Description, *values, instance.Custom);
 				}
 			}
-			if (!prepared.Value) instance.Surface.z = lit ? 1.0f : 0.0f;
+			if (!prepared.Value) instance.Surface.z = item.Lit ? 1.0f : 0.0f;
 			if (!m_ViewOptions.Lighting) instance.Surface.z = 0.0f;
 
 			const glm::vec3 toCamera = worldCenter - cameraPosition;
-			DrawItem item{ MakeDrawKey(*meshIndex, visibility.CastsShadow, prepared.TextureSlot), static_cast<uint32_t>(gpu.Instances.size()),
+			DrawItem draw{ MakeDrawKey(*meshIndex, visibility.CastsShadow, prepared.TextureSlot), instanceIndex,
 				glm::dot(toCamera, toCamera), prepared.Transparent,
 				!program && instance.Surface.w == static_cast<float>(MaterialSurface::Opaque), prepared.Pass, prepared.Custom };
 			// Preserve the early camera test; the shadow map can still fail to initialize below.
-			if (!visibility.Visible) item.Key |= k_KeyHiddenBit;
-			item.Cascades = visibility.Cascades;
-			item.LocalTiles = localTiles;
-			if (item.Cascades || item.LocalTiles) {
-				hasDepthOnly |= item.DepthOnlyShadow;
-				hasCoverage |= !item.DepthOnlyShadow;
+			if (!visibility.Visible) draw.Key |= k_KeyHiddenBit;
+			draw.Cascades = visibility.Cascades;
+			draw.LocalTiles = localTiles;
+			if (draw.Cascades || draw.LocalTiles) {
+				hasDepthOnly |= draw.DepthOnlyShadow;
+				hasCoverage |= !draw.DepthOnlyShadow;
 			}
-			item.WeightedBlended = prepared.WeightedBlended;
-			item.Outlined = outline && visibility.Visible && view.Outline->Entities.contains(submitEntity);
-			hasOutline |= item.Outlined;
+			draw.WeightedBlended = prepared.WeightedBlended;
+			draw.Outlined = outline && visibility.Visible && view.Outline->Entities.contains(submitEntity);
+			hasOutline |= draw.Outlined;
 			if (surfacePick && visibility.Visible && program && program->Description.HasVertexFunction) {
-				gpu.PickCandidates.push_back({ item.Instance, submitEntity, worldCenter, worldExtent });
+				gpu.PickCandidates.push_back({ draw.Instance, submitEntity, worldCenter, worldExtent });
 			}
-			gpu.DrawItems.push_back(item);
-			gpu.Instances.push_back(instance);
+			gpu.DrawItems.push_back(draw);
+			if (probeCapture) {
+				const bool bounded = item.Cullable && (!deforms(prepared) || program->Description.Displacement > 0.0f);
+				gpu.LightProbeBounds.push_back({ worldCenter, bounded ? worldExtent : glm::vec3(std::numeric_limits<float>::infinity()) });
+			}
 			anyCaster |= visibility.CastsShadow;
 			anyLocalCaster |= localTiles != 0;
 		};
 
-		auto submitParts = [&](const glm::vec3& localMin, const glm::vec3& localMax, const glm::mat4& world,
-			uint64_t material, const Color& color, bool lit, bool shadows, bool cullable,
-			const MeshAsset* asset, uint64_t modelGuid, const ModelMaterialOverrides& overrides, auto&& resolve, const glm::mat3* normal = nullptr, uint64_t overridesModel = 0) {
+		// Submeshes of a model with the materials one set of overrides selects.
+		auto frameParts = [&](const MeshAsset& asset, uint64_t modelGuid, const ModelMaterialOverrides& overrides, uint64_t overridesModel) {
+			const bool overridden = overridesModel != 0 && overrides.Model == overridesModel;
+			const uint64_t key = modelGuid ^ (overridden ? overrides.SlotsHash * 0x9E3779B97F4A7C15ull : 0);
+			if (const auto found = gpu.FramePartRanges.find(key); found != gpu.FramePartRanges.end()) return found->second;
+			GpuState::FramePartRange range{ static_cast<uint32_t>(gpu.FrameParts.size()) };
+			for (const auto& submesh : asset.Submeshes) {
+				if (submesh.MaterialIndex >= asset.Materials.size()) continue;
+				const auto& own = asset.Materials[submesh.MaterialIndex];
+				const uint64_t guid = overridden ? overrides.Get(overridesModel, own.Key) : 0;
+				const auto* imported = guid == 0 ? &own : nullptr;
+				const uint32_t material = frameMaterial(guid, imported);
+				range.Deforms |= deforms(gpu.FrameMaterials[material]);
+				gpu.FrameParts.push_back({ imported, material, submesh.FirstIndex, submesh.IndexCount });
+			}
+			range.Count = static_cast<uint32_t>(gpu.FrameParts.size()) - range.First;
+			gpu.FramePartRanges.emplace(key, range);
+			return range;
+		};
+
+		// ownBuffers: resolve returns buffers of this renderer alone (a skinned pose).
+		auto submitParts = [&](const glm::vec3& localMin, const glm::vec3& localMax, const WorldEntry& transform,
+			uint64_t material, const Color& color, bool lit, bool shadows, bool cullable, bool ownBuffers,
+			const MeshAsset* asset, uint64_t modelGuid, const ModelMaterialOverrides& overrides, uint64_t overridesModel, auto&& resolve) {
+			// The view's shadow maps already hold every caster.
+			if (viewShadows) shadows = false;
+			anyCaster |= shadows;
+			hadCandidates |= submitScene == &scene;
+			Submission item{ (localMin + localMax) * 0.5f, (localMax - localMin) * 0.5f, relativeWorld(transform), transform.Normal,
+				color, lit, shadows, cullable };
+			item.Shared = cull(item.LocalCenter, item.LocalExtent, item.World, cullable, shadows);
 			if (!asset || asset->Submeshes.empty() || material != 0 || wireframe) {
-				submit(localMin, localMax, world, material, color, lit, shadows, cullable, resolve, nullptr, nullptr, 0, normal);
+				const uint32_t slot = frameMaterial(material, nullptr);
+				if (item.Shared.IsNeeded() || deforms(gpu.FrameMaterials[slot])) submit(item, slot, resolve);
 				return;
 			}
+			const auto parts = frameParts(*asset, modelGuid, overrides, overridesModel ? overridesModel : modelGuid);
+			if (!item.Shared.IsNeeded() && !parts.Deforms) return;
 			std::optional<size_t> base;
-			for (const auto& range : asset->Submeshes) {
-				if (range.MaterialIndex >= asset->Materials.size()) continue;
-				const uint64_t overrideGuid = overrides.Get(overridesModel ? overridesModel : modelGuid, asset->Materials[range.MaterialIndex].Key);
-				submit(localMin, localMax, world, overrideGuid, color, lit, shadows, cullable, [&]() -> std::optional<size_t> {
+			for (uint32_t i = 0; i < parts.Count; ++i) {
+				auto& part = gpu.FrameParts[parts.First + i];
+				submit(item, part.Material, [&]() -> std::optional<size_t> {
+					if (!ownBuffers && part.Slot != UINT32_MAX) return part.Slot;
 					if (!base) base = resolve();
 					if (!base) return std::nullopt;
-					const auto key = std::make_pair(*base, range.FirstIndex);
-					if (auto found = gpu.FrameSubmeshSlots.find(key); found != gpu.FrameSubmeshSlots.end()) return found->second;
+					const auto key = std::make_pair(*base, part.FirstIndex);
+					if (auto found = gpu.FrameSubmeshSlots.find(key); found != gpu.FrameSubmeshSlots.end()) {
+						if (!ownBuffers) part.Slot = static_cast<uint32_t>(found->second);
+						return found->second;
+					}
 					const auto* source = gpu.FrameMeshes[*base];
 					auto& entry = gpu.FrameSubmeshes.emplace_back(GpuState::SubmeshBuffers{ *source, source });
-					entry.Buffers.FirstIndex = range.FirstIndex;
-					entry.Buffers.IndexCount = range.IndexCount;
+					entry.Buffers.FirstIndex = part.FirstIndex;
+					entry.Buffers.IndexCount = part.IndexCount;
 					const size_t slot = gpu.FrameMeshes.size();
 					gpu.FrameMeshes.push_back(&entry.Buffers);
 					gpu.FrameSkinning.resize(gpu.FrameMeshes.size());
 					gpu.FrameSkinning[slot] = gpu.FrameSkinning[*base];
 					gpu.FrameSubmeshSlots.emplace(key, slot);
+					if (!ownBuffers) part.Slot = static_cast<uint32_t>(slot);
 					return slot;
-				}, overrideGuid == 0 ? &asset->Materials[range.MaterialIndex] : nullptr, asset, modelGuid, normal);
+				}, part.Imported, asset, modelGuid);
 			}
 		};
 
-		size_t transformIndex = 0;
-		auto submitMesh = [&](EntityHandle entity, const MeshRendererComponent& renderer, size_t preparedIndex) {
+		auto frameAsset = [&](uint64_t guid) {
+			auto [found, inserted] = gpu.FrameMeshAssets.try_emplace(guid, nullptr);
+			if (inserted) found->second = MeshLibrary::Get(guid);
+			return found->second;
+		};
+		auto submitMesh = [&](EntityHandle entity, const MeshRendererComponent& renderer, const Transform3DComponent& transform) {
 			size_t meshIndex = static_cast<size_t>(renderer.Mesh);
 			glm::vec3 localMin(0.0f);
 			glm::vec3 localMax(0.0f);
 			const MeshAsset* asset = nullptr;
-			const glm::mat4 world = parallelTransforms ? gpu.PreparedTransforms[preparedIndex].World : relativeWorld(entity);
+			const WorldEntry& world = worldOf(entity, transform);
 			uint64_t meshGuid = renderer.CustomMesh;
 			if (renderer.FarMesh) {
 				auto& state = gpu.LodHistory[{ static_cast<uint64_t>(submitScene->GetSceneId()), mainView.LodViewId, entity }];
-				const auto offset = glm::vec3(world[3]) - mainCameraPosition;
+				const auto offset = glm::vec3(world.Translation - glm::dvec3(origin)) - mainCameraPosition;
 				state.LastUsed = now;
 				state.Far = renderer.UseFarMesh(glm::dot(offset, offset), state.Far);
 				if (state.Far) {
-					const auto* farAsset = MeshLibrary::Get(renderer.FarMesh);
+					const auto* farAsset = frameAsset(renderer.FarMesh);
 					if (farAsset && glm::all(glm::lessThanEqual(farAsset->BoundsMin, farAsset->BoundsMax))
 						&& std::isfinite(glm::length(farAsset->BoundsMax - farAsset->BoundsMin))) {
 						asset = farAsset;
@@ -534,7 +721,7 @@ namespace Funke {
 			const bool debug = renderer.DebugLod && renderer.FarMesh;
 			const Color tint = !debug ? renderer.Color : asset ? Color(1, 0.34f, 0.04f, 1) : Color(0.1f, 1, 0.2f, 1);
 			if (meshGuid != 0) {
-				if (!asset) asset = MeshLibrary::Get(meshGuid);
+				if (!asset) asset = frameAsset(meshGuid);
 				if (!asset) return;
 				localMin = asset->BoundsMin;
 				localMax = asset->BoundsMax;
@@ -548,29 +735,31 @@ namespace Funke {
 			}
 			submitEntity = entity;
 			submitParts(localMin, localMax, world, debug ? 0 : renderer.Material, tint, !debug && renderer.Lit,
-				renderer.CastShadows, true, debug ? nullptr : asset, meshGuid, renderer.MaterialOverrides, [&]() -> std::optional<size_t> {
+				renderer.CastShadows, true, false, debug ? nullptr : asset, meshGuid,
+				renderer.MaterialOverrides, renderer.CustomMesh, // the far mesh shares the slot names of the main one
+				[&]() -> std::optional<size_t> {
 					return asset ? customMeshSlot(meshGuid, *asset) : std::optional<size_t>(meshIndex);
-				}, parallelTransforms ? &gpu.PreparedTransforms[preparedIndex].Normal : nullptr,
-				renderer.CustomMesh);       // the far mesh shares the slot names of the main one
+				});
 		};
 		for (EntityHandle entity : meshes) {
-			const size_t preparedIndex = transformIndex++;
-			if (!EditorVisibility::IsHidden(registry, entity)) submitMesh(entity, meshes.get<const MeshRendererComponent>(entity), preparedIndex);
+			if (EditorVisibility::IsHidden(registry, entity)) continue;
+			const auto [renderer, transform] = meshes.get<const MeshRendererComponent, const Transform3DComponent>(entity);
+			submitMesh(entity, renderer, transform);
 		}
 		auto submitFrom = [&](Scene& owner) {
 			submitScene = &owner;
 			submitRegistry = &owner.GetRegistry();
 			hierarchy = submitRegistry->storage<HierarchyComponent>();
+			worlds = openWorlds(owner);
 		};
 		if (foreignCasters) {
-			parallelTransforms = false;
 			for (Scene* other : lightScenes) {
 				if (other == &scene) continue;
 				submitFrom(*other);
 				const auto casters = submitRegistry->view<const MeshRendererComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
 				for (EntityHandle entity : casters) {
 					const auto& renderer = casters.get<const MeshRendererComponent>(entity);
-					if (renderer.CastShadows && !EditorVisibility::IsHidden(*submitRegistry, entity)) submitMesh(entity, renderer, 0);
+					if (renderer.CastShadows && !EditorVisibility::IsHidden(*submitRegistry, entity)) submitMesh(entity, renderer, casters.get<const Transform3DComponent>(entity));
 				}
 			}
 		}
@@ -591,8 +780,9 @@ namespace Funke {
 			}
 			submitEntity = entity;
 			if (submitScene != candidate.Owner) submitFrom(*candidate.Owner);
-			submitParts(localMin, localMax, relativeWorld(entity),
-				renderer.Material, renderer.Color, renderer.Lit, renderer.CastShadows, cullable, asset, renderer.Model, renderer.MaterialOverrides, [&]() -> std::optional<size_t> {
+			submitParts(localMin, localMax, worldOf(entity, submitRegistry->get<Transform3DComponent>(entity)),
+				renderer.Material, renderer.Color, renderer.Lit, renderer.CastShadows, cullable, skinnedEntry != nullptr, asset, renderer.Model,
+				renderer.MaterialOverrides, renderer.Model, [&]() -> std::optional<size_t> {
 					const auto shared = customMeshSlot(renderer.Model, *asset);
 					if (!shared || !skinnedEntry) return shared;
 					const auto& sharedBuffers = *gpu.FrameMeshes[*shared];
@@ -609,8 +799,13 @@ namespace Funke {
 		}
 		if (gpu.Instances.empty() && (!hadCandidates || !(m_PostProcess && m_PostProcess->Active))) return;
 
-		const auto target = WebGPUBackend::BeginRenderToCurrentTarget();
+		// Wireframe draws and passes of their own go straight into the target.
+		const auto target = WebGPUBackend::BeginRenderToCurrentTarget(!wireframe);
 		if (!target.Valid) return;
+		MultisampledScenePass* const queued = wireframe ? nullptr : QueuedScenePass(target);
+		gpu.ScenePass = queued;
+		const ShaderGlobals globals = CustomMaterialBindings::MakeGlobals(view.View, view.Projection, view.Position, target.Width, target.Height);
+		if (!gpu.FrameCustoms.empty()) gpu.CustomBindings.FlushForGlobals(globals);
 
 		wgpu::Queue queue = WebGPUBackend::GetQueue();
 		wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
@@ -753,11 +948,7 @@ namespace Funke {
 		const auto firstTransparent = std::partition(gpu.DrawItems.begin(), gpu.DrawItems.end(),
 			[](const DrawItem& item) { return !item.Transparent; });
 		const size_t transparentBegin = static_cast<size_t>(firstTransparent - gpu.DrawItems.begin());
-		std::sort(gpu.DrawItems.begin(), firstTransparent, [](const DrawItem& a, const DrawItem& b) {
-			if (a.Custom != b.Custom) return a.Custom < b.Custom;
-			if (a.Pass != b.Pass) return a.Pass < b.Pass;
-			return a.Key < b.Key;
-		});
+		gpu.GroupOpaqueItems(transparentBegin);
 		// Weighted blended items go last and batch by key: their order does not matter.
 		std::sort(firstTransparent, gpu.DrawItems.end(), [](const DrawItem& a, const DrawItem& b) {
 			if (a.WeightedBlended != b.WeightedBlended) return b.WeightedBlended;
@@ -772,7 +963,9 @@ namespace Funke {
 		wgpu::TextureView depthView = target.HasDepth ? target.DepthView : gpu.EnsureOwnDepth(device, target.Width, target.Height);
 		if (!wireframe) {
 			gpu.PrepareFramePipelines(device, target.ColorFormat, target.SampleCount, !mirror
-				&& (m_Settings.AmbientOcclusion != AmbientOcclusionQualityLevel::Off || m_Settings.IndirectDiffuse != IndirectDiffuseQualityLevel::Off));
+				&& (m_Settings.AmbientOcclusion != AmbientOcclusionQualityLevel::Off || m_Settings.IndirectDiffuse != IndirectDiffuseQualityLevel::Off),
+				!mirror && m_PostProcess && m_PostProcess->Active && m_PostProcess->Fog.Wanted ? &m_PostProcess->Fog : nullptr,
+				!mirror && m_Settings.ScreenSpaceReflections != ScreenSpaceReflectionsQualityLevel::Off);
 		}
 		wgpu::RenderPipeline wirePipeline = wireframe ? gpu.GetWirePipeline(device, target.ColorFormat, target.SampleCount) : nullptr;
 		wgpu::RenderPipeline transparentPipeline = !wireframe && transparentBegin < gpu.DrawItems.size()
@@ -780,7 +973,7 @@ namespace Funke {
 		if (!depthView || (wireframe && !wirePipeline)) return;
 		if ((!wireframe || hasOutline) && !gpu.FrameCustoms.empty()) {
 			gpu.ResolveFrameCustoms(target.ColorFormat, target.SampleCount);
-			gpu.CustomBindings.WriteGlobals(CustomMaterialBindings::MakeGlobals(view.View, view.Projection, view.Position, target.Width, target.Height));
+			gpu.CustomBindings.WriteGlobals(globals);
 		}
 		gpu.FrameReflectionGroup = nullptr;
 		if (!wireframe && std::any_of(gpu.FrameCustoms.begin(), gpu.FrameCustoms.end(), [](const FrameCustom& custom) {
@@ -1054,10 +1247,13 @@ namespace Funke {
 		passDesc.colorAttachmentCount = 1;
 		passDesc.colorAttachments = &colorAttachment;
 		passDesc.depthStencilAttachment = &depthAttachment;
-		GpuPassTrace passTrace(encoder, passDesc);
-
-		wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&passDesc);
-		WebGPUBackend::ApplyCachedViewportToPass(pass);
+		std::optional<GpuPassTrace> passTrace;
+		wgpu::RenderPassEncoder pass;
+		if (!queued) {
+			passTrace.emplace(encoder, passDesc);
+			pass = encoder.BeginRenderPass(&passDesc);
+			WebGPUBackend::ApplyCachedViewportToPass(pass);
+		}
 		uint32_t drawnInstances = 0;
 		gpu.SsrDraws.clear();
 		// Indirect light keeps the opaque result as its next history, so the blended surfaces draw after that capture.
@@ -1181,22 +1377,28 @@ namespace Funke {
 				begin = end;
 			}
 			const GpuState::BundlePassKey colorKey{ gpu.InstanceBuffer.Get(), target.ColorFormat, k_DepthFormat, target.SampleCount };
-			gpu.ColorDrawBundle.Submit(device, pass, colorKey,
-				gpu.ColorBundleDraws, Time::GetFrameCount());
-			if (gpu.FrameReflectionGroup) {
-				pass.SetBindGroup(2, gpu.SceneInputDummyGroup);
-				pass.SetBindGroup(3, gpu.FrameReflectionGroup);
-				GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() }, colorKey, gpu.ReflectionDraws);
-			}
-			// ExecuteBundles resets bindings; a fresh encoder state binds every required resource again.
-			// Transparent draws keep their existing far-to-near sequence after the opaque prefix. With weighted
-			// blended surfaces they follow those in a pass of their own, below.
-			if (!gpu.TransparentDirectDraws.empty() && gpu.OitDraws.empty() && gpu.SsrDraws.empty() && !indirectCapture) {
-				GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() }, colorKey, gpu.TransparentDirectDraws);
-			}
+			const auto drawColor = [&gpu, device, colorKey, indirectCapture](const wgpu::RenderPassEncoder& pass) {
+				gpu.ColorDrawBundle.Submit(device, pass, colorKey,
+					gpu.ColorBundleDraws, Time::GetFrameCount());
+				if (gpu.FrameReflectionGroup) {
+					pass.SetBindGroup(2, gpu.SceneInputDummyGroup);
+					pass.SetBindGroup(3, gpu.FrameReflectionGroup);
+					GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() }, colorKey, gpu.ReflectionDraws);
+				}
+				// ExecuteBundles resets bindings; a fresh encoder state binds every required resource again.
+				// Transparent draws keep their existing far-to-near sequence after the opaque prefix. With weighted
+				// blended surfaces they follow those in a pass of their own, below.
+				if (!gpu.TransparentDirectDraws.empty() && gpu.OitDraws.empty() && gpu.SsrDraws.empty() && !indirectCapture) {
+					GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() }, colorKey, gpu.TransparentDirectDraws);
+				}
+			};
+			if (queued) queued->Add(passDesc.label.data, drawColor);
+			else drawColor(pass);
 		}
-		pass.End();
-		passTrace.Resolve();
+		if (!queued) {
+			pass.End();
+			passTrace->Resolve();
+		}
 		// Weighted blended surfaces: accumulate against the opaque depth and composite over the opaque result; the
 		// sorted transparent surfaces then draw on top, as 3D particles do afterwards.
 		// Screen-space reflections read the opaque result; the sorted transparent surfaces then follow in a pass of their own.
@@ -1211,6 +1413,7 @@ namespace Funke {
 				: gpu.Oit.Acquire(device, target.Width, target.Height, target.SampleCount)) {
 				wgpu::RenderPassColorAttachment oitColors[2];
 				gpu.Oit.FillAttachments(*oit, oitColors);
+				if (queued) queued->Flush();
 				wgpu::RenderPassDepthStencilAttachment oitDepth = depthAttachment;
 				oitDepth.depthLoadOp = wgpu::LoadOp::Load;
 				oitDepth.stencilLoadOp = wgpu::LoadOp::Load;
@@ -1230,7 +1433,16 @@ namespace Funke {
 				m_DrawCalls += 1;
 			}
 			FUNKE_PROFILE_VALUE("Renderer3D.OitTargetBytes", float(gpu.Oit.GetTargetBytes()));
-			if (!gpu.TransparentDirectDraws.empty()) {
+			const auto drawSorted = [&gpu, format = target.ColorFormat, samples = target.SampleCount](const wgpu::RenderPassEncoder& pass) {
+				if (gpu.FrameReflectionGroup) {
+					pass.SetBindGroup(2, gpu.SceneInputDummyGroup);
+					pass.SetBindGroup(3, gpu.FrameReflectionGroup);
+				}
+				GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() },
+					{ gpu.InstanceBuffer.Get(), format, k_DepthFormat, samples }, gpu.TransparentDirectDraws);
+			};
+			if (!gpu.TransparentDirectDraws.empty() && queued) queued->Add("renderer3d-meshes-sorted-transparent", drawSorted);
+			else if (!gpu.TransparentDirectDraws.empty()) {
 				wgpu::RenderPassDepthStencilAttachment sortedDepth = depthAttachment;
 				sortedDepth.depthLoadOp = wgpu::LoadOp::Load;
 				sortedDepth.stencilLoadOp = wgpu::LoadOp::Load;
@@ -1242,12 +1454,7 @@ namespace Funke {
 				GpuPassTrace sortedTrace(encoder, sortedDesc);
 				wgpu::RenderPassEncoder sortedPass = encoder.BeginRenderPass(&sortedDesc);
 				WebGPUBackend::ApplyCachedViewportToPass(sortedPass);
-				if (gpu.FrameReflectionGroup) {
-					sortedPass.SetBindGroup(2, gpu.SceneInputDummyGroup);
-					sortedPass.SetBindGroup(3, gpu.FrameReflectionGroup);
-				}
-				GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ sortedPass.Get() },
-					{ gpu.InstanceBuffer.Get(), target.ColorFormat, k_DepthFormat, target.SampleCount }, gpu.TransparentDirectDraws);
+				drawSorted(sortedPass);
 				sortedPass.End();
 				sortedTrace.Resolve();
 			}
@@ -1255,13 +1462,14 @@ namespace Funke {
 		if (!wireframe && !gpu.SceneInputDraws.empty()) {
 			m_DrawCalls += gpu.DrawSceneInputs(device, encoder, target, depthView, view.Projection * view.RelativeView(origin));
 		}
+		// These read or draw into the target in passes of their own.
+		if (queued && (hasOutline || surfacePick || (!mirror && m_PostProcess->Fog.Wanted))) queued->Flush();
 		if (!mirror && !wireframe) TraceVolumetricFog(view, { frame, frameGroup, target });
 		if (hasOutline) m_DrawCalls += gpu.DrawOutline(device, encoder, target, depthView, frameGroup, *view.Outline);
 		m_RenderedMeshes += drawnInstances;
 		if (!target.HasDepth) m_OwnDepthNeedsClear = false;
 
 		gpu.MeshSubmitSerial = WebGPUBackend::GetFrameSubmitSerial();
-		if (!gpu.FrameCustoms.empty()) WebGPUBackend::FlushCommands();
 		if (target.IsSwapChain) {
 			WebGPUBackend::MarkSwapChainRendered();
 		}
@@ -1477,7 +1685,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		wgpu::Queue queue = WebGPUBackend::GetQueue();
-		// The view's pass is submitted already, so the shared frame block can take the pixel's projection.
+		// The view's passes must run before the shared frame block takes the pixel's projection.
+		WebGPUBackend::FlushCommands();
 		FrameUniforms frame = source.Frame;
 		frame.ViewProjection = pixel * frame.ViewProjection;
 		frame.AmbientOcclusion = glm::vec4(0.0f);

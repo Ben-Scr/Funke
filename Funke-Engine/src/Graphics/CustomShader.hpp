@@ -127,6 +127,8 @@ namespace Funke {
 		// `@reflection` and `@sceneInputs` surfaces, whose extra bind groups those passes do not have.
 		bool CutsOut = false;
 		bool HasOwnShadowPass() const { return HasVertexFunction || CutsOut; }
+		// The sun's shadow map is read at places the camera may not see, so every caster has to be in it.
+		bool ReadsSunShadow = false;
 		// `// @displacement`: the farthest fn vertex moves a vertex, in local units; widens editor picking.
 		float Displacement = 0.0f;
 		// `// @sceneInputs` (blended Mesh3D only): the surface reads a copy of the opaque scene behind it

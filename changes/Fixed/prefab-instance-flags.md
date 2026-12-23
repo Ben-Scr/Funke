@@ -1,0 +1,1 @@
+- `disabled`, `static` and `deadly` written directly on a prefab instance entry now work. Before, a nested instance in a `.prefab` file with one of these flags loaded as an empty entity without any of its content, and an instance in a scene ignored the flag, so one meant to start disabled was visible from the start. A value in `Overrides` still wins.

@@ -36,7 +36,7 @@ COMPONENT_ID = re.compile(r"[a-z][a-z0-9_]*\Z")
 RESERVED = re.compile(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?\Z", re.I)
 REQUIRED_FILES = (
     "Funke-Launcher.exe", "Funke-Launcher-Legacy.exe", "Pkg.Funke.UI.Native.dll",
-    "Funke-UIEditor.exe", "Funke-Runtime.exe", "Funke-Engine.dll",
+    "Funke-Editor.exe", "Funke-Runtime.exe", "Funke-Engine.dll",
     "Funke-ScriptCore.dll", "Funke-ScriptCore.runtimeconfig.json", "Funke-PackageTool.exe",
     "SDL3.dll", "nethost.dll", "funke.exe", "BuildMetadata.json",
     "EngineSDK/premake5.exe", "EngineSDK/premake/project-packages.lua",
@@ -45,7 +45,7 @@ REQUIRED_FILES = (
 )
 SKIP_DIRECTORIES = {".git", ".vs", ".idea", "__pycache__"}
 SKIP_SUFFIXES = {".pdb", ".log", ".dmp", ".pyc", ".ilk", ".exp"}
-SKIP_ROOT_FILES = {"funke-editor.exe", "imgui.ini", "funke-project.json", "editorpreferences.json", "launchersettings.json"}
+SKIP_ROOT_FILES = {"funke-uieditor.exe", "imgui.ini", "funke-project.json", "editorpreferences.json", "launchersettings.json"}
 RETIRED_SDK_ROOTS = (
     ("enginesdk", "external", "index-physics"), ("enginesdk", "external", "funke-physics"),
     ("enginesdk", "external", "glad"), ("enginesdk", "index-engine"),
@@ -301,8 +301,8 @@ def write_includes(output: Path, packages: list[dict], include_native_sdk: bool 
     (output / "SdkDelete.iss").write_text("\n".join(
         'Type: filesandordirs; Name: "{app}\\EngineSDK\\' + name + '";'
         for name in obsolete) + "\n"
-        # The editor up to 2026.12; an upgrade would otherwise leave it beside the current one.
-        + 'Type: files; Name: "{app}\\Funke-Editor.exe"\n', encoding="utf-8-sig")
+        # The editor's name during December 2026; an upgrade would otherwise leave it beside the current one.
+        + 'Type: files; Name: "{app}\\Funke-UIEditor.exe"\n', encoding="utf-8-sig")
 
 
 def prepare(bundle: Path, repo: Path, output: Path, catalog: Path, cache: Path, include_native_sdk: bool = False) -> dict:

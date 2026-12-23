@@ -215,6 +215,7 @@ namespace Funke {
 			bool IsTrigger = false;
 			Vec3 Point{ 0.0f };
 			Vec3 Normal{ 0.0f };
+			Vec3 RelativeVelocity{ 0.0f }; // B minus A, before the impact
 		};
 
 		struct ActivePair {
@@ -226,6 +227,7 @@ namespace Funke {
 			bool Sleeping = false;
 			Vec3 Point{ 0.0f };
 			Vec3 Normal{ 0.0f };
+			Vec3 RelativeVelocity{ 0.0f }; // B minus A, before the impact
 		};
 
 		struct PendingEvent {
@@ -234,6 +236,7 @@ namespace Funke {
 			bool IsTrigger = false;
 			Vec3 Point{ 0.0f };
 			Vec3 Normal{ 0.0f };
+			Vec3 RelativeVelocity{ 0.0f }; // B minus A, before the impact
 		};
 
 		struct BodyOwner {
@@ -280,7 +283,9 @@ namespace Funke {
 		void Step(float dt);
 		void ResolveContacts();
 		const BodyOwner* FindBodyOwner(JPH::BodyID id) const;
-		bool IsMoving(JPH::BodyID id) const; // dynamic or kinematic
+		bool IsMoving(JPH::BodyID id) const;
+		// Velocity of the character controller this body belongs to: Jolt only teleports that body, so its own is zero.
+		Vec3 GetCharacterVelocity(JPH::BodyID id) const; // dynamic or kinematic
 		bool IsAsleep(JPH::BodyID id) const;
 		bool Exists(JPH::BodyID id) const { return FindBodyOwner(id) != nullptr; }
 		void ForgetBodyContacts(JPH::BodyID id, bool notifyExit);

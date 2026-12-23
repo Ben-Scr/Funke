@@ -1,0 +1,1 @@
+- In the editor and other Funke.UI Kit apps, dragging one of several selected graph nodes moves all of them, curve keys dragged past time 0 keep their distances, and a dock panel that was alone in its group returns to its old place and size when its drag is cancelled or it is closed and opened again. Undoing a state while making a transition to it no longer reads a deleted node.

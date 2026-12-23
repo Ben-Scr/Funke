@@ -1,0 +1,1 @@
+- **A `Transform2D` below a parent without one follows its own position again.** Its world position stayed at the old value in most frames.

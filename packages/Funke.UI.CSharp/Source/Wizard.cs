@@ -167,7 +167,8 @@ public sealed class Wizard
         int start = tree.Count;
         BuildCore(tree, parent);
         tree.ApplyStyles(start, styles);
-        tree.ApplyState(start, enabled, readOnly);
+        // Read-only is the container's alone: the controls inside are the app's.
+        tree.ApplyState(start, enabled, false);
     }
 
     private void BuildCore(WidgetTree tree, ulong parent)

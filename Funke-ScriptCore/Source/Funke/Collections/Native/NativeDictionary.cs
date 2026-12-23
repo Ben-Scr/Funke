@@ -57,7 +57,7 @@ namespace Funke.Collections.Native
             EnsureInitialized(4);
 
             if (occupied >= capacity * LoadFactor)
-                Resize(NativeCollectionUtility.GrowPowerOfTwoCapacity(capacity, capacity + 1));
+                Resize(NextCapacity());
 
             if (!AddInternal(key, value, overwriteExisting: false))
                 throw new ArgumentException("An element with the same key already exists.", nameof(key));
@@ -71,7 +71,7 @@ namespace Funke.Collections.Native
             EnsureInitialized(4);
 
             if (occupied >= capacity * LoadFactor)
-                Resize(NativeCollectionUtility.GrowPowerOfTwoCapacity(capacity, capacity + 1));
+                Resize(NextCapacity());
 
             bool added = AddInternal(key, value, overwriteExisting: false);
             if (added)
@@ -164,7 +164,7 @@ namespace Funke.Collections.Native
                 EnsureInitialized(4);
 
                 if (occupied >= capacity * LoadFactor)
-                    Resize(NativeCollectionUtility.GrowPowerOfTwoCapacity(capacity, capacity + 1));
+                    Resize(NextCapacity());
 
                 if (AddInternal(key, value, overwriteExisting: true))
                     version++;
@@ -308,6 +308,15 @@ namespace Funke.Collections.Native
             }
 
             return false;
+        }
+
+        // Removed entries keep their slot occupied. When they make up most of the load, rebuilding at the same size is
+        // enough; growing would let add/remove churn enlarge a small collection forever.
+        private int NextCapacity()
+        {
+            return count * 2 < occupied
+                ? capacity
+                : NativeCollectionUtility.GrowPowerOfTwoCapacity(capacity, capacity + 1);
         }
 
         private void Resize(int newCapacity)

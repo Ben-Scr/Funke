@@ -169,7 +169,7 @@ def main() -> int:
     config = {"Windows": "Release-windows-x86_64", "Darwin": f"Release-macosx-{platform.machine()}"
               }.get(platform.system(), "Release-linux-x86_64")
     suffix = ".exe" if os.name == "nt" else ""
-    parser.add_argument("--editor", type=Path, default=ROOT / f"bin/{config}/Funke-UIEditor/Funke-UIEditor{suffix}")
+    parser.add_argument("--editor", type=Path, default=ROOT / f"bin/{config}/Funke-Editor/Funke-Editor{suffix}")
     parser.add_argument("--cli", type=Path, default=ROOT / f"bin/{config}/Funke-CLI/funke{suffix}")
     parser.add_argument("--root", type=Path, default=ROOT / "bin-int/_agent/qal028" / time.strftime("run-%Y%m%d-%H%M%S"))
     parser.add_argument("--timeout", type=int, default=600)
@@ -235,7 +235,7 @@ def main() -> int:
                 copy.write_bytes(source.read_bytes())
 
         editor_log = (logs / "editor.log").open("wb")
-        ui_editor = args.editor.stem == "Funke-UIEditor"
+        ui_editor = args.editor.stem == "Funke-Editor"
         launch = [str(args.editor), f"--project={project}", "--mute"]
         if ui_editor:
             env["FUNKE_UIEDITOR_PREFERENCES"] = str(root / "preferences.json")

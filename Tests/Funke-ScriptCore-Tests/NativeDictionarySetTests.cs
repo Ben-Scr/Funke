@@ -321,4 +321,30 @@ public class NativeHashsetTests
                 set.Add(v + 100); // structural modification bumps version -> next MoveNext throws
         });
     }
+
+    [Fact]
+    public void AddRemoveChurn_KeepsCapacityOfSmallCollections()
+    {
+        using var set = new NativeHashset<int>(16);
+        using var dict = new NativeDictionary<int, int>(16);
+        for (int i = 0; i < 10_000; i++)
+        {
+            set.Add(i);
+            dict[i] = i;
+            if (i >= 4)
+            {
+                Assert.True(set.Remove(i - 4));
+                Assert.True(dict.Remove(i - 4));
+            }
+        }
+
+        Assert.Equal(16, set.Capacity);
+        Assert.Equal(16, dict.Capacity);
+        Assert.Equal(4, set.Count);
+        for (int i = 9_996; i < 10_000; i++)
+        {
+            Assert.True(set.Contains(i));
+            Assert.Equal(i, dict[i]);
+        }
+    }
 }

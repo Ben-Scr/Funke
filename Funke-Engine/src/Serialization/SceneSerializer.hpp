@@ -40,6 +40,11 @@ namespace Funke {
 			PrefabReadScope& operator=(const PrefabReadScope&) = delete;
 		};
 
+		// Called once per frame by the application. Spawns of one frame then share what they read from disk, so each
+		// prefab file is checked once per frame and not once per spawn. Without frames nothing outlives a scope.
+		static void BeginPrefabReadFrame();
+		static void EndPrefabReadFrames();
+
 		static Json::Value SerializeScene(Scene& scene);
 		static bool DeserializeScene(Scene& scene, const Json::Value& root, std::string_view source = {});
 

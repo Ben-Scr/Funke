@@ -47,7 +47,7 @@ namespace {
 		ApplicationConfig GetConfiguration() const override {
 			ApplicationConfig config;
 			const FunkeProject* project = ProjectManager::GetCurrentProject();
-			const std::string title = "Funke UI Editor - " + (project ? project->DisplayName() : std::string("No Project"))
+			const std::string title = "Funke Editor - " + (project ? project->DisplayName() : std::string("No Project"))
 				+ " - " + s_Options.Scene;
 			config.WindowSpecification = WindowSpecification(1600, 900, title, true, true, false);
 			config.WindowSpecification.MinWidth = 960;
@@ -151,8 +151,8 @@ namespace {
 			const auto recovery = SceneRecovery::DescribeCrashSnapshot(s_Context.SnapshotRecovery(true));
 			FNK_CORE_ERROR_TAG("SceneRecovery", "{}", recovery);
 			if (!RunAutomation::IsBackground() && !m_CommandLineBuild && !s_CiSmokeTest)
-				Platform::ShowMessageBox(Platform::MessageBoxKind::Error, "Funke UIEditor - Unexpected Error",
-					"Funke UIEditor has to close after an unexpected error.\n\n" + message + "\n\n" + recovery);
+				Platform::ShowMessageBox(Platform::MessageBoxKind::Error, "Funke Editor - Unexpected Error",
+					"Funke Editor has to close after an unexpected error.\n\n" + message + "\n\n" + recovery);
 		}
 
 		void OnPaused() override { if (m_Bridge) m_Bridge->OnEnginePaused(); }

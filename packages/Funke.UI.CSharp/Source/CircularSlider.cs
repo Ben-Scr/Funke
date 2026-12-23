@@ -80,7 +80,13 @@ public sealed class CircularSlider
     public double Value
     {
         get => value;
-        set => this.value = Clamp(value);
+        set
+        {
+            double next = Clamp(value);
+            if (next == this.value) return;
+            this.value = next;
+            Changed?.Invoke();
+        }
     }
     /// <summary>The value as a share of the range, 0 to 1.</summary>
     public double Fraction => Max > Min ? (value - Min) / (Max - Min) : 0;
@@ -97,7 +103,7 @@ public sealed class CircularSlider
     {
         if (Format is { } format) return format(v);
         if (Step >= 1 && Math.Abs(Step - Math.Round(Step)) < 1e-9) return v.ToString("#,0", CultureInfo.InvariantCulture);
-        return v.ToString("#,0.##", CultureInfo.InvariantCulture);
+        return Ui.StepText(v, Step, true);
     }
 
     private double Clamp(double v)
@@ -141,20 +147,16 @@ public sealed class CircularSlider
                 new PathData().Arc(c, c, r, StartAngle, sweep * f).ToString()).Part("circularSlider.fill");
         else if (f > 0)
         {
-            // A gradient band: one filled shape (the band with round ends) whose conic fill turns from FillColor at the
-            // start to FillEndColor at the far end of the arc. The leading moves frame the dial, so the fill turns
-            // around its center.
-            float covered = sweep * f, half = Thickness / 2, capDegrees = half / Math.Max(r, 1) * 180 / MathF.PI;
-            var (sx, sy) = Point(0);
-            var (ex, ey) = Point(f);
-            var band = new PathData().MoveTo(0, 0).MoveTo(size, size)
-                .Ring(c, c, r + half, r - half, StartAngle, covered).Circle(sx, sy, half).Circle(ex, ey, half);
+            // The same line with a conic gradient from FillColor at the start to FillEndColor at the far end of the
+            // arc. The leading moves frame the dial, so the gradient turns around its center.
+            float capDegrees = Thickness / 2 / Math.Max(r, 1) * 180 / MathF.PI;
+            var line = new PathData().MoveTo(0, 0).MoveTo(size, size).Arc(c, c, r, StartAngle, sweep * f);
             tree.Add(new(Fill, Kind.Path, first)
             {
                 // The ramp starts behind the start cap, so the cap's back half keeps the start color on a full ring too.
-                Background = FillColor, BackgroundEnd = FillEndColor, GradientAngle = StartAngle - capDegrees, Slice = Math.Min(360, sweep + capDegrees),
+                BorderWidth = Thickness, BorderColor = FillColor, BorderColorEnd = FillEndColor, GradientAngle = StartAngle - capDegrees, Slice = Math.Min(360, sweep + capDegrees),
                 Shape = ShapeStyle.ConicGradient, Options = Options.ExcludeSemantics
-            }, band.ToString()).Part("circularSlider.fill circularSlider.fill.gradient");
+            }, line.ToString()).Part("circularSlider.fill circularSlider.fill.gradient");
         }
         int ticks = Ticks <= 0 ? 0 : Step > 0 && Max > Min ? (int)Math.Round((Max - Min) / Step) : Ticks;
         if (ticks is > 0 and <= 120)

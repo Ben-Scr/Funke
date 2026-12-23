@@ -168,6 +168,12 @@ TEST_CASE("Per-model material overrides round trip full GUIDs and reject other m
     ModelMaterialOverrides loaded;
     loaded.Deserialize(Json::Parse(Json::Stringify(json)), UINT64_MAX);
     CHECK(loaded == source);
+    CHECK(loaded.SlotsHash != 0);
+    auto changed = source;
+    changed.Set(UINT64_MAX, "index:2", 124);
+    CHECK(changed.SlotsHash != source.SlotsHash);
+    changed.Set(UINT64_MAX, "index:2", 123);
+    CHECK(changed.SlotsHash == source.SlotsHash);
     CHECK(loaded.Get(UINT64_MAX, "name:Leaf") == UINT64_MAX - 1);
     CHECK(loaded.Get(1, "name:Leaf") == 0);
     CHECK(loaded.Get(UINT64_MAX, "missing") == 0);

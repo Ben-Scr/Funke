@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+union SDL_Event;
+
 namespace Funke {
 
 	// Reproducible test runs of the runtime or a built game, driven from the command line:
@@ -18,6 +20,8 @@ namespace Funke {
 	//   --exec="<cmd>; <cmd>"          console commands on the first game frame
 	//   --background                   never take focus: opens behind other windows, keeps running unfocused,
 	//                                  fullscreen and maximize become a plain window filling the screen
+	//   --scripted-input-only          the real mouse, keyboard, touch and gamepads do nothing (funke test);
+	//                                  an input script with input steps does the same until it is finished
 	//   --sound / --mute               keep an automated run audible / silence any run
 	// The clock starts on the first frame after the startup scenes loaded (after the splash).
 	class FUNKE_API RunAutomation {
@@ -62,6 +66,7 @@ namespace Funke {
 			std::optional<std::string> PrefsProfileOverride;
 			bool Sound = false;
 			bool Mute = false;
+			bool ScriptedInputOnly = false;
 		};
 
 		static bool ParseMoment(std::string_view text, Moment& out);
@@ -86,6 +91,9 @@ namespace Funke {
 		static bool IsAutomatedRun();
 		// Automated runs are silent unless --sound; --mute silences any run.
 		static bool IsMuted();
+		// Real devices are ignored so a hand on the mouse cannot change the result; injected input still arrives.
+		static bool IgnoresDeviceInput();
+		static bool BlocksEvent(const SDL_Event& event);
 		static const std::optional<std::string>& GetPrefsProfileOverride();
 		static float GetFixedStep();
 		// Before input polling: pushes this frame's synthetic input and runs its commands.

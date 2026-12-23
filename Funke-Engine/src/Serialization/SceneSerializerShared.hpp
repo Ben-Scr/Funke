@@ -342,8 +342,8 @@ namespace Funke::SceneSerializerShared {
 		if (!entityValue.FindMember("PrefabGUID") && !entityValue.FindMember("PrefabRef")) return false;
 		static constexpr std::string_view k_InstanceKeys[] = {
 			"uuid", "parentUuid", "name", "Origin", "PrefabGUID", "PrefabRef", "Overrides", "EntityOverrides",
-			"childIndex", "SourceEntityId", "sourceUuid", "SceneGUID", "RuntimeID", "EntityID" };
-		for (const auto& [key, member] : entityValue.GetObject()) {
+			"childIndex", "disabled", "static", "deadly", "SourceEntityId", "sourceUuid", "SceneGUID", "RuntimeID", "EntityID" };
+		for (const auto& [key, member] : entityValue.GetMembers()) {
 			(void)member;
 			if (std::find(std::begin(k_InstanceKeys), std::end(k_InstanceKeys), key) == std::end(k_InstanceKeys)) return false;
 		}

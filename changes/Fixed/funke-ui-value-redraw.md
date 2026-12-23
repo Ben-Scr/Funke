@@ -1,0 +1,1 @@
+- Funke.UI redraws lines and dashed paths when only their `Value` changes, places the parts of rotated sliders, progress bars and toggles correctly, and shows the ellipsis when `SetText` makes a label too long.

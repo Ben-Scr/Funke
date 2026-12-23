@@ -4,6 +4,7 @@
 #include "Diagnostics/DebugStats.hpp"
 #include "Application.hpp"
 #include "Assets/AssetRegistry.hpp"
+#include "Scene/ProjectSceneLoader.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Core/Window.hpp"
 #include "Graphics/GLInitSpecifications.hpp"
@@ -1178,6 +1179,8 @@ namespace Funke {
 		if (m_Renderer3D) m_Renderer3D->PurgeUnusedMeshes();
 		MeshLibrary::PurgeUnused();
 #endif
+		AssetRegistry::NotifyFrame();
+		SceneSerializer::BeginPrefabReadFrame();
 		SceneSerializer::PurgeUnusedCachedPrefabRoots();
 		FrameArenas::OnEndFrame();
 	}
@@ -1313,6 +1316,11 @@ namespace Funke {
 	}
 
 	void Application::BeginFixedFrame() {
+		// A script or contact callback may ask for another scene; that waits until nothing of this step still runs.
+		struct FixedStepScope {
+			FixedStepScope() { ProjectSceneLoader::BeginFixedStep(); }
+			~FixedStepScope() { ProjectSceneLoader::EndFixedStep(); }
+		} fixedStepScope;
 		FixedUpdate();
 
 		if (!m_IsPlaying || m_IsGameplayPaused) return;
@@ -1548,6 +1556,8 @@ namespace Funke {
 	void Application::Shutdown(bool invokeOnQuit, bool forceWindowShutdown) {
         Diagnostics::DebugStats::Reset();
 		m_IsShuttingDown = true;
+		AssetRegistry::NotifyFramesStopped();
+		SceneSerializer::EndPrefabReadFrames();
 		ScreenCapture::WaitForWrites();
 		// Workers may still use scenes and scripts; an exiting application cannot abandon the drain.
 		while (!ScriptEngine::PrepareResourceRelease(false, true)) {}

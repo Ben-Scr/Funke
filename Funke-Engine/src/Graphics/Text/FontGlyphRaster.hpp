@@ -23,6 +23,12 @@ namespace Funke::FontRaster {
 	// A color glyph (COLR emoji) as premultiplied RGBA; false without Funke.TextShaping or color data for it.
 	FUNKE_API bool RasterizeColor(std::span<const uint8_t> bytes, float pixelSize, uint32_t codepoint, Glyph& out);
 
+	// Coverage of a shape grown by radius pixels on all sides (round corners, antialiased). Same size as the input, which
+	// needs empty space around the shape.
+	FUNKE_API void Grow(std::span<const uint8_t> coverage, int width, int height, float radius, std::vector<uint8_t>& out);
+	// The glyph grown by radius pixels as a coverage bitmap; color glyphs grow their silhouette.
+	FUNKE_API bool RasterizeOutline(std::span<const uint8_t> bytes, float pixelSize, uint32_t glyphIndex, bool color, float radius, Glyph& out);
+
 	class AtlasShelf {
 	public:
 		explicit AtlasShelf(int side) : m_Side(side) {}

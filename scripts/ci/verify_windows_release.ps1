@@ -45,7 +45,7 @@ $nativeFiles = @(
     "Funke-Launcher.exe",
     "Funke-Launcher-Legacy.exe",
     "Pkg.Funke.UI.Native.dll",
-    "Funke-UIEditor.exe",
+    "Funke-Editor.exe",
     "Funke-Runtime.exe",
     "funke.exe",
     "Funke-Engine.dll",

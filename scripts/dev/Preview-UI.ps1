@@ -19,7 +19,7 @@ $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $work = "$root\bin-int\UI-Preview"
 $bin = "$root\bin\Release-windows-x86_64"
 $exe = "$work\Preview.exe"
-$project = "$root\Funke-UIEditor\Funke-UIEditor.vcxproj"
+$project = "$root\Funke-UIEditor\Funke-Editor.vcxproj"
 $package = "$root\premake\generated\Pkg.Funke.UI.Native\Pkg.Funke.UI.Native.vcxproj"
 $native = "$bin\Pkg.Funke.UI.Native\Pkg.Funke.UI.Native.dll"
 New-Item -ItemType Directory -Force -Path $work | Out-Null

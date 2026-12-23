@@ -138,6 +138,8 @@ namespace Funke {
 				const size_t index = entt::to_entity(hierarchy->Parent);
 				if (index < slots.size() && slots[index] < roots.size() && roots[slots[index]] == hierarchy->Parent)
 					return true;
+				// ProcessSubtree stops at an entity without a Transform2D, so nothing above it covers this one.
+				if (!pools.Transforms.contains(hierarchy->Parent)) return false;
 				hierarchy = pools.Hierarchy(hierarchy->Parent);
 			}
 			return false;
@@ -234,7 +236,9 @@ namespace Funke {
 			const HierarchyPools pools{ registry };
 			auto parented = registry.view<Transform2DComponent, HierarchyComponent>();
 			for (auto entity : parented) {
-				if (parented.get<HierarchyComponent>(entity).Parent != entt::null) {
+				// Below a parent without a Transform2D the entity is a transform root of its own.
+				if (const EntityHandle parent = parented.get<HierarchyComponent>(entity).Parent;
+					parent != entt::null && pools.Transforms.contains(parent)) {
 					continue;
 				}
 				ProcessSubtree(pools, entity, nullptr, 0, state->Stats, adapter);

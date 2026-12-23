@@ -1,0 +1,1 @@
+- `ParallelForEach` in C++ scripts compiles with a single component type.

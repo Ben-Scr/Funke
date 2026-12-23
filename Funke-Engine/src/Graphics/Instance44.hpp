@@ -75,6 +75,21 @@ namespace Funke {
         float SweepWidth{ 0.0f };
         Funke::Color SweepTail{};
 
+        // GuiRenderer: a round-capped circular line around the quad's center instead of its texture, off at HalfWidth 0.
+        // Radius (to the line's middle) and HalfWidth are shares of the quad's half size; Sweep is in radians from
+        // Rotation, positive counterclockwise. Span > 0 blends Color into EndColor (0xRRGGBBAA, times EndAlpha) around
+        // the center over that share of a turn, starting Lead turns before the line.
+        struct ArcLine {
+            float Radius{ 0.0f };
+            float HalfWidth{ 0.0f };
+            float Sweep{ 0.0f };
+            float Span{ 0.0f };
+            float Lead{ 0.0f };
+            float EndAlpha{ 1.0f };
+            std::uint32_t EndColor{ 0 };
+        };
+        ArcLine Arc{};
+
         Instance44(Vec2 pos,
             Vec2 scale,
             float rotation,

@@ -10,6 +10,8 @@
 #include "Serialization/Path.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -487,6 +489,54 @@ TEST_CASE("Async font preparation reads and rasterizes on a worker without a ren
 	CHECK(Font::PrepareFromFile(Path::ToUtf8(path) + ".missing", 32.0f) == nullptr);
 }
 
+TEST_CASE("Text outlines are equally wide on every side and round at corners") {
+	// A square with sides at 30 and 50, grown by 6.5: its edges move by 6.5, its corners stay within 6.5.
+	std::vector<uint8_t> square(80 * 80, 0), grown;
+	for (int y = 30; y < 50; ++y) for (int x = 30; x < 50; ++x) square[size_t(y) * 80 + x] = 255;
+	FontRaster::Grow(square, 80, 80, 6.5f, grown);
+	float worst = 0.0f;
+	for (int y = 0; y < 80; ++y) {
+		for (int x = 0; x < 80; ++x) {
+			const float dx = std::max({ 30.0f - (x + 0.5f), (x + 0.5f) - 50.0f, 0.0f }), dy = std::max({ 30.0f - (y + 0.5f), (y + 0.5f) - 50.0f, 0.0f });
+			const float expected = std::clamp(6.5f + 0.5f - std::sqrt(dx * dx + dy * dy), 0.0f, 1.0f);
+			worst = std::max(worst, std::abs(expected - grown[size_t(y) * 80 + x] / 255.0f));
+		}
+	}
+	// Corners measure from the pixel center instead of the corner itself, a fifth of a pixel at most.
+	CHECK(worst < 0.25f);
+	CHECK(grown[40 * 80 + 23] == doctest::Approx(128).epsilon(0.02));
+	CHECK(grown[23 * 80 + 40] == doctest::Approx(128).epsilon(0.02));
+
+	// A real letter: the outline's ink ends the radius away from the letter's ink on all four sides, at every size.
+	const auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	const auto bytes = File::ReadAllBytes(Path::ToUtf8(root / "Funke-Runtime" / "FunkeAssets" / "Fonts" / "IBMPlexSansCondensed-Regular.ttf"));
+	REQUIRE_FALSE(bytes.empty());
+	const auto extents = [](const FontRaster::Glyph& g) {
+		// Edges to a fraction of a pixel, from the strongest coverage in each border row and column.
+		std::array<float, 4> e{ 1e9f, 1e9f, -1e9f, -1e9f };
+		for (int y = 0; y < g.Height; ++y) for (int x = 0; x < g.Width; ++x) {
+			const float a = g.Bitmap[size_t(y) * g.Width + x] / 255.0f;
+			if (a <= 0.02f) continue;
+			const float px = g.Metrics.XOffset + x, py = g.Metrics.YOffset + y;
+			e = { std::min(e[0], px + 1 - a), std::min(e[1], py + 1 - a), std::max(e[2], px + a), std::max(e[3], py + a) };
+		}
+		return e;
+	};
+	FontRaster::Glyph probe;
+	REQUIRE(FontRaster::Rasterize(bytes, 256.0f, 'H', probe));
+	Font font;
+	REQUIRE(font.LoadWithoutAtlas("test", std::make_shared<const std::vector<uint8_t>>(bytes), 32.0f));
+	const uint32_t letter = font.GetGlyphIndex('H');
+	for (const float size : { 20.0f, 40.0f, 96.0f }) {
+		FontRaster::Glyph fill, outline;
+		REQUIRE(FontRaster::RasterizeGlyphIndex(bytes, size, letter, fill));
+		REQUIRE(FontRaster::RasterizeOutline(bytes, size, letter, false, 3.0f, outline));
+		const auto a = extents(fill), b = extents(outline);
+		for (int side = 0; side < 4; ++side) CHECK(std::abs(std::abs(b[side] - a[side]) - 3.0f) < 0.3f);
+	}
+	CHECK_FALSE(FontRaster::RasterizeOutline(bytes, 32.0f, letter, false, 0.0f, probe));
+}
+
 TEST_CASE("Unicode font rasterization uses real glyph metrics and a visible missing glyph") {
 	const auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
 	const auto path = root / "Funke-Runtime" / "FunkeAssets" / "Fonts" / "IBMPlexSansCondensed-Regular.ttf";
@@ -627,4 +677,19 @@ TEST_CASE("Font source cache replaces paths and invalidates changed files") {
 	FontRaster::Glyph glyph;
 	CHECK(FontRaster::Rasterize(*first, 32.0f, 'A', glyph));
 	CHECK(FontRaster::Rasterize(*second, 32.0f, 'A', glyph));
+}
+
+TEST_CASE("Text layout cache keeps a screen full of labels") {
+	int builds = 0;
+	auto build = [&](TextLayout::Layout& layout) {
+		++builds;
+		layout.Glyphs.assign(12, TextLayout::Glyph{ 0, 1, 2, 0, 0, 0, 1, 1, 17 });
+	};
+	const TextLayout::Settings settings;
+	TextLayout::Cache cache;
+	constexpr int k_Labels = 3000;
+	for (int frame = 0; frame < 2; ++frame) {
+		for (int i = 0; i < k_Labels; ++i) cache.Get(17, "Label " + std::to_string(i), settings, build);
+	}
+	CHECK(builds == k_Labels);
 }

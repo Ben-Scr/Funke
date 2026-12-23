@@ -56,7 +56,7 @@ project "Funke-Editor-Tests"
         path.join(ROOT_DIR, "Funke-EditorCore/src/Undo/StructureEditCommand.cpp"),
         path.join(ROOT_DIR, "Funke-EditorCore/src/Undo/StructureReferenceSnapshot.cpp"),
         path.join(ROOT_DIR, "Funke-EditorCore/src/Scripting/NativeScriptFieldProperties.cpp"),
-        -- The Funke UI Editor's gizmo math (pure glm).
+        -- The Funke Editor's gizmo math (pure glm).
         path.join(ROOT_DIR, "Funke-UIEditor/src/Gizmo.cpp"),
         -- `funke schema scene` / `funke validate` key sets, checked against a loaded package's components.
         path.join(ROOT_DIR, "Funke-CLI/src/Commands/SceneSchema.cpp"),

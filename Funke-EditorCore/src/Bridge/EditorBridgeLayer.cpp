@@ -164,7 +164,7 @@ namespace Funke {
 	}
 
 	void EditorBridgeLayer::OnEnginePaused() {
-		if (m_Job || m_Server.HasRequests() || m_QuitConfirmDelay >= 0.0f) KeepAwake(true);
+		if (m_Job || m_Server.HasRequests() || m_QuitConfirmDelay >= 0.0f || m_ShutdownDelay >= 0.0f) KeepAwake(true);
 	}
 
 	void EditorBridgeLayer::KeepAwake(bool needed) {
@@ -185,7 +185,8 @@ namespace Funke {
 		(void)app;
 		if (m_ShutdownDelay >= 0.0f) {
 			m_ShutdownDelay -= dt;
-			if (m_ShutdownDelay <= 0.0f) { Application::RequestQuit(); return; }
+			// The test editor is disposable: a request would stop at the unsaved changes dialog.
+			if (m_ShutdownDelay <= 0.0f) { Application::Quit(); return; }
 		}
 		if (m_QuitConfirmDelay >= 0.0f) {
 			m_QuitConfirmDelay -= dt;
@@ -222,7 +223,7 @@ namespace Funke {
 		// A minimized editor would otherwise sleep before it gets to close.
 		if (m_QuitAwakeSeconds > 0.0f) m_QuitAwakeSeconds -= dt;
 		if (m_Job || Clock::now() - m_LastRequest < std::chrono::seconds(2)) app.RequestIdleWait(0);
-		KeepAwake(m_Job.has_value() || m_Server.HasRequests() || m_QuitConfirmDelay >= 0.0f || m_QuitAwakeSeconds > 0.0f);
+		KeepAwake(m_Job.has_value() || m_Server.HasRequests() || m_QuitConfirmDelay >= 0.0f || m_ShutdownDelay >= 0.0f || m_QuitAwakeSeconds > 0.0f);
 		if (m_KeptAwake) {
 			// Nothing presents (and so nothing waits for vsync) while minimized; hold the loop near 60 fps.
 			const Clock::time_point next = m_LastAwakeFrame + std::chrono::microseconds(16667);

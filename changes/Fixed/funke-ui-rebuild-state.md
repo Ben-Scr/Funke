@@ -1,0 +1,1 @@
+- Funke.UI keeps gestures and text intact when the interface is rebuilt meanwhile: a toggle's knob held by the pointer stays with its toggle (the drag could move another widget), a rich text field takes a link's new address, and a focused multiline field no longer jumps back to its caret. Clicking a content-sized multiline field while composing text (IME) no longer throws.

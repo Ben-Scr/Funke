@@ -8,6 +8,7 @@
 #include <webgpu/webgpu_cpp.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -146,7 +147,12 @@ namespace Funke::WebGPUBackend {
 	};
 
 	// Returns Valid=false on failure — caller must skip submit rather than open a pass on a null view.
-	CurrentTargetInfo BeginRenderToCurrentTarget();
+	// keepQueued: the caller adds to the queued pass (below) or does not touch the target.
+	CurrentTargetInfo BeginRenderToCurrentTarget(bool keepQueued = false);
+
+	// A pass a renderer holds back for the target with this colour view. `encode` runs before the commands are submitted
+	// (targetUsed false) and before anything else draws into the target (true). A null view ends it.
+	void SetQueuedPass(const wgpu::TextureView& colorView, std::function<void(bool targetUsed)> encode);
 
 	// MUST be called after BeginRenderPass on every engine pass (WebGPU viewport is per-pass).
 	// Do NOT call from ImGui passes — ImGui drives its own viewport per draw command.

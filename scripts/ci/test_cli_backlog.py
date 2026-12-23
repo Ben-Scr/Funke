@@ -62,6 +62,19 @@ class CliBacklogTests(unittest.TestCase):
         self.command("validate", expected=1)
         self.assertEqual(self.snapshot(), before)
 
+    def test_validate_accepts_every_playable_clip_format(self):
+        scene = json.loads(self.scene.read_text(encoding="utf-8"))
+        for index, extension in enumerate(("wav", "mp3", "ogg", "flac", "png")):
+            guid = str(7000000000000000001 + index)
+            clip = self.project / "Assets" / f"Clip.{extension}"
+            clip.write_bytes(b"")
+            Path(f"{clip}.meta").write_text(json.dumps({"uuid": guid}), encoding="utf-8")
+            scene["entities"][0]["AudioSource"] = {"clipAsset": guid}
+            self.scene.write_text(json.dumps(scene), encoding="utf-8")
+            with self.subTest(extension=extension):
+                result = self.command("validate", expected=int(extension == "png"))
+                self.assertEqual("is not a .anim or audio file" in result.stdout + result.stderr, extension == "png")
+
     def test_prefab_revert_accepts_both_option_forms_and_option_before_positionals(self):
         self.command("prefab", "create", "SampleScene", "Camera", "Assets/Camera.prefab")
         options = (

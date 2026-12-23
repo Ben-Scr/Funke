@@ -845,7 +845,7 @@ namespace Funke::UI::Kit {
 		Notify();
 	}
 
-	void TreeView::CommitRename(Document& document) {
+	void TreeView::CommitRename(Document& document, bool focusRow) {
 		if (m_Renaming.empty()) return;
 		std::string_view text;
 		if (document.GetText(RenameKey(), text)) m_RenameText = text;
@@ -856,7 +856,8 @@ namespace Funke::UI::Kit {
 			m_FlatDirty = true;
 			if (NodeRenamed) NodeRenamed(node->Key, node->Label);
 		}
-		if (node) {
+		// A click elsewhere ends the rename too; what it focused keeps the focus.
+		if (node && focusRow) {
 			const auto it = std::find(m_Visible.begin(), m_Visible.end(), node);
 			if (it != m_Visible.end()) m_FocusRow = int(it - m_Visible.begin());
 		}
@@ -887,7 +888,7 @@ namespace Funke::UI::Kit {
 		if (e.Id == RenameKey()) {
 			std::string_view text;
 			if (e.Type == EventType::Edited && document.GetText(e.Id, text)) m_RenameText = text;
-			else if (e.Type == EventType::Submitted || e.Type == EventType::Blur) CommitRename(document);
+			else if (e.Type == EventType::Submitted || e.Type == EventType::Blur) CommitRename(document, e.Type == EventType::Submitted);
 			return true;
 		}
 		const int row = RowOf(e.Id), arrow = RowOfPart(e.Id, 2), action = RowOfPart(e.Id, 10);

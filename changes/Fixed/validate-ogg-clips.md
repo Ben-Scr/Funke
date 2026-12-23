@@ -1,0 +1,1 @@
+- **`funke validate` accepts `.ogg` sounds.** An `AudioSource` with an Ogg Vorbis clip was reported as "is not a .anim or audio file" although the engine plays it.

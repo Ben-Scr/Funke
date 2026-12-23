@@ -311,7 +311,8 @@ internal static partial class ScriptInstanceManager
     // phase matches the native CollisionPhase3D: 0 = Enter, 1 = Stay, 2 = Exit.
     [UnmanagedCallersOnly]
     public static void InvokeCollision3D(int handle, int phase, int isTrigger, ulong selfEntityId, ulong otherEntityId,
-        float contactX, float contactY, float contactZ, float normalX, float normalY, float normalZ)
+        float contactX, float contactY, float contactZ, float normalX, float normalY, float normalZ,
+        float relativeVelocityX, float relativeVelocityY, float relativeVelocityZ)
     {
         if (!s_Instances.TryGetValue(handle, out var data)) return;
 
@@ -320,7 +321,8 @@ internal static partial class ScriptInstanceManager
         try
         {
             var collision = new Collision3D(selfEntityId, otherEntityId,
-                new Vector3(contactX, contactY, contactZ), new Vector3(normalX, normalY, normalZ), trigger);
+                new Vector3(contactX, contactY, contactZ), new Vector3(normalX, normalY, normalZ),
+                new Vector3(relativeVelocityX, relativeVelocityY, relativeVelocityZ), trigger);
             switch (collisionPhase, trigger)
             {
                 case (CollisionPhase.Enter, false): data.Instance.OnCollisionEnter3D(collision); break;

@@ -541,9 +541,17 @@ fn fnk_setShadowSurface(normal: vec3<f32>, pixel: vec2<f32>) {
 	fnk_shadowSurface = vec4<f32>(normal, 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715)))));
 }
 
-fn fnk_shadowDisk(i: i32, count: i32) -> vec2<f32> {
-	let angle = f32(i) * 2.3999632 + fnk_shadowSurface.w;
-	return vec2<f32>(cos(angle), sin(angle)) * sqrt((f32(i) + 0.5) / f32(count));
+// Taps spiral outwards by the golden angle (2.3999632): turning the last direction needs no sine or cosine per tap.
+fn fnk_shadowTurn(d: vec2<f32>) -> vec2<f32> {
+	return vec2<f32>(d.x * -0.7373689 - d.y * 0.6754903, d.x * 0.6754903 + d.y * -0.7373689);
+}
+
+fn fnk_shadowTurn4(d: vec2<f32>) -> vec2<f32> {
+	return vec2<f32>(d.x * -0.9847135 - d.y * -0.1741818, d.x * -0.1741818 + d.y * -0.9847135);
+}
+
+fn fnk_softShadowTap(uv: vec2<f32>, offset: vec2<f32>, rect: vec4<f32>, texel: vec2<f32>, depth: f32, slope: vec2<f32>) -> f32 {
+	return textureSampleCompareLevel(fnk_shadowMap, fnk_shadowSampler, clamp(uv + offset * texel, rect.xy, rect.zw), depth + dot(slope, offset));
 }
 
 // Percentage-closer soft shadows: the mean depth of the blockers around the receiver sets the filter width, so an edge
@@ -566,25 +574,40 @@ fn fnk_softShadow(index: i32, uv: vec2<f32>, depth: f32) -> f32 {
 	let high = fnk_frame.fogParams.z > 1.5;
 	let searchCount = select(8, 16, high);
 	let size = vec2<f32>(textureDimensions(fnk_shadowMap));
+	let first = vec2<f32>(cos(fnk_shadowSurface.w), sin(fnk_shadowSurface.w));
 	var blockers = 0.0;
 	var blockerDepth = 0.0;
-	for (var i = 0; i < searchCount; i++) {
-		let offset = fnk_shadowDisk(i, searchCount) * search;
-		let tap = clamp(uv + offset * texel, rect.xy, rect.zw);
-		let caster = textureLoad(fnk_shadowMap, vec2<i32>(tap * size), 0);
-		if (caster < depth + dot(slope, offset)) {
-			blockers += 1.0;
-			blockerDepth += caster - dot(slope, offset);
-		}
+	// Four taps per round: the reads do not wait for each other.
+	let searchScale = search / sqrt(f32(searchCount));
+	var around = mat4x2<f32>(first, fnk_shadowTurn(first), fnk_shadowTurn(fnk_shadowTurn(first)), fnk_shadowTurn(fnk_shadowTurn(fnk_shadowTurn(first))));
+	for (var i = 0; i < searchCount; i += 4) {
+		let r = searchScale * sqrt(vec4<f32>(f32(i)) + vec4<f32>(0.5, 1.5, 2.5, 3.5));
+		let offsets = mat4x2<f32>(around[0] * r.x, around[1] * r.y, around[2] * r.z, around[3] * r.w);
+		let casters = vec4<f32>(
+			textureLoad(fnk_shadowMap, vec2<i32>(clamp(uv + offsets[0] * texel, rect.xy, rect.zw) * size), 0),
+			textureLoad(fnk_shadowMap, vec2<i32>(clamp(uv + offsets[1] * texel, rect.xy, rect.zw) * size), 0),
+			textureLoad(fnk_shadowMap, vec2<i32>(clamp(uv + offsets[2] * texel, rect.xy, rect.zw) * size), 0),
+			textureLoad(fnk_shadowMap, vec2<i32>(clamp(uv + offsets[3] * texel, rect.xy, rect.zw) * size), 0)) - slope * offsets;
+		let blocked = select(vec4<f32>(0.0), vec4<f32>(1.0), casters < vec4<f32>(depth));
+		blockers += dot(blocked, vec4<f32>(1.0));
+		blockerDepth += dot(blocked, casters);
+		around = mat4x2<f32>(fnk_shadowTurn4(around[0]), fnk_shadowTurn4(around[1]), fnk_shadowTurn4(around[2]), fnk_shadowTurn4(around[3]));
 	}
 	if (blockers < 0.5) { return 1.0; }
+	// The filter below is never wider than the search, so a spot whose every tap is blocked lies in full shadow.
+	if (blockers > f32(searchCount) - 0.5) { return 0.0; }
 	let radius = clamp((depth - blockerDepth / blockers) * params.w, 1.0, widest);
 	let count = select(16, 32, high);
+	let scale = radius / sqrt(f32(count));
+	var turned = mat4x2<f32>(first, fnk_shadowTurn(first), fnk_shadowTurn(fnk_shadowTurn(first)), fnk_shadowTurn(fnk_shadowTurn(fnk_shadowTurn(first))));
 	var sum = 0.0;
-	for (var i = 0; i < count; i++) {
-		let offset = fnk_shadowDisk(i, count) * radius;
-		let tap = clamp(uv + offset * texel, rect.xy, rect.zw);
-		sum += textureSampleCompareLevel(fnk_shadowMap, fnk_shadowSampler, tap, depth + dot(slope, offset));
+	for (var i = 0; i < count; i += 4) {
+		let r = scale * sqrt(vec4<f32>(f32(i)) + vec4<f32>(0.5, 1.5, 2.5, 3.5));
+		sum += fnk_softShadowTap(uv, turned[0] * r.x, rect, texel, depth, slope)
+			+ fnk_softShadowTap(uv, turned[1] * r.y, rect, texel, depth, slope)
+			+ fnk_softShadowTap(uv, turned[2] * r.z, rect, texel, depth, slope)
+			+ fnk_softShadowTap(uv, turned[3] * r.w, rect, texel, depth, slope);
+		turned = mat4x2<f32>(fnk_shadowTurn4(turned[0]), fnk_shadowTurn4(turned[1]), fnk_shadowTurn4(turned[2]), fnk_shadowTurn4(turned[3]));
 	}
 	return sum / f32(count);
 }
@@ -611,6 +634,7 @@ fn fnk_shadowCascade(index: i32, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 
 	return sum / 9.0;
 }
 
+)WGSL" R"WGSL(
 // Mirrors Lighting3D::SelectShadowCascade: the cascade ends at cascadeParams.z; its last tenth blends into the next.
 fn fnk_shadowFactor(worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
 	let range = length(worldPos - fnk_frame.relativeCameraPos.xyz);
@@ -626,13 +650,15 @@ fn fnk_shadowFactor(worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
 			break;
 		}
 	}
-	var visibility = fnk_shadowCascade(index, worldPos, normal);
+	var blend = 0.0;
 	if (index < last) {
 		let end = fnk_frame.cascadeParams[index].z;
-		let blend = clamp((range - end * 0.9) / (end * 0.1), 0.0, 1.0);
-		if (blend > 0.0) {
-			visibility = mix(visibility, fnk_shadowCascade(index + 1, worldPos, normal), blend);
-		}
+		blend = clamp((range - end * 0.9) / (end * 0.1), 0.0, 1.0);
+	}
+	// A loop, not two calls: the compiler would inline the whole filter twice.
+	var visibility = 0.0;
+	for (var i = 0; i < select(1, 2, blend > 0.0); i++) {
+		visibility += fnk_shadowCascade(index + i, worldPos, normal) * select(1.0 - blend, blend, i == 1);
 	}
 	let fade = smoothstep(maxRange * 0.85, maxRange, range);
 	return mix(visibility, 1.0, fade);
@@ -1741,6 +1767,31 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		}
 	}
 
+	namespace {
+		// Whether user code may sample the sun's shadow map at places other than the pixel being shaded.
+		bool ReadsSunShadowElsewhere(std::string_view code, ShaderTarget target) {
+			if (target == ShaderTarget::PostProcess) {
+				for (const std::string_view name : { "SunVisibility", "sceneShadow", "fnk_sunCascade" }) {
+					if (code.find(name) != std::string_view::npos) return true;
+				}
+				return false;
+			}
+			if (target != ShaderTarget::Mesh3D) return false;
+			for (const std::string_view name : { "fnk_shadowMap", "fnk_shadowCascade", "fnk_softShadow" }) {
+				if (code.find(name) != std::string_view::npos) return true;
+			}
+			// fnk_shadowFactor(in.relativePosition, ...) is the pixel itself.
+			constexpr std::string_view call = "fnk_shadowFactor(", own = ".relativePosition,";
+			for (size_t at = code.find(call); at != std::string_view::npos; at = code.find(call, at + 1)) {
+				const std::string_view argument = code.substr(at + call.size());
+				size_t name = 0;
+				while (name < argument.size() && (std::isalnum(static_cast<unsigned char>(argument[name])) || argument[name] == '_')) ++name;
+				if (argument.substr(name, own.size()) != own) return true;
+			}
+			return false;
+		}
+	}
+
 	int ShaderProperty::GetComponentCount() const {
 		switch (Type) {
 			case ShaderPropertyType::Float: return 1;
@@ -2006,6 +2057,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		}
 		description.CutsOut = description.Target == ShaderTarget::Mesh3D && !description.ReadsScene && !description.ReadsReflection
 			&& ContainsWord(code, "discard");
+		description.ReadsSunShadow = ReadsSunShadowElsewhere(code, description.Target);
 		if (FindFunction(code, "surface") == 0) {
 			error(0, "missing `fn surface(in: SurfaceInput) -> SurfaceOutput`");
 		}

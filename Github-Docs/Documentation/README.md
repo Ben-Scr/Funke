@@ -9,7 +9,7 @@ These guides follow the engine source in this checkout. Use the matching Git tag
 | I want to… | Read |
 | --- | --- |
 | Install or build the tools | [Windows installer](Editor/Installer.md), [Linux installer](../../installer/linux/README.md), [macOS installer](../../installer/macos/README.md), [build from source](../../README.md#build-from-source) |
-| Work on a scene | [Editor panels and shortcuts](Editor/Editor.md), [viewport rendering controls](Editor/View-Rendering.md), [interface icons](Editor/Interface-Icons.md), [Funke UI Editor (C++ shell on Funke.UI, in development)](Editor/UI-Editor.md) |
+| Work on a scene | [Editor panels and shortcuts](Editor/Editor.md), [viewport rendering controls](Editor/View-Rendering.md), [interface icons](Editor/Interface-Icons.md), [Funke Editor (C++ shell on Funke.UI, in development)](Editor/UI-Editor.md) |
 | Save changes and recover work | [Scene, asset and prefab history](Editor/Editor-State-Ownership.md), [prefab variants and overrides](Editor/Prefab-Variants.md) |
 | Work from a terminal or an AI agent | [CLI commands](Editor/Command-Line.md), [control an open Editor](Editor/Editor-Bridge.md), [MCP server for AI agents](Editor/MCP-Server.md) |
 | Export a game | [Build and ship](Editor/Building-and-Shipping.md), [validate assets before export](Editor/Build-Asset-Validation.md), [Android, iOS and Web packages](Editor/Platform-Packages.md) |

@@ -10,6 +10,8 @@
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
 
+#include <SDL3/SDL_events.h>
+
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -336,6 +338,41 @@ TEST_CASE("RunAutomation fires steps on the game clock, presses for one frame an
 	CHECK(RunAutomation::GetClockSeconds() == doctest::Approx(0.4));
 	RunAutomation::Reset();
 	CHECK_FALSE(RunAutomation::IsActive());
+}
+
+TEST_CASE("RunAutomation blocks real input devices only while a script owns the input") {
+	auto blocks = [](Uint32 type) {
+		SDL_Event event{};
+		event.type = type;
+		return RunAutomation::BlocksEvent(event);
+	};
+	RunAutomation::Options options;
+	options.Background = true;
+	RunAutomation::Configure(options);
+	CHECK_FALSE(blocks(SDL_EVENT_MOUSE_MOTION)); // a background editor stays usable by hand
+
+	const char* argv[] = { "Editor", "--scripted-input-only" };
+	RunAutomation::Configure(RunAutomation::ParseOptions(2, argv));
+	for (const Uint32 type : { SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_WHEEL,
+		SDL_EVENT_KEY_DOWN, SDL_EVENT_TEXT_INPUT, SDL_EVENT_FINGER_DOWN }) CHECK(blocks(type));
+	CHECK_FALSE(blocks(SDL_EVENT_WINDOW_CLOSE_REQUESTED));
+	CHECK_FALSE(blocks(SDL_EVENT_QUIT));
+
+	TempDir temp;
+	const std::string path = Path::ToUtf8(temp.Root / "run.json");
+	auto runScript = [&](const char* json) {
+		REQUIRE(File::WriteAllText(path, json));
+		RunAutomation::Options script;
+		script.InputScriptPath = path;
+		RunAutomation::Configure(script);
+	};
+	runScript(R"({ "steps": [ { "frame": 0, "key": "W" } ] })");
+	CHECK(blocks(SDL_EVENT_MOUSE_MOTION));
+	for (int frame = 0; frame < 3; ++frame) { RunAutomation::BeginFrame(true); RunAutomation::EndFrame(0.1f); }
+	CHECK_FALSE(blocks(SDL_EVENT_MOUSE_MOTION)); // finished: the player takes over
+	runScript(R"({ "steps": [ { "frame": 0, "log": "no input in here" } ] })");
+	CHECK_FALSE(blocks(SDL_EVENT_MOUSE_MOTION));
+	RunAutomation::Reset();
 }
 
 TEST_CASE("RunAutomation --background alone keeps the game clock real-time") {

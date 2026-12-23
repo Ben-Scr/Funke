@@ -21,6 +21,13 @@ namespace Funke::UI::PathShape {
 	// path units of the true curve. Returns false on malformed data, keeping what parsed before the error.
 	bool Parse(std::string_view data, Outline& out, float tolerance = .25f);
 
+	// A path that is nothing but one circular arc ("M x y A r r ..."), or a whole circle, with moves before it allowed:
+	// dials, gauges and progress rings. Hosts draw its stroke directly instead of rasterizing it for every value.
+	// Degrees run clockwise from Start (0 points right); Sweep is 0 to 360. Centered: the bounds' center, which conic
+	// gradients turn around, is the arc's own.
+	struct ArcLine { float X = 0, Y = 0, Radius = 0, Start = 0, Sweep = 0; bool Centered = false; };
+	bool ParseArc(std::string_view data, ArcLine& arc);
+
 	struct Style {
 		// 0xRRGGBBAA; zero draws no fill or no stroke.
 		uint32_t Fill = 0, FillEnd = 0;

@@ -13,6 +13,7 @@
 #include "Systems/AudioUpdateSystem.hpp"
 
 #if FUNKE_WITH_3D
+#include "Components/General/Transform2DComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
 #include "Components/Graphics/Camera3DComponent.hpp"
 #include "Systems/Transform3DHierarchySystem.hpp"
@@ -376,6 +377,39 @@ TEST_CASE("A queued one-shot takes volume changes and can be cancelled before it
 	}
 }
 
+TEST_CASE("A source paused before its first mixed frame is paused") {
+	AudioConcurrencyScope audio;
+	REQUIRE(AudioManager::Initialize());
+	AudioSourceComponent source(audio.Load("FunkeAudioPauseAtOnce.wav", 48000));
+	source.Play();
+	source.Pause();
+	CHECK_FALSE(source.IsPlaying());
+	CHECK(source.IsPaused());
+	source.Resume();
+	CHECK(source.IsPlaying());
+	CHECK_FALSE(source.IsPaused());
+}
+
+TEST_CASE("The purge after a scene change keeps clips of unfinished one-shots") {
+	AudioConcurrencyScope audio;
+	REQUIRE(AudioManager::Initialize());
+	const AudioHandle playing = audio.Load("FunkeAudioPurgePlaying.wav", 4096);
+	const AudioHandle queued = audio.Load("FunkeAudioPurgeQueued.wav", 4096);
+	const AudioHandle unused = audio.Load("FunkeAudioPurgeUnused.wav", 4096);
+	const AudioManager::OneShotId id = AudioManager::PlayOneShot(playing);
+	REQUIRE(AudioManager::PlayOneShot(queued) != 0);
+	REQUIRE(AudioManager::GetQueuedSoundCount() == 1);
+
+	CHECK(AudioManager::PurgeUnreferenced() == 1);
+	CHECK_FALSE(AudioManager::IsAudioLoaded(unused));
+	CHECK(AudioManager::IsOneShotActive(id));
+
+	AudioManager::StopAllOneShots();
+	CHECK_FALSE(AudioManager::IsOneShotActive(id));
+	CHECK(AudioManager::GetQueuedSoundCount() == 0);
+	CHECK(AudioManager::PurgeUnreferenced() == 2);
+}
+
 TEST_CASE("Unloading a clip ends its one-shot ids") {
 	AudioConcurrencyScope audio;
 	REQUIRE(AudioManager::Initialize());
@@ -670,6 +704,32 @@ TEST_CASE("The audio listener follows the main Camera3D") {
 	CHECK(listener.Up.y == doctest::Approx(1.0f).epsilon(1e-4));
 	// A sound further down -Z is now on the listener's right.
 	CHECK(AudioSpatial::Pan(listener, { 1.0f, 2.0f, -10.0f }, 1.0f) == doctest::Approx(1.0f).epsilon(1e-4));
+}
+
+TEST_CASE("A spatial AudioSource that awakes before the hierarchy pass starts at its current position") {
+	auto scene = Scene::CreateDetachedScene("SpatialAudioAwake");
+	Entity parent = scene->CreateEmptyEntity();
+	parent.AddComponent<Transform3DComponent>().Position = { 10.0f, 0.0f, 0.0f };
+	Entity child = scene->CreateEmptyEntity();
+	child.AddComponent<Transform3DComponent>().Position = { 0.0f, 2.0f, 0.0f };
+	child.SetParent(parent);
+	auto& audio = child.AddComponent<AudioSourceComponent>();
+	audio.SetSpatial(true);
+	AudioUpdateSystem::PlayOnAwake(scene->GetRegistry(), child.GetHandle(), audio);
+	CHECK(audio.GetWorldPosition().x == doctest::Approx(10.0f));
+	CHECK(audio.GetWorldPosition().y == doctest::Approx(2.0f));
+#if FUNKE_WITH_2D
+	Entity parent2D = scene->CreateEntity("Parent");
+	Entity child2D = scene->CreateEntity("Child");
+	child2D.SetParent(parent2D);
+	parent2D.GetComponent<Transform2DComponent>().SetPosition({ 10.0f, 0.0f });
+	child2D.GetComponent<Transform2DComponent>().SetPosition({ 0.0f, 2.0f });
+	auto& audio2D = child2D.AddComponent<AudioSourceComponent>();
+	audio2D.SetSpatial(true);
+	AudioUpdateSystem::PlayOnAwake(scene->GetRegistry(), child2D.GetHandle(), audio2D);
+	CHECK(audio2D.GetWorldPosition().x == doctest::Approx(10.0f));
+	CHECK(audio2D.GetWorldPosition().y == doctest::Approx(2.0f));
+#endif
 }
 
 TEST_CASE("Spatial AudioSources take their entity's position and velocity") {

@@ -46,6 +46,8 @@ namespace Funke {
 
 	void ParticleSystem3DComponent::ResetSimulation() {
 		m_Particles.clear();
+		m_Events.clear();
+		m_NextQuery = 0;
 		m_Gpu.Steps.clear();
 		m_Gpu.Cohorts.clear();
 		m_Gpu.Tail = m_Gpu.Head;
@@ -63,11 +65,14 @@ namespace Funke {
 		EmitInternal(ParticleQualityPolicy::ScaleCount(count, quality), quality);
 	}
 
-	void ParticleSystem3DComponent::Simulate(float deltaTime, const glm::mat4& emitterWorld, ParticleQualityLevel quality) {
+	void ParticleSystem3DComponent::Simulate(float deltaTime, const glm::mat4& emitterWorld, ParticleQualityLevel quality,
+		const ParticleCollisionQuery3D* query) {
 		m_EmitterWorld = emitterWorld;
 		SyncSimulationMode();
+		m_EventLimit = static_cast<size_t>(static_cast<float>(k_MaxEventsPerUpdate) * ParticleQualityPolicy::Density(quality));
 		if (quality == ParticleQualityLevel::Off) {
 			m_Particles.clear();
+			m_Events.clear();
 			RetireGpu(0);
 			m_EmitAccumulator = 0.0f;
 			return;
@@ -142,8 +147,114 @@ namespace Funke {
 			integrate(0, m_Particles.size());
 		}
 
+		if (Collision != ParticleCollision3D::Off) Collide(gravity, deltaTime, quality, query);
+
+		if (OnDeath.Target != entt::null) {
+			const bool local = SimulationSpace == ParticleSpace3D::Local;
+			for (const Particle& particle : m_Particles) {
+				if (particle.LifeTime > 0.0f) continue;
+				Raise(ParticleEvent3D::Death, particle, local ? Vec3(m_EmitterWorld * glm::vec4(particle.Position, 1.0f)) : particle.Position,
+					local ? glm::mat3(m_EmitterWorld) * particle.Velocity : particle.Velocity);
+			}
+		}
 		m_Particles.erase(std::remove_if(m_Particles.begin(), m_Particles.end(),
 			[](const Particle& p) { return p.LifeTime <= 0.0f; }), m_Particles.end());
+	}
+
+	void ParticleSystem3DComponent::Raise(ParticleEvent3D event, const Particle& particle, const Vec3& position, const Vec3& direction) {
+		if (GetSubEmitter(event).Target == entt::null || particle.Generation >= k_MaxSubEmitterGeneration || m_Events.size() >= m_EventLimit) return;
+		const float length = glm::length(direction);
+		m_Events.push_back({ event, particle.Generation, position, length > 1e-6f ? direction / length : Vec3(0.0f, 1.0f, 0.0f), particle.Color });
+	}
+
+	void ParticleSystem3DComponent::Collide(const Vec3& gravity, float deltaTime, ParticleQualityLevel quality, const ParticleCollisionQuery3D* query) {
+		const size_t count = m_Particles.size();
+		if (count == 0) return;
+		const bool local = SimulationSpace == ParticleSpace3D::Local;
+		const glm::mat3 basis = local ? glm::mat3(m_EmitterWorld) : glm::mat3(1.0f);
+		if (local && std::abs(glm::determinant(basis)) <= 1e-12f) return;
+		const glm::mat3 inverseBasis = local ? glm::inverse(basis) : basis;
+		const Vec3 origin = local ? Vec3(m_EmitterWorld[3]) : Vec3(0.0f);
+		// Below this speed a particle rests: gravity alone rebuilds it every update.
+		const float restSpeed = glm::length(basis * gravity) * deltaTime * 2.0f + 1e-3f;
+
+		auto respond = [&](Particle& particle, const Vec3& position, const Vec3& velocity, const Vec3& normal) {
+			const float into = glm::dot(velocity, normal);
+			Vec3 reflected = velocity;
+			if (into < 0.0f) {
+				const float away = -into * std::clamp(Bounce, 0.0f, 1.0f);
+				reflected = (velocity - normal * into) * (1.0f - std::clamp(Friction, 0.0f, 1.0f)) + normal * (away > restSpeed ? away : 0.0f);
+			}
+			particle.Position = inverseBasis * (position - origin);
+			particle.Velocity = inverseBasis * reflected;
+			if (!std::exchange(particle.Touching, true)) Raise(ParticleEvent3D::Collision, particle, position, normal);
+			if (DieOnCollision) particle.LifeTime = 0.0f;
+		};
+
+		if (Collision == ParticleCollision3D::Plane) {
+			const float length = glm::length(PlaneNormal);
+			if (length <= 1e-6f) return;
+			const Vec3 normal = PlaneNormal / length;
+			for (Particle& particle : m_Particles) {
+				if (particle.LifeTime <= 0.0f) continue;
+				const Vec3 position = basis * particle.Position + origin;
+				const float depth = glm::dot(position - PlanePoint, normal) - particle.Size * CollisionRadius;
+				if (depth > 0.0f) {
+					if (depth > particle.Size * 0.01f) particle.Touching = false;
+					continue;
+				}
+				respond(particle, position - normal * depth, basis * particle.Velocity, normal);
+			}
+			return;
+		}
+
+		if (!query || !query->Cast) return;
+		size_t budget = std::min<size_t>(count, static_cast<size_t>(std::ceil(static_cast<float>(MaxCollisionQueries) * ParticleQualityPolicy::Density(quality))));
+		if (query->Remaining) budget = std::min<size_t>(budget, *query->Remaining);
+		if (m_NextQuery >= count) m_NextQuery = 0;
+		size_t used = 0;
+		for (size_t visited = 0; visited < count && used < budget; ++visited) {
+			Particle& particle = m_Particles[m_NextQuery];
+			m_NextQuery = m_NextQuery + 1 == count ? 0 : m_NextQuery + 1;
+			const Vec3 position = basis * particle.Position + origin;
+			const Vec3 move = position - particle.Tested;
+			const float distance = glm::length(move);
+			if (distance <= 1e-6f) continue;
+			const float radius = std::max(particle.Size * CollisionRadius, 1e-3f);
+			++used;
+			ParticleHit3D hit;
+			if (query->Cast(query->User, particle.Tested, position + move * (radius / distance), hit)) {
+				respond(particle, hit.Point + hit.Normal * radius, basis * particle.Velocity, hit.Normal);
+				particle.Tested = basis * particle.Position + origin;
+			}
+			else {
+				particle.Touching = false;
+				particle.Tested = position;
+			}
+		}
+		if (query->Remaining) *query->Remaining -= static_cast<uint32_t>(used);
+	}
+
+	void ParticleSystem3DComponent::EmitFromEvent(const ParticleEventRecord3D& event, size_t count, ParticleQualityLevel quality) {
+		if (quality == ParticleQualityLevel::Off || count == 0) return;
+		m_IsSubEmitter = true;
+		m_IsSimulating = true;
+		SyncSimulationMode();
+		const Vec3 up = event.Direction;
+		const Vec3 side = glm::normalize(glm::cross(std::abs(up.y) < 0.99f ? Vec3(0.0f, 1.0f, 0.0f) : Vec3(1.0f, 0.0f, 0.0f), up));
+		const glm::mat4 pose(glm::vec4(side, 0.0f), glm::vec4(up, 0.0f), glm::vec4(glm::cross(side, up), 0.0f), glm::vec4(event.Position, 1.0f));
+
+		const glm::mat4 emitter = std::exchange(m_EmitterWorld, pose);
+		const size_t first = m_Particles.size();
+		EmitInternal(ParticleQualityPolicy::ScaleCount(count, quality), quality, static_cast<uint8_t>(event.Generation + 1));
+		m_EmitterWorld = emitter;
+		if (SimulationSpace != ParticleSpace3D::Local || std::abs(glm::determinant(glm::mat3(emitter))) <= 1e-12f) return;
+		// EmitInternal left them relative to the event's pose.
+		const glm::mat4 toLocal = glm::inverse(emitter) * pose;
+		for (Particle& particle : std::span(m_Particles).subspan(first)) {
+			particle.Position = Vec3(toLocal * glm::vec4(particle.Position, 1.0f));
+			particle.Velocity = glm::mat3(toLocal) * particle.Velocity;
+		}
 	}
 
 	uint32_t ParticleSystem3DComponent::GetGpuSlotLimit() noexcept { return g_GpuSlotLimit.load(std::memory_order_relaxed); }
@@ -291,7 +402,7 @@ namespace Funke {
 		steps.resize(kept);
 	}
 
-	void ParticleSystem3DComponent::EmitInternal(size_t count, ParticleQualityLevel quality) {
+	void ParticleSystem3DComponent::EmitInternal(size_t count, ParticleQualityLevel quality, uint8_t generation) {
 		const uint32_t maxParticles = ParticleQualityPolicy::EffectiveLimit(MaxParticles, quality);
 		if (m_Gpu.Active) {
 			EmitGpu(count, maxParticles);
@@ -358,6 +469,9 @@ namespace Funke {
 			particle.Color = particle.StartColor;
 			if (ScaleOverLifetimeEnabled) particle.Size = particle.StartSize * ScaleOverLifetime.Evaluate(0.0f);
 			if (ColorOverLifetimeEnabled) particle.Color = particle.StartColor * ColorOverLifetime.Evaluate(0.0f);
+			particle.Generation = generation;
+			particle.Tested = world ? particle.Position : Vec3(m_EmitterWorld * glm::vec4(particle.Position, 1.0f));
+			if (OnBirth.Target != entt::null) Raise(ParticleEvent3D::Birth, particle, particle.Tested, world ? particle.Velocity : basis * particle.Velocity);
 			m_Particles.push_back(particle);
 		}
 	}

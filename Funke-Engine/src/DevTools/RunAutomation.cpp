@@ -146,6 +146,7 @@ namespace Funke {
 			bool FrameActive = false;
 			bool ExecRan = false;
 			bool WarnedHeadless = false;
+			bool ScriptOwnsInput = false; // an input script with input steps is still running
 		};
 		State g_State;
 
@@ -182,6 +183,19 @@ namespace Funke {
 			return { normalized.x * static_cast<float>(width), normalized.y * static_cast<float>(height) };
 		}
 
+		// Marks an event as ours, so BlocksEvent can tell it from the real device's.
+		constexpr Uint32 k_ScriptedEventTag = 0x464E4B45;
+
+		void PushScripted(SDL_Event& event) {
+			event.common.reserved = k_ScriptedEventTag;
+			SDL_PushEvent(&event);
+		}
+
+		bool IsInputStep(RunAutomation::Step::Kind kind) {
+			using Kind = RunAutomation::Step::Kind;
+			return kind != Kind::Command && kind != Kind::Screenshot && kind != Kind::Log && kind != Kind::Quit;
+		}
+
 		void PushKey(SDL_Window* window, int keyCode, bool down) {
 			const int scancode = SDLInputMapping::ScancodeFromKeyCode(keyCode);
 			if (scancode < 0) return;
@@ -192,7 +206,7 @@ namespace Funke {
 			event.key.scancode = static_cast<SDL_Scancode>(scancode);
 			event.key.key = SDL_GetKeyFromScancode(event.key.scancode, SDL_KMOD_NONE, false);
 			event.key.down = down;
-			SDL_PushEvent(&event);
+			PushScripted(event);
 		}
 
 		void PushMouseMove(SDL_Window* window, Vec2 normalized) {
@@ -203,7 +217,7 @@ namespace Funke {
 			event.motion.windowID = SDL_GetWindowID(window);
 			event.motion.x = pixels.x;
 			event.motion.y = pixels.y;
-			SDL_PushEvent(&event);
+			PushScripted(event);
 		}
 
 		void PushMouseButton(SDL_Window* window, int button, Vec2 normalized, bool down) {
@@ -223,7 +237,7 @@ namespace Funke {
 			else {
 				SDL_GetMouseState(&event.button.x, &event.button.y);
 			}
-			SDL_PushEvent(&event);
+			PushScripted(event);
 		}
 
 		void PushTouch(SDL_Window* window, int64_t finger, Vec2 normalized, SDL_EventType type) {
@@ -236,7 +250,7 @@ namespace Funke {
 			event.tfinger.x = std::clamp(normalized.x, 0.0f, 1.0f);
 			event.tfinger.y = std::clamp(normalized.y, 0.0f, 1.0f);
 			event.tfinger.pressure = type == SDL_EVENT_FINGER_UP ? 0.0f : 1.0f;
-			SDL_PushEvent(&event);
+			PushScripted(event);
 
 			// A real touch screen's first finger also drives the mouse (SDL's touch emulation), which is what UI
 			// buttons and scroll views listen to; pushed finger events skip that emulation, so mirror it here.
@@ -290,7 +304,7 @@ namespace Funke {
 					SDL_Event event{}; event.type = SDL_EVENT_MOUSE_WHEEL;
 					event.wheel.windowID = SDL_GetWindowID(window);
 					event.wheel.x = step.Delta.x; event.wheel.y = step.Delta.y;
-					SDL_PushEvent(&event);
+					PushScripted(event);
 				}
 				break;
 			case Kind::Preedit:
@@ -308,7 +322,7 @@ namespace Funke {
 					event.text.windowID = SDL_GetWindowID(window);
 					event.text.text = g_QueuedText.back().c_str();
 				}
-				SDL_PushEvent(&event);
+				PushScripted(event);
 				break;
 			}
 			case Kind::Drop: {
@@ -322,7 +336,7 @@ namespace Funke {
 					event.drop.x = pixels.x;
 					event.drop.y = pixels.y;
 					event.drop.data = data;
-					SDL_PushEvent(&event);
+					PushScripted(event);
 				};
 				if (step.Code == 2) { push(SDL_EVENT_DROP_COMPLETE, nullptr); break; }
 				push(SDL_EVENT_DROP_BEGIN, nullptr);
@@ -716,6 +730,7 @@ namespace Funke {
 			const std::string_view arg(argv[i]);
 			std::string value;
 			if (arg == "--background") options.Background = true;
+			else if (arg == "--scripted-input-only") options.ScriptedInputOnly = true;
 			else if (arg == "--sound") options.Sound = true;
 			else if (arg == "--mute") options.Mute = true;
 			// An empty --prefs-profile= turns a build's isolated profile off: that is a player's run.
@@ -798,6 +813,8 @@ namespace Funke {
 		g_State.Done.assign(g_State.Steps.size(), false);
 		g_State.Active = !g_State.Steps.empty() || g_State.FixedStep > 0.0f || !options.Exec.empty();
 		g_State.Background = options.Background;
+		g_State.ScriptOwnsInput = std::any_of(g_State.Steps.begin(), g_State.Steps.end(),
+			[](const Step& step) { return IsInputStep(step.Type); });
 		if (g_State.Background) {
 			SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
 			SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, "0");
@@ -819,6 +836,19 @@ namespace Funke {
 	bool RunAutomation::IsBackground() { return g_State.Background; }
 	bool RunAutomation::IsAutomatedRun() { return g_State.Active || g_State.Background || g_State.Options.PrefsProfile; }
 	bool RunAutomation::IsMuted() { return g_State.Options.Mute || (IsAutomatedRun() && !g_State.Options.Sound); }
+	bool RunAutomation::IgnoresDeviceInput() { return g_State.Options.ScriptedInputOnly || g_State.ScriptOwnsInput; }
+	bool RunAutomation::BlocksEvent(const SDL_Event& event) {
+		if (!IgnoresDeviceInput() || event.common.reserved == k_ScriptedEventTag) return false;
+		switch (event.type) {
+		case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
+		case SDL_EVENT_TEXT_EDITING: case SDL_EVENT_TEXT_INPUT:
+		case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: case SDL_EVENT_MOUSE_WHEEL:
+		case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED:
+			return true;
+		default:
+			return false;
+		}
+	}
 	float RunAutomation::GetFixedStep() { return g_State.FixedStepOverride > 0.0f ? g_State.FixedStepOverride : g_State.FixedStep; }
 	double RunAutomation::GetClockSeconds() { return g_State.ClockSeconds; }
 	int64_t RunAutomation::GetClockFrame() { return g_State.ClockFrame; }
@@ -880,6 +910,7 @@ namespace Funke {
 				else if (held.Type == Step::Kind::Touch) PushTouch(window, held.Finger, held.Position, SDL_EVENT_FINGER_UP);
 			}
 			g_State.Held.clear();
+			g_State.ScriptOwnsInput = false;
 			Window::DisconnectAutomationGamepad();
 		}
 	}

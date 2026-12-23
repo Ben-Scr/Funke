@@ -1,0 +1,1 @@
+- A click or explosion that starts right before a scene change now plays to its end instead of being cut off when the old scene's clips are freed. An `AudioSource` paused in the frame it started counts as paused (`IsPaused`) and resumes, also when the editor's Pause is what stopped it, and one that is paused while its clip is reimported stays resumable.

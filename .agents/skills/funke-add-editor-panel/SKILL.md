@@ -5,7 +5,7 @@ description: "Add or change a Funke Editor panel or tool window in C++ on the Fu
 
 # Add an Editor Panel
 
-The editor is `Funke-UIEditor`: native C++ on the Funke.UI control kit (`packages/Funke.UI/include/FunkeUIKit.hpp`), no ImGui. A dockable panel is a class derived from `UIEditor::Panel` (`Funke-UIEditor/src/Panels.hpp`), created by a `Create...Panel(ShellHost&)` function and owned by the shell (`Shell.cpp`). Code without UI that the CLI or tests also need belongs in `Funke-EditorCore/src`.
+The editor is `Funke-Editor`: native C++ on the Funke.UI control kit (`packages/Funke.UI/include/FunkeUIKit.hpp`), no ImGui. A dockable panel is a class derived from `UIEditor::Panel` (`Funke-UIEditor/src/Panels.hpp`), created by a `Create...Panel(ShellHost&)` function and owned by the shell (`Shell.cpp`). Code without UI that the CLI or tests also need belongs in `Funke-EditorCore/src`.
 
 | Reference | Shape worth copying |
 |---|---|

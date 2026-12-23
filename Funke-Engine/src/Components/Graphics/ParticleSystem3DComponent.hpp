@@ -5,6 +5,7 @@
 #include "Collections/Curve.hpp"
 #include "Collections/Gradient.hpp"
 #include "Collections/Vec2.hpp"
+#include "Scene/EntityHandle.hpp"
 
 #include <glm/glm.hpp>
 
@@ -37,6 +38,32 @@ namespace Funke {
 	enum class ParticleRenderMode3D : uint8_t { Billboard, StretchedBillboard, Mesh };
 	enum class ParticleSimulation3D : uint8_t { Cpu, Gpu };
 
+	enum class ParticleCollision3D : uint8_t { Off, Plane, Physics };
+	enum class ParticleEvent3D : uint8_t { Birth, Collision, Death };
+
+	struct ParticleHit3D {
+		Vec3 Point{ 0.0f };
+		Vec3 Normal{ 0.0f, 1.0f, 0.0f };
+	};
+
+	// Lets the owner answer Physics collisions; the component itself knows neither scene nor physics.
+	struct ParticleCollisionQuery3D {
+		bool (*Cast)(void* user, const Vec3& from, const Vec3& to, ParticleHit3D& hit) = nullptr;
+		void* User = nullptr;
+		// Rays left for every system that shares this query in the current update.
+		uint32_t* Remaining = nullptr;
+	};
+
+	// World space. The owner hands it to the sub-emitter named for its event.
+	struct ParticleEventRecord3D {
+		ParticleEvent3D Event = ParticleEvent3D::Birth;
+		uint8_t Generation = 0;
+		Vec3 Position{ 0.0f };
+		// Surface normal for Collision, else the direction of flight.
+		Vec3 Direction{ 0.0f, 1.0f, 0.0f };
+		Funke::Color Color{ Funke::Color::White() };
+	};
+
 	// One update of a GPU-simulated system; uploaded as is (the "Step" uniform of Renderer3DGpuParticles.cpp).
 	// Particles have a running index; its low bits are the slot in the pool, a ring from oldest to newest.
 	struct ParticleGpuStep {
@@ -66,6 +93,12 @@ namespace Funke {
 		float AngularVelocity = 0.0f;
 		float LifeTime = 1.0f;
 		float StartLifeTime = 1.0f;
+		// Where the last Physics ray ended, so a particle that waits for its turn cannot pass through a wall.
+		Vec3 Tested{ 0.0f };
+		// How many sub-emitters led to this particle.
+		uint8_t Generation = 0;
+		// Touching since the last collision event: resting on a surface is one event, not one per update.
+		bool Touching = false;
 	};
 
 	// Holds no scene pointers: the caller passes the emitter's world matrix to Simulate, so value copies stay valid.
@@ -132,6 +165,34 @@ namespace Funke {
 		// devices without compute simulate on the CPU.
 		ParticleSimulation3D Simulation = ParticleSimulation3D::Cpu;
 
+		// Collisions and sub-emitters need every particle on the CPU, so either one turns GPU simulation off.
+		ParticleCollision3D Collision = ParticleCollision3D::Off;
+		// Plane mode, world space: particles stay on the side the normal points to.
+		Vec3 PlanePoint{ 0.0f };
+		Vec3 PlaneNormal{ 0.0f, 1.0f, 0.0f };
+		// Fraction of the speed into the surface that is kept, and of the speed along it that is lost, per hit.
+		float Bounce = 0.4f;
+		float Friction = 0.1f;
+		// Collision radius as a fraction of the particle's size.
+		float CollisionRadius = 0.5f;
+		bool DieOnCollision = false;
+		// Rays per update in Physics mode, scaled by the particle quality. Particles take turns beyond it.
+		uint32_t MaxCollisionQueries = 256;
+
+		// Each names another entity whose Particle System 3D emits when a particle here is born, collides or dies.
+		struct SubEmitter {
+			EntityHandle Target = entt::null;
+			uint32_t Count = 1;
+		};
+		SubEmitter OnBirth;
+		SubEmitter OnCollision;
+		SubEmitter OnDeath;
+
+		// Particles of this generation raise no events, so chains and cycles of sub-emitters end.
+		static constexpr uint8_t k_MaxSubEmitterGeneration = 3;
+		// Events per update at High quality; more are dropped.
+		static constexpr size_t k_MaxEventsPerUpdate = 256;
+
 		void Play() { m_IsEmitting = true; m_IsSimulating = true; }
 		// Freezes emission and simulation; live particles stay visible.
 		void Pause() { m_IsEmitting = false; m_IsSimulating = false; }
@@ -150,7 +211,16 @@ namespace Funke {
 		void SetEmitterWorld(const glm::mat4& emitterWorld) { m_EmitterWorld = emitterWorld; }
 
 		// Advances emission and simulation by deltaTime; emitterWorld is the entity's Transform3D world matrix.
-		void Simulate(float deltaTime, const glm::mat4& emitterWorld, ParticleQualityLevel quality = ParticleQualityLevel::High);
+		void Simulate(float deltaTime, const glm::mat4& emitterWorld, ParticleQualityLevel quality = ParticleQualityLevel::High,
+			const ParticleCollisionQuery3D* query = nullptr);
+		// Emits at a parent particle's event, with local +Y along its direction.
+		void EmitFromEvent(const ParticleEventRecord3D& event, size_t count, ParticleQualityLevel quality = ParticleQualityLevel::High);
+		std::span<const ParticleEventRecord3D> GetEvents() const noexcept { return m_Events; }
+		void ClearEvents() noexcept { m_Events.clear(); }
+		const SubEmitter& GetSubEmitter(ParticleEvent3D event) const noexcept {
+			return event == ParticleEvent3D::Birth ? OnBirth : event == ParticleEvent3D::Collision ? OnCollision : OnDeath;
+		}
+		bool HasSubEmitters() const noexcept { return OnBirth.Target != entt::null || OnCollision.Target != entt::null || OnDeath.Target != entt::null; }
 
 		void AddBurst(const Burst& burst) { m_Bursts.push_back(burst); }
 		void RemoveBurst(size_t index) { if (index < m_Bursts.size()) m_Bursts.erase(m_Bursts.begin() + static_cast<std::ptrdiff_t>(index)); }
@@ -163,7 +233,10 @@ namespace Funke {
 		// An estimate from the emitted life times while the GPU simulates; exact without life time variation.
 		size_t GetParticleCount() const noexcept { return m_Gpu.Active ? EstimateGpuAlive() : m_Particles.size(); }
 
-		bool RunsOnGpu() const noexcept { return Simulation == ParticleSimulation3D::Gpu && GetGpuSlotLimit() != 0; }
+		bool RunsOnGpu() const noexcept { 
+			return Simulation == ParticleSimulation3D::Gpu && Collision == ParticleCollision3D::Off && !m_IsSubEmitter && !HasSubEmitters()
+				&& GetGpuSlotLimit() != 0;
+		}
 		// Power of two; 0 = no GPU simulation on this device. Set by the renderer.
 		static uint32_t GetGpuSlotLimit() noexcept;
 		static void SetGpuSlotLimit(uint32_t slots) noexcept;
@@ -207,16 +280,22 @@ namespace Funke {
 		void RetireGpu(uint32_t maxParticles);
 		void SyncSimulationMode();
 
-		void EmitInternal(size_t count, ParticleQualityLevel quality);
+		void EmitInternal(size_t count, ParticleQualityLevel quality, uint8_t generation = 0);
+		void Collide(const Vec3& gravity, float deltaTime, ParticleQualityLevel quality, const ParticleCollisionQuery3D* query);
+		void Raise(ParticleEvent3D event, const Particle& particle, const Vec3& position, const Vec3& direction);
 		void ResetSimulation();
 
 		std::vector<Particle> m_Particles;
 		std::vector<Burst> m_Bursts;
 		GpuSimulation m_Gpu;
+		std::vector<ParticleEventRecord3D> m_Events;
+		size_t m_EventLimit = k_MaxEventsPerUpdate;
+		size_t m_NextQuery = 0;
 		glm::mat4 m_EmitterWorld{ 1.0f };
 		float m_EmitAccumulator = 0.0f;
 		bool m_IsEmitting = false;
 		bool m_IsSimulating = false;
+		bool m_IsSubEmitter = false;
 	};
 
 }

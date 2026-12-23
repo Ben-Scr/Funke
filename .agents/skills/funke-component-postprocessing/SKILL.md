@@ -142,6 +142,7 @@ public sealed class ScreenEffects : EntityScript   // on the camera entity
 - Bloom: threshold pass and two blur passes at half resolution, at most 25 taps per direction whatever `taps` says.
 - Gaussian Blur: two passes (the first at half resolution), at most 33 taps per direction. Pixelated: its own pass. Each custom effect: one pass.
 - FXAA: one pass. MSAA 4x: multisampled colour and depth targets, memory and bandwidth heavy.
+- Phones start with automatic lighter values (MSAA, AO, SSR, indirect light, volumetric fog, soft shadows and HDR off, Post-Processing Quality Low); override them with `mobileGraphics` in `project.json` (same keys as `graphics`). A game menu that applies its own preset at startup replaces them.
 - Mobile: Post-Processing Quality Medium or Low, bloom `taps` ≤ 33, no permanent Gaussian Blur, no MSAA on low-end devices, FXAA Low or off, Render Scale 0.75 on high-DPI phones. Offer these in the game's graphics menu and measure on the device.
 
 ## Common mistakes

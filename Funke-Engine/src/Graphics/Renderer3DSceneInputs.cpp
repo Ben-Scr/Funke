@@ -149,7 +149,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 			}
 			colorCopy = copy.View;
 		}
-		if (colorCopy && msaa) {
+		if (msaa && ScenePass) ScenePass->Flush(colorCopy);
+		else if (colorCopy && msaa) {
 			// A pass without draws resolves the multisampled colour into the copy and keeps the samples.
 			wgpu::RenderPassColorAttachment resolve{};
 			resolve.view = target.ColorView;
@@ -295,6 +296,19 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		}
 		if (!SceneInputGroup) return 0;
 
+		const auto drawSurfaces = [this, format = target.ColorFormat, samples = target.SampleCount](const wgpu::RenderPassEncoder& pass) {
+			pass.SetBindGroup(2, SceneInputGroup);
+			if (FrameReflectionGroup) pass.SetBindGroup(3, FrameReflectionGroup);
+			GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() },
+				{ InstanceBuffer.Get(), format, k_DepthFormat, samples }, SceneInputDraws);
+		};
+		if (ScenePass) {
+			using Reads = MultisampledScenePass::Reads;
+			ScenePass->Add("renderer3d-scene-input-surfaces", drawSurfaces,
+				Reads::ColorCopy | (sceneDepth && !SceneInputWritesDepth ? Reads::Depth : Reads::None));
+			return static_cast<uint32_t>(SceneInputDraws.size());
+		}
+
 		wgpu::RenderPassColorAttachment colorAttachment{};
 		colorAttachment.view = target.ColorView;
 		colorAttachment.loadOp = wgpu::LoadOp::Load;
@@ -319,10 +333,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		passDesc.depthStencilAttachment = &depthAttachment;
 		wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&passDesc);
 		WebGPUBackend::ApplyCachedViewportToPass(pass);
-		pass.SetBindGroup(2, SceneInputGroup);
-		if (FrameReflectionGroup) pass.SetBindGroup(3, FrameReflectionGroup);
-		GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() },
-			{ InstanceBuffer.Get(), target.ColorFormat, k_DepthFormat, target.SampleCount }, SceneInputDraws);
+		drawSurfaces(pass);
 		pass.End();
 		return static_cast<uint32_t>(SceneInputDraws.size());
 	}

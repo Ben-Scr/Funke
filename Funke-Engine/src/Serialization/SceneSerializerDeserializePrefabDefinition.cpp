@@ -279,6 +279,12 @@ namespace Funke {
 			}
 			if (!ValidateEntityTreeSourceIds(definition.Entities, EntityOrigin::Prefab, false)) return false;
 
+			// Flags written on the instance entry itself belong to its root, as on a plain entity; Overrides still win.
+			for (const char* flag : { "disabled", "static", "deadly" }) {
+				if (const Value* value = instanceValue.FindMember(flag); value && value->IsBool()) {
+					ApplyOverridePath(definition.Entities.front(), flag, *value);
+				}
+			}
 			// Backwards-compatible root override payload.
 			ApplyOverrides(definition.Entities.front(), instanceValue);
 			if (!ValidateEntityTreeSourceIds(definition.Entities, EntityOrigin::Prefab, false)) return false;

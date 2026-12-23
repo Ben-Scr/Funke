@@ -1,0 +1,1 @@
+- Moving the real mouse, typing or touching a gamepad can no longer change the result of `funke test`, or of a `--input-script` run while its script is still running. The new flag `--scripted-input-only` turns real input off for any run.

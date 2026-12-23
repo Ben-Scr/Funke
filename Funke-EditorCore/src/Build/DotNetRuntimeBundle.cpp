@@ -516,8 +516,20 @@ namespace Funke::DotNetRuntimeBundle {
 				}
 			}
 
+			// Copied beside the full framework first: when the copy fails, the caller ships the full one.
+			std::filesystem::path trimmed = frameworkDirectory;
+			trimmed += ".trimmed";
+			std::filesystem::remove_all(trimmed);
+			try {
+				FileCopyBatch::CopyDirectory(cached, trimmed);
+			}
+			catch (...) {
+				std::error_code cleanupError;
+				std::filesystem::remove_all(trimmed, cleanupError);
+				throw;
+			}
 			std::filesystem::remove_all(frameworkDirectory);
-			FileCopyBatch::CopyDirectory(cached, frameworkDirectory);
+			std::filesystem::rename(trimmed, frameworkDirectory);
 			result.BytesAfter = DirectorySize(frameworkDirectory);
 			return true;
 		} catch (const std::exception& exception) {

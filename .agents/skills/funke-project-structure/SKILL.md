@@ -120,6 +120,7 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
   "prefsProfile": "",                     // non-empty isolates PlayerPrefs/SaveData under Profiles/<name>
   "physicsTickRate": 50,                  // fixed updates per second, clamped to 1–240
   "graphics": { "postProcessingEnabled": true, "renderScale": 1.0 },  // quality defaults; written only when non-default (legacy top-level "enablePostProcessing" is still read)
+  "mobileGraphics": { "renderScale": 0.8 },  // optional, Android/iOS: same keys; absent = lighter automatic values derived from "graphics"
 
   // Serialization & ECS
   "assetSerializationFormat": "Json",     // Json | Binary — applies to .scene/.prefab/.dataasset

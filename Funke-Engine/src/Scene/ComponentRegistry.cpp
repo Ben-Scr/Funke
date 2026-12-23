@@ -6,6 +6,13 @@
 #include <algorithm>
 
 namespace Funke {
+	void ComponentUtils::ThrowMissing(const entt::registry& registry, EntityHandle entity, const std::type_info& type) {
+		if (!registry.valid(entity)) {
+			FNK_THROW(FunkeErrorCode::InvalidHandle, "Cannot get component from invalid entity.");
+		}
+		FNK_THROW(FunkeErrorCode::Undefined, "Component of type '" + std::string(type.name()) + "' not found on entity.");
+	}
+
 	void ComponentUtils::ValidateAddition(const entt::registry& registry, EntityHandle entity, const std::type_info& type) {
 		const auto& components = SceneManager::GetComponentRegistryOrBuiltIn();
 		const auto found = components.All().find(type);

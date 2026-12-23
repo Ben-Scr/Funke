@@ -11,7 +11,10 @@ namespace Funke {
     // Unique glTF names survive material-array reordering; unnamed/duplicate names use an index key.
     struct ModelMaterialOverrides {
         uint64_t Model = 0;
+        // Change through Set and Deserialize only: they keep SlotsHash current.
         std::map<std::string, uint64_t, std::less<>> Slots;
+        // Content hash; renderers resolve equal slot sets once per frame.
+        uint64_t SlotsHash = 0;
 
         uint64_t Get(uint64_t model, std::string_view key) const {
             if (model == 0 || Model != model) return 0;
@@ -24,6 +27,17 @@ namespace Funke {
             if (material) Slots[std::string(key)] = material;
             else if (auto found = Slots.find(key); found != Slots.end()) Slots.erase(found);
             if (Slots.empty()) Model = 0;
+            RehashSlots();
+        }
+        void RehashSlots() {
+            uint64_t hash = Slots.empty() ? 0 : 14695981039346656037ull;
+            const auto mix = [&](uint64_t value) { hash = (hash ^ value) * 1099511628211ull; hash ^= hash >> 29; };
+            for (const auto& [key, guid] : Slots) {
+                for (const char c : key) mix(static_cast<unsigned char>(c));
+                mix(key.size());
+                mix(guid);
+            }
+            SlotsHash = hash;
         }
         void Serialize(Json::Value& owner) const {
             if (Model == 0 || Slots.empty()) return;
@@ -40,7 +54,7 @@ namespace Funke {
             owner.AddMember("materialOverrides", std::move(data));
         }
         void Deserialize(const Json::Value& owner, uint64_t model) {
-            Model = 0; Slots.clear();
+            Model = 0; Slots.clear(); SlotsHash = 0;
             const auto* data = owner.FindMember("materialOverrides");
             if (!data || !data->IsObject() || model == 0) return;
             const auto guid = [](const Json::Value* v) -> uint64_t {

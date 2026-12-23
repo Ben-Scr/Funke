@@ -13,6 +13,7 @@
 #include "Graphics/IdleCacheSweep.hpp"
 #include "Graphics/Renderer3DUniforms.hpp"
 #include "Graphics/Renderer3DGpuParticles.hpp"
+#include "Graphics/Renderer3DScenePass.hpp"
 #include "Graphics/Material.hpp"
 #include "Graphics/MeshAsset.hpp"
 #include "Graphics/PostProcessing/PostProcessor.hpp"
@@ -32,6 +33,7 @@
 #include <cstddef>
 #include <deque>
 #include <atomic>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -235,6 +237,8 @@ namespace Funke {
 		float Blend = 1.0f;                 // share of the new capture
 		bool Drawn = false;
 	};
+
+	struct VolumetricFogState;
 
 	struct Renderer3D::GpuState {
 		struct MeshBuffers {
@@ -636,10 +640,15 @@ namespace Funke {
 		wgpu::PipelineLayout SsrPipelineLayout;
 		std::unordered_map<uint64_t, wgpu::RenderPipeline> SsrPipelines;
 		wgpu::Buffer SsrUniformBuffer;
+		// One sample of a multisampled scene depth, which the rays march over.
+		wgpu::RenderPipeline SsrDepthPipeline;
+		std::array<SceneCopy, 2> SsrDepthCopies;
+		wgpu::BindGroup SsrDepthGroup;
+		WGPUTextureView SsrDepthGroupSource = nullptr;
+		wgpu::TextureView ResolveSsrDepth(wgpu::Device device, wgpu::CommandEncoder& encoder, const wgpu::TextureView& depth, uint32_t width, uint32_t height);
 		wgpu::BindGroup SsrGroup;
 		WGPUTextureView SsrGroupColor = nullptr;
 		WGPUTextureView SsrGroupDepth = nullptr;
-		bool SsrGroupMs = false;
 		// Compiles the shader on first use, so projects without the effect never pay for it.
 		bool EnsureScreenSpaceReflections(wgpu::Device device);
 		wgpu::RenderPipeline GetSsrPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool doubleSided);
@@ -685,7 +694,9 @@ namespace Funke {
 		uint64_t EnvironmentFailedMap = 0;
 		glm::vec3 EnvironmentSunDirection{ 0.0f, -1.0f, 0.0f };
 		Color EnvironmentSunColor{ 1.0f, 1.0f, 1.0f, 1.0f };
-		bool EnvironmentFiltersReady = false;
+		bool EnvironmentFiltersReady = false, EnvironmentFiltersChecked = false;
+		// Waits for the filter pipelines started by InitializeEnvironment; false when they are unavailable.
+		bool EnsureEnvironmentFilters();
 		// Dummies, sampler and uniform buffer (the frame layout needs them); filter pipelines when the device has them.
 		bool InitializeEnvironment(wgpu::Device device);
 		void PrepareEnvironment(const Camera3DEnvironment& environment, std::span<Scene* const> lightScenes, const RenderViewOptions& options);
@@ -759,11 +770,6 @@ namespace Funke {
 			glm::dmat3 Axes{ 1.0 };
 			Renderer3DDetail::GpuLightVolume Data;
 		};
-		struct RecordedPass {
-			wgpu::RenderBundle Bundle;
-			WGPUBuffer Instances = nullptr;
-			std::vector<BundleDraw> Signature;
-		};
 		std::array<LightVolumeEntry, Renderer3DDetail::k_MaxLightVolumes> LightVolumes;
 		std::vector<LightVolumeView> LightVolumeViews;
 		wgpu::Buffer LightVolumeBuffer, LightProbeFaceBuffer, LightProbeViewBuffer, LightProbeParamsBuffer;
@@ -774,7 +780,9 @@ namespace Funke {
 		wgpu::Texture LightProbeColor, LightProbeDistance, LightProbeNormal, LightProbeDepth;
 		wgpu::TextureView LightProbeColorArray, LightProbeDistanceArray, LightProbeNormalView, LightProbeDepthView;
 		std::vector<wgpu::TextureView> LightProbeColorFaces, LightProbeDistanceFaces;
-		RecordedPass LightProbeColorPass, LightProbeDistancePass;
+		// Boxes of Instances while light probes are captured; an infinite extent is never culled.
+		struct LightProbeBox { glm::vec3 Center, Extent; };
+		std::vector<LightProbeBox> LightProbeBounds;
 		FramebufferCache<1> LightVolumeTargets;
 		int LightVolumeStepFrame = -1;
 		bool LightVolumesAttempted = false, LightVolumesTruncated = false, LightProbesActive = false;
@@ -860,10 +868,17 @@ namespace Funke {
 			const MeshAsset* Asset;
 			SkinnedEntry* Entry;
 		};
-		struct PreparedTransform {
-			EntityHandle Entity;
-			glm::mat4 World;
-			glm::mat3 Normal;
+		// World transforms of one scene's renderers, kept in the registry context and indexed by entity index. The
+		// translation stays double, so an entry survives a moving render origin; WorldVersion tells when it is stale.
+		struct RenderTransformCache {
+			struct Entry {
+				glm::dvec3 Translation{ 0.0 };
+				glm::mat3 Basis{ 1.0f };
+				glm::mat3 Normal{ 1.0f };
+				EntityHandle Entity = entt::null;
+				uint32_t Version = 0;
+			};
+			std::vector<Entry> Entries;
 		};
 
 		struct CachedMaterialGroup {
@@ -1010,7 +1025,7 @@ namespace Funke {
 		std::vector<PoseScratchData> PoseScratch;
 		std::vector<PoseWork> PendingPoses;
 		std::vector<SkinnedCandidate> SkinnedCandidates;
-		std::vector<PreparedTransform> PreparedTransforms;
+		std::vector<EntityHandle> StaleTransforms;
 		std::vector<SkinnedWork> FrameSkinning;
 		std::vector<SkinningCompute::Vertex> SkinSourceUpload;
 		wgpu::BindGroupLayout SkinLayout;
@@ -1027,6 +1042,7 @@ namespace Funke {
 		std::optional<GpuPassTrace> SkinTrace;
 		std::vector<const MeshBuffers*> FrameMeshes;
 		Renderer3DDetail::FrameLookup<uint32_t> FrameMeshSlots;
+		Renderer3DDetail::FrameLookup<const MeshAsset*> FrameMeshAssets;
 		// Keyed by ScenePipelineKey: the MSAA scene target needs its own variants.
 		std::unordered_map<uint64_t, wgpu::RenderPipeline> MeshPipelines;
 		std::unordered_map<uint64_t, wgpu::RenderPipeline> SkyPipelines;
@@ -1057,6 +1073,7 @@ namespace Funke {
 		struct FrameMaterial {
 			const Material* Value = nullptr;
 			const CustomShaderProgram* Program = nullptr;
+			uint64_t Guid = 0;
 			glm::vec4 Color{ 1.0f };
 			glm::vec4 Emissive{ 0.0f };
 			glm::vec4 Surface{ 0.0f };
@@ -1070,7 +1087,21 @@ namespace Funke {
 			bool ShadowOff = false;  // TransparentShadowMode::None
 			bool ResourcesResolved = false;
 		};
-		Renderer3DDetail::FrameLookup<FrameMaterial> FrameMaterials;
+		std::vector<FrameMaterial> FrameMaterials;
+		// Into FrameMaterials: asset materials by GUID, materials inside a model file by address.
+		Renderer3DDetail::FrameLookup<uint32_t> FrameMaterialSlots, FrameImportedMaterialSlots;
+		// A model's submeshes with their materials resolved for one set of overrides, shared by every renderer using both.
+		struct FramePart {
+			const ImportedMeshMaterial* Imported = nullptr;
+			uint32_t Material = 0;
+			uint32_t FirstIndex = 0;
+			uint32_t IndexCount = 0;
+			// FrameMeshes slot for the model's shared buffers; skinned copies have their own.
+			uint32_t Slot = UINT32_MAX;
+		};
+		struct FramePartRange { uint32_t First = 0; uint32_t Count = 0; bool Deforms = false; };
+		std::vector<FramePart> FrameParts;
+		Renderer3DDetail::FrameLookup<FramePartRange> FramePartRanges;
 		// By program id, color format and sample count; failed creations stay cached as null.
 		std::unordered_map<uint64_t, wgpu::RenderPipeline> CustomPipelines;
 		std::unordered_map<uint32_t, wgpu::PipelineLayout> CustomPipelineLayouts;
@@ -1094,6 +1125,21 @@ namespace Funke {
 
 		std::vector<Renderer3DDetail::MeshInstance> Instances;
 		std::vector<Renderer3DDetail::DrawItem> DrawItems;
+		// Set for good once such a mesh shader was drawn (ShaderDescription::ReadsSunShadow).
+		bool MeshesReadSunShadow = false;
+		struct ItemGroup {
+			uint64_t Pipeline, Key;
+			uint32_t Id;
+		};
+		struct ItemRank {
+			uint32_t Rank, Index;
+		};
+		// Orders the first count draw items by pipeline and key.
+		void GroupOpaqueItems(size_t count);
+		std::vector<ItemGroup> ItemGroups;
+		std::vector<ItemRank> ItemRanks;
+		std::vector<uint32_t> GroupTable, GroupOfItem;
+		std::vector<Renderer3DDetail::DrawItem> OrderedItems;
 		uint64_t MeshSubmitSerial = UINT64_MAX;
 		uint64_t SkySubmitSerial = UINT64_MAX;
 		uint64_t ParticleSubmitSerial = UINT64_MAX;
@@ -1117,6 +1163,8 @@ namespace Funke {
 		wgpu::PipelineLayout GetSceneInputPipelineLayout(uint32_t textureCount, const wgpu::BindGroupLayout& customLayout);
 		// Copies (single sample) or resolves (MSAA) the colour drawn so far into a scene copy; null where the target
 		// allows neither (the swap chain).
+		// The pass collecting this view's draws, or null when they encode directly.
+		MultisampledScenePass* ScenePass = nullptr;
 		wgpu::TextureView CaptureSceneColor(wgpu::Device device, wgpu::CommandEncoder& encoder, const WebGPUBackend::CurrentTargetInfo& target);
 		// Copies the depth drawn so far; null when the copy could not be created.
 		wgpu::TextureView CaptureSceneDepth(wgpu::Device device, wgpu::CommandEncoder& encoder, const wgpu::Texture& source);
@@ -1148,13 +1196,19 @@ namespace Funke {
 		void UpdateSkinnedVertices(wgpu::Device device, wgpu::CommandEncoder encoder, wgpu::ComputePassEncoder& pass, const SkinnedWork& work);
 		TextureHandle ResolveMaterialTexture(uint64_t textureGuid);
 
+		// Started at initialization and awaited by the first view that uses them, so games without these effects never wait.
+		// After the pipelines they fill: destroying them stores what is still compiling.
+		PipelineBatch ScreenEffectPipelines, EnvironmentPipelines;
+
 		// While set, the mesh and custom shader pipeline getters below start a missing pipeline in it and return null;
 		// once it finished they return the pipeline.
 		PipelineBatch* Batch = nullptr;
 		wgpu::RenderPipeline CreateCustomPipeline(std::unordered_map<uint64_t, wgpu::RenderPipeline>& cache, uint64_t key,
 			const wgpu::RenderPipelineDescriptor& desc, const CustomShaderProgram& program);
 		// Creates the pipelines this frame's materials miss together, so a cold shader cache compiles them in parallel.
-		void PrepareFramePipelines(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool prepass);
+		// fog and reflections: set when this view draws volumetric fog or screen-space reflections.
+		void PrepareFramePipelines(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool prepass,
+			VolumetricFogState* fog, bool reflections);
 		wgpu::RenderPipeline GetMeshPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool transparent, bool doubleSided = false,
 			Renderer3DDetail::MeshPass meshPass = Renderer3DDetail::MeshPass::Standard);
 		wgpu::RenderPipeline GetWirePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount);
@@ -1165,8 +1219,9 @@ namespace Funke {
 		wgpu::RenderPipeline GetParticlePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount,
 			ParticleBlendMode3D blendMode, bool fx, bool mesh);
 		wgpu::RenderPipeline GetShadowPipeline(wgpu::Device device, bool depthOnly);
-		wgpu::RenderPipeline GetSkyPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount);
-		wgpu::RenderPipeline GetCustomSkyPipeline(wgpu::TextureFormat colorFormat, uint32_t sampleCount, const CustomShaderProgram& program);
+		wgpu::RenderPipeline GetSkyPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool depthAttached = false);
+		wgpu::RenderPipeline GetCustomSkyPipeline(wgpu::TextureFormat colorFormat, uint32_t sampleCount, const CustomShaderProgram& program,
+			bool depthAttached = false);
 		wgpu::RenderPipeline GetLinePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool depthTested, bool grid = false);
 	};
 
@@ -1188,7 +1243,8 @@ namespace Funke {
 		bool Wanted = false;  // the active view has fog
 		bool Traced = false;
 
-		bool Ensure(wgpu::Device device, const wgpu::BindGroupLayout& frameLayout);
+		// True once everything exists. The first call creates it; with a batch the pipelines are there after its Finish.
+		bool Ensure(wgpu::Device device, const wgpu::BindGroupLayout& frameLayout, PipelineBatch* batch = nullptr);
 		wgpu::BindGroup GetGroup(wgpu::Device device, size_t pass, const std::array<wgpu::TextureView, 4>& views);
 	};
 
@@ -1216,6 +1272,10 @@ namespace Funke {
 		const PostProcessing2DComponent* Settings = nullptr;
 		// The multisampled target of this pass, resolved into SceneFbo (Intermediate) or straight into the caller.
 		Framebuffer* Msaa = nullptr;
+		MultisampledScenePass ScenePass;
+		// Drawn once the view's mirror and probe captures are done: they reuse its buffers and would split the pass.
+		struct QueuedSky { Camera3DView View; Scene* LightScene = nullptr; };
+		std::optional<QueuedSky> Sky;
 		// SceneFbo holds the scene for FXAA and the effects.
 		bool Intermediate = false;
 		bool AntiAlias = false;

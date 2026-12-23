@@ -7,6 +7,8 @@ description: "Verify a game by running it: test matrix, unit and integration tes
 
 Compilation is not gameplay verification, and a test that did not run is not reported as run.
 
+Load `game-test-budget` first: it decides how many checks a change needs and how to keep them short and deterministic.
+
 ## Method
 
 1. Find the project's build, launch, test and screenshot commands. Take a reproducible baseline and note the environment.

@@ -2411,6 +2411,19 @@ static void PathShapeTests() {
 	assert(P::Parse("m10 10 h20 v20 h-20 z", o) && o.MinX == 10 && o.MaxX == 30 && o.MaxY == 30);
 	assert(P::Parse("M0 0 10 5 20 0", o) && o.Contours[0].Count == 3);
 	assert(P::Parse("M0 50 A50 50 0 0 1 100 50", o) && o.MinY < .5f && o.MaxY == 50);
+	// Single arcs are recognized, so hosts can draw dials and progress rings without rasterizing each value.
+	{
+		P::ArcLine arc;
+		auto near = [](float a, float b) { return std::abs(a - b) < .05f; };
+		assert(P::ParseArc("M100 50 A50 50 0 0 1 50 100", arc) && near(arc.X, 50) && near(arc.Y, 50) && near(arc.Radius, 50) && near(arc.Start, 0) && near(arc.Sweep, 90) && !arc.Centered);
+		// Counterclockwise lines start at their other end; moves before the line frame it.
+		assert(P::ParseArc("M0 0 M100 100 M50 100 A50 50 0 0 0 100 50", arc) && near(arc.Start, 0) && near(arc.Sweep, 90) && arc.Centered);
+		assert(P::ParseArc("M100 50 A50 50 0 0 1 50 100 A50 50 0 0 1 0 50 A50 50 0 0 1 50 0", arc) && near(arc.Sweep, 270));
+		assert(P::ParseArc("M100 50 A50 50 0 0 1 0 50 A50 50 0 0 1 100 50 Z", arc) && arc.Sweep == 360 && arc.Centered);
+		// Anything more than one circular line is not.
+		for (const char* other : { "", "M0 0", "M0 0 L9 9", "M100 50 A50 40 0 0 1 50 90", "M100 50 A50 50 0 0 1 50 100 Z", "M100 50 A50 50 0 0 1 50 100 L0 0",
+			"M100 50 A50 50 0 0 1 50 100 A50 50 0 0 1 90 140", "M100 50 A50 50 0 0 1" }) assert(!P::ParseArc(other, arc));
+	}
 	assert(P::Parse("M0 50 a50 50 0 0 0 100 0", o) && o.MaxY > 99.5f);
 	assert(P::Parse("M0 0a5 5 0 11 10 0", o) && o.Points.size() > 4);
 	assert(P::Parse("M0 0 C 0 100 100 100 100 0", o) && std::abs(o.MaxY - 75) < .5f);
@@ -2508,6 +2521,10 @@ static void PathShapeTests() {
 		P::InnerShadow(cover, 60, 60, 4, 4, 2, shade);
 		auto at = [&](int x, int y) { return int(shade[(y * 60 + x) * 4 + 3]); };
 		assert(at(11, 30) > 150 && at(30, 11) > 150 && at(48, 30) < 20 && at(30, 30) < 10 && at(5, 30) == 0);
+		// A box that fills its image casts it along every edge.
+		cover.assign(60 * 60, 255);
+		P::InnerShadow(cover, 60, 60, 0, 0, 9, shade);
+		assert(at(0, 30) > 90 && at(59, 30) > 90 && at(30, 0) > 90 && at(30, 59) > 90 && at(30, 30) < 5);
 	}
 	// Large shapes rasterize in bands on several threads and match a single pass.
 	{
@@ -2817,6 +2834,24 @@ static void PathWidgetTests() {
 			++index;
 		}
 		assert(corners && dashedGradient && filterAfterChild && clipped && gradientText);
+	}
+	// Outlined letters: the stroke fades with the text, and the clip leaves room for it past the box.
+	{
+		Document doc;
+		auto build = [&](uint32_t ink) {
+			WidgetTree w;
+			w.Add({ .Id = 1, .Type = Kind::Stack, .Width = 600, .Height = 400 });
+			w.Add({ .Id = 2, .Parent = 1, .Type = Kind::Text, .Options = Disabled, .Width = 200, .Height = 40, .X = 50, .Y = 100, .Foreground = 0xffffffff,
+				.TextOutline = 3, .TextOutlineColor = ink }, "edge");
+			assert(w.Submit(doc));
+			doc.Layout(600, 400);
+			for (const auto& d : doc.Paint()) if (!d.Text.empty()) return d;
+			return Draw{};
+		};
+		const Draw d = build(0x102030ff);
+		assert(d.StrokeWidth == 3 && d.Stroke == 0x1020307f && (d.Color & 255) == 127);
+		assert(d.Clip.X == 46 && d.Clip.Y == 96 && d.Clip.Width == 208 && d.Clip.Height == 48 && d.Bounds.Width <= 200);
+		assert(build(0xff0000ff).Stroke == 0xff00007f);
 	}
 	// Children of a box with corners of its own all clip to one corner path, which stays where their draws point.
 	{
@@ -3417,7 +3452,301 @@ static void RevisionTests() {
 	assert(same > 1000);
 }
 
+// Edits between two paints or during a gesture, which once left stale state behind.
+static void UpdateRegressionTests() {
+	const auto measure = [](std::string_view text, float) { return 10.f * text.size(); };
+	auto shows = [](Document& tree, std::string_view text) {
+		for (const auto& d : tree.Paint()) if (d.Text == text) return true;
+		return false;
+	};
+	// A knob held across a rebuild stays with its toggle, by mouse and by touch.
+	for (const bool touch : { false, true }) for (const bool removed : { false, true }) {
+		Document tree;
+		auto submit = [&](bool before, bool toggle) {
+			WidgetTree ui;
+			ui.Add({ .Id = 1, .Type = Kind::Stack });
+			if (before) ui.Add({ .Id = 9, .Parent = 1, .Type = Kind::Toggle, .Width = 100, .Height = 40, .Y = 100 });
+			if (toggle) ui.Add({ .Id = 2, .Parent = 1, .Type = Kind::Toggle, .Width = 100, .Height = 40 });
+			assert(ui.Submit(tree));
+			tree.Layout(300, 200);
+			tree.Paint();
+		};
+		submit(false, true);
+		Rect b;
+		assert(tree.GetBounds(2, b));
+		const float y = b.Y + b.Height / 2, off = b.X + b.Width - 44, on = b.X + b.Width - 12;
+		auto point = [&](Contact phase, float x) {
+			if (touch) tree.Touch(5, phase, x, y);
+			else tree.Update({ .X = x, .Y = y, .Down = phase == Contact::Begin, .Held = phase != Contact::End, .Up = phase == Contact::End }, .016f);
+		};
+		point(Contact::Begin, off);
+		point(Contact::Move, on);
+		submit(!removed, !removed);
+		point(Contact::Move, on);
+		point(Contact::End, on);
+		Event events[32];
+		const size_t count = tree.Poll(events);
+		int changes = 0;
+		for (size_t i = 0; i < count; ++i) if (events[i].Type == EventType::Change) { ++changes; assert(events[i].Id == 2); }
+		assert(changes == (removed ? 0 : 1));
+		if (!removed) continue;
+		// A toggle that went away under the finger does not block the next drag.
+		submit(false, true);
+		point(Contact::Begin, off);
+		point(Contact::Move, on);
+		point(Contact::End, on);
+		float value = 0;
+		assert(tree.GetValue(2, value) && value == 1);
+	}
+	// A click that ends a composition lands in the text that is left.
+	for (const bool touch : { false, true }) {
+		Document tree;
+		tree.SetMeasure(measure, 1);
+		WidgetTree ui;
+		ui.Add({ .Id = 1, .Type = Kind::Column });
+		ui.Add({ .Id = 2, .Parent = 1, .Type = Kind::TextField, .Options = Multiline, .Width = 100, .Height = -1 });
+		assert(ui.Submit(tree));
+		tree.Layout(200, 200);
+		assert(tree.SetFocus(2) && tree.SetComposition("aaaa bbbb cccc dddd"));
+		tree.Layout(200, 200);
+		tree.Paint();
+		Rect b;
+		assert(tree.GetBounds(2, b));
+		const float y = b.Y + b.Height - 8;
+		if (touch) { tree.Touch(1, Contact::Begin, 40, y); tree.Touch(1, Contact::End, 40, y); }
+		else Click(tree, 40, y);
+		TextSelection selection;
+		assert(tree.GetSelection(selection) && selection.Caret == 0);
+	}
+	// A new value alone turns a line and shifts a path's dashes.
+	{
+		Document tree;
+		Widget ui[] = {
+			{ .Id = 1, .Type = Kind::Stack },
+			{ .Id = 2, .Parent = 1, .Type = Kind::Line, .Width = 100, .Height = 100, .Background = 0xff0000ff },
+		};
+		assert(tree.Submit(ui));
+		tree.Layout(200, 200);
+		assert(tree.Paint()[0].Rotation > 0);
+		ui[1].Value = 1;
+		assert(tree.Submit(ui) && tree.Paint()[0].Rotation < 0);
+		WidgetTree path;
+		path.Add({ .Id = 1, .Type = Kind::Stack });
+		path.Add({ .Id = 3, .Parent = 1, .Type = Kind::Path, .Width = 50, .Height = 50, .Gap = 4, .BorderWidth = 2, .BorderColor = 0xffffffff }, "M0 0L50 50");
+		assert(path.Submit(tree));
+		tree.Layout(200, 200);
+		assert(tree.Paint()[0].DashOffset == 0 && tree.SetValue(3, .5f));
+		tree.Update({}, 5);
+		assert(tree.Paint()[0].DashOffset == 4);
+	}
+	{
+		Document tree;
+		tree.SetMeasure(measure, 1);
+		WidgetTree ui;
+		ui.Add({ .Id = 1, .Type = Kind::Column });
+		ui.Add({ .Id = 2, .Parent = 1, .Type = Kind::Text, .Width = 60, .Height = 20, .Overflow = TextOverflow::Ellipsis }, "ab");
+		assert(ui.Submit(tree));
+		tree.Layout(300, 300);
+		assert(shows(tree, "ab") && tree.SetText(2, "abcdefghij") && !shows(tree, "abcdefghij"));
+	}
+	// Percent widths count in a wrapping row too: two halves share a line, the third starts the next one.
+	{
+		Document tree;
+		tree.SetMeasure(measure, 1);
+		WidgetTree ui;
+		ui.Add({ .Id = 1, .Type = Kind::Wrap, .Width = 200 });
+		for (Key id = 2; id < 5; ++id) ui.Add({ .Id = id, .Parent = 1, .Type = Kind::Box, .Height = 20, .WidthPercent = 50 });
+		assert(ui.Submit(tree));
+		tree.Layout(200, 300);
+		Rect second, third;
+		assert(tree.GetBounds(3, second) && tree.GetBounds(4, third));
+		assert(second.X == 100 && second.Y == 0 && second.Width == 100 && third.X == 0 && third.Y == 20);
+	}
+	// The space after a word that just fits hangs at the end of its line.
+	for (float width = 52; width < 72; width += 4) {
+		Document tree;
+		tree.SetMeasure(measure, 1);
+		WidgetTree ui;
+		ui.Add({ .Id = 1, .Type = Kind::Column });
+		ui.Add({ .Id = 3, .Parent = 1, .Type = Kind::Text, .Width = 200, .Height = -1, .FontSize = 10, .Overflow = TextOverflow::Wrap }, "one\ntwo");
+		ui.Add({ .Id = 4, .Parent = 1, .Type = Kind::Text, .Width = width, .Height = -1, .FontSize = 10, .Overflow = TextOverflow::Wrap }, "hello world");
+		assert(ui.Submit(tree));
+		tree.Layout(300, 300);
+		Rect two, wrapped;
+		assert(tree.GetBounds(3, two) && tree.GetBounds(4, wrapped) && two.Height == wrapped.Height);
+	}
+	// A full rebuild takes the new target of a link whose text stayed.
+	{
+		Document tree;
+		auto submit = [&](std::string_view text, bool extra) {
+			WidgetTree ui;
+			ui.Add({ .Id = 1, .Type = Kind::Column });
+			if (extra) ui.Add({ .Id = 3, .Parent = 1, .Type = Kind::Box, .Height = 10 });
+			ui.Add({ .Id = 2, .Parent = 1, .Type = Kind::TextField, .Options = Multiline | RichEditing, .Width = 100, .Height = 60 }, text);
+			assert(ui.Submit(tree));
+			tree.Layout(200, 200);
+		};
+		submit("<link=a>x</link>", false);
+		submit("<link=b>x</link>", true);
+		std::string_view url;
+		assert(tree.GetLink(2, 0, url) && url == "b");
+	}
+	// Turned parts move with their value as a fresh paint places them.
+	{
+		auto draws = [](float before, float after) {
+			Document tree;
+			Widget ui[] = { { .Id = 1, .Type = Kind::Progress, .Width = 100, .Height = 10, .X = 50, .Y = 90, .Value = before, .Duration = .001f } };
+			assert(tree.Submit(ui));
+			tree.Layout(200, 200);
+			assert(tree.Animate(1, { .To = { .Rotation = 90 }, .Duration = .1f, .Channels = ChannelRotation }));
+			tree.Update({}, 1);
+			tree.Paint();
+			tree.SetValue(1, after);
+			tree.Update({}, 5);
+			std::vector<Rect> bounds;
+			for (const auto& d : tree.Paint()) bounds.push_back(d.Bounds);
+			return bounds;
+		};
+		const auto patched = draws(.2f, .8f), fresh = draws(.8f, .8f);
+		assert(patched.size() == fresh.size());
+		for (size_t i = 0; i < fresh.size(); ++i) assert(std::abs(patched[i].X - fresh[i].X) < .01f && std::abs(patched[i].Width - fresh[i].Width) < .01f);
+	}
+	// The wheel over a label with a link scrolls the list around it.
+	{
+		Document tree;
+		tree.SetMeasure(measure, 1);
+		WidgetTree ui;
+		ui.Add({ .Id = 1, .Type = Kind::Scroll, .Width = 200, .Height = 100 });
+		ui.Add({ .Id = 2, .Parent = 1, .Type = Kind::RichText, .Height = -1 }, "<link=a>open</link>");
+		ui.Add({ .Id = 3, .Parent = 1, .Type = Kind::Box, .Height = 500 });
+		assert(ui.Submit(tree));
+		tree.Layout(200, 100);
+		tree.Paint();
+		Rect b;
+		assert(tree.GetBounds(2, b));
+		const float x = b.X + b.Width / 2, y = b.Y + b.Height / 2;
+		tree.Update({ .X = x, .Y = y }, .016f);
+		tree.Update({ .X = x, .Y = y, .Wheel = -1 }, .016f);
+		tree.Update({ .X = x, .Y = y }, 1);
+		ScrollMetrics metrics;
+		assert(tree.GetScroll(1, metrics) && metrics.Offset > 0);
+	}
+	// A password field is clicked where its mask shows, and the caret stays between whole characters.
+	{
+		Document tree;
+		tree.SetMeasure([](std::string_view text, float) {
+			float width = 0;
+			for (char c : text) width += c == 'i' ? 2.f : c == 'W' ? 12.f : 8.f;
+			return width;
+		}, 1);
+		WidgetTree ui;
+		ui.Add({ .Id = 1, .Type = Kind::Column });
+		ui.Add({ .Id = 2, .Parent = 1, .Type = Kind::TextField, .Options = Password, .Width = 200, .Height = 40, .Padding = 10 }, "iiiiWWWW");
+		assert(ui.Submit(tree));
+		tree.Layout(200, 100);
+		tree.Paint();
+		Click(tree, 10 + 4 * 8, 20);
+		TextSelection selection;
+		assert(tree.GetSelection(selection) && selection.Caret == 4);
+		assert(tree.SetText(2, "\xf0\x9f\x98\x80\xf0\x9f\x98\x80"));
+		tree.Layout(200, 100);
+		tree.Paint();
+		Click(tree, 10 + 6 * 8, 20);
+		assert(tree.GetSelection(selection) && selection.Caret % 4 == 0);
+	}
+	// A row reserves the height its text needs at the width the limits leave it.
+	{
+		Document tree;
+		tree.SetMeasure(measure, 1);
+		const std::string_view text = "aaaa bbbb cccc dddd eeee ffff";
+		WidgetTree ui;
+		ui.Add({ .Id = 1, .Type = Kind::Column });
+		ui.Add({ .Id = 2, .Parent = 1, .Type = Kind::Row, .Height = -1 });
+		ui.Add({ .Id = 3, .Parent = 2, .Type = Kind::Box, .MinWidth = 500 });
+		ui.Add({ .Id = 4, .Parent = 2, .Type = Kind::Text, .Height = -1, .FontSize = 10, .Overflow = TextOverflow::Wrap }, text);
+		ui.Add({ .Id = 5, .Parent = 1, .Type = Kind::Text, .Width = 100, .Height = -1, .FontSize = 10, .Overflow = TextOverflow::Wrap }, text);
+		assert(ui.Submit(tree));
+		tree.Layout(600, 600);
+		Rect row, alone;
+		assert(tree.GetBounds(2, row) && tree.GetBounds(5, alone) && row.Height >= alone.Height);
+	}
+	// Enter before a bullet moves the item down as it is.
+	{
+		Document tree;
+		WidgetTree ui;
+		ui.Add({ .Id = 2, .Type = Kind::TextField, .Options = Multiline | RichEditing, .Width = 200, .Height = 100 }, "\xe2\x80\xa2 a");
+		assert(ui.Submit(tree));
+		tree.Layout(200, 100);
+		std::string_view text;
+		assert(tree.SetFocus(2) && tree.SetSelection(0, 0) && tree.Edit(EditAction::NewLine));
+		assert(tree.GetText(2, text) && text == "\n\xe2\x80\xa2 a");
+	}
+	// An unrelated rebuild leaves a focused field where the wheel put it.
+	{
+		Document tree;
+		std::string text;
+		for (int i = 0; i < 40; ++i) text += "line\n";
+		auto submit = [&](bool extra) {
+			WidgetTree ui;
+			ui.Add({ .Id = 1, .Type = Kind::Stack });
+			ui.Add({ .Id = 2, .Parent = 1, .Type = Kind::TextField, .Options = Multiline, .Width = 200, .Height = 100 }, text);
+			if (extra) ui.Add({ .Id = 3, .Parent = 1, .Type = Kind::Box, .Width = 10, .Height = 10, .X = 250 });
+			assert(ui.Submit(tree));
+			tree.Layout(300, 200);
+		};
+		auto top = [&] {
+			for (const auto& d : tree.Paint()) if (d.Text == "line") return d.Bounds.Y;
+			return 1e9f;
+		};
+		submit(false);
+		assert(tree.SetFocus(2) && tree.SetSelection(0, 0));
+		tree.Paint();
+		tree.Update({ .X = 50, .Y = 50 }, .016f);
+		tree.Update({ .X = 50, .Y = 50, .Wheel = -3 }, .016f);
+		const float before = top();
+		submit(true);
+		assert(top() == before);
+	}
+}
+
+// Hosts bake gradients and shapes into textures by their colors: a fade must leave those colors alone.
+static void FadeTests() {
+	Document d;
+	Widget panel{ .Id = 1, .Type = Kind::Stack, .Width = 300, .Height = 200, .Background = 0x204060ff, .BackgroundEnd = 0x10203080,
+		.RadiusTopLeft = 30 };
+	Widget plain{ .Id = 2, .Parent = 1, .Type = Kind::Stack, .Width = 100, .Height = 50, .Background = 0x808080ff };
+	Widget ui[] = { panel, plain };
+	assert(d.Submit(ui));
+	d.Layout(400, 300);
+	d.Paint();
+	Animation fade;
+	fade.To.Opacity = 0;
+	fade.Duration = 0;
+	assert(d.Animate(1, fade));
+	fade.To.Opacity = 1;
+	fade.Duration = 1;
+	fade.Easing = Curve::Linear;
+	assert(d.Animate(1, fade));
+	float last = -1;
+	for (int step = 0; step < 8; ++step) {
+		d.Update({}, .1f);
+		for (const Draw& draw : d.Paint()) {
+			if (draw.Owner == 1) {
+				assert(draw.Baked() && draw.Color == 0x204060ff && draw.ColorEnd == 0x10203080);
+				assert(draw.Fade > last && draw.Fade < 1);
+				last = draw.Fade;
+				Draw flat = draw;
+				flat.ApplyFade();
+				assert(flat.Fade == 1 && (flat.Color & 255) == uint32_t(255 * draw.Fade));
+			}
+			if (draw.Owner == 2) assert(!draw.Baked() && draw.Fade == 1 && (draw.Color & 255) == uint32_t(255 * last));
+		}
+	}
+	assert(last > .7f);
+}
+
 int main() {
+	UpdateRegressionTests();
 	RevisionTests();
 	RoundedPixelTests();
 	FaceWidthTests();
@@ -3467,6 +3796,7 @@ int main() {
 	PathShapeTests();
 	PathWidgetTests();
 	SplitTests();
+	FadeTests();
 	Benchmark();
 	std::puts("Document tests passed");
 }

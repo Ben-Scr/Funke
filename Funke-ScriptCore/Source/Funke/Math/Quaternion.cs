@@ -57,6 +57,9 @@ public struct Quaternion : IEquatable<Quaternion>
         get
         {
             Quaternion q = Normalized();
+            float sine = 2 * (q.W * q.Y - q.X * q.Z);
+            // Pitch and roll turn about the same axis at a yaw of +-90 degrees: all of it goes into pitch, the general case would read rounding noise.
+            if (MathF.Abs(sine) >= 0.9999995f) return new Vector3(2 * MathF.Atan2(q.X, q.W) * (180f / MathF.PI), MathF.CopySign(90f, sine), 0f);
             float pitchY = 2 * (q.Y * q.Z + q.W * q.X), pitchX = q.W * q.W - q.X * q.X - q.Y * q.Y + q.Z * q.Z;
             float pitch = MathF.Abs(pitchX) < 1e-7f && MathF.Abs(pitchY) < 1e-7f
                 ? 2 * MathF.Atan2(q.X, q.W) : MathF.Atan2(pitchY, pitchX);

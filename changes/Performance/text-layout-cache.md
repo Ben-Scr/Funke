@@ -1,0 +1,1 @@
+- Screens with many different texts no longer lay all of them out again every frame. The text layout cache held 512 texts and now holds up to 32,768 (16 MiB): 2,000 labels take 1.1 ms instead of 3.6 ms, 1,500 idle UI widgets 4.5 ms instead of 8.7 ms.

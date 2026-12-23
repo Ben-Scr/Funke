@@ -264,6 +264,10 @@ public struct Widget(ulong id, Kind type, ulong parent = 0)
     /// way). Its head is BorderColorEnd (the accent when zero) with a fading tail and a soft glow; BorderWidth is its
     /// thickness (2 when zero). It follows the corners at an even speed.</summary>
     public float BorderSweep;
+    /// <summary>An outline around the letters, this many canvas units wide on every side (at most 256), drawn behind the
+    /// text and past the widget's box where needed. It takes no room in the layout.</summary>
+    public float TextOutline;
+    public uint TextOutlineColor;
     /// <summary>Style as shape bits (radial gradient, even-odd fill) for boxes and paths.</summary>
     public ShapeStyle Shape { readonly get => (ShapeStyle)Style; set => Style = (FontStyle)value; }
 }
@@ -465,6 +469,8 @@ public sealed class WidgetTree
 
     // Style classes of ready-made controls' parts, parallel to widgets; null for widgets nobody tagged.
     private string?[] parts = new string?[32];
+    // Parts a control restyled with its own sheet: the controls around it leave them alone.
+    private bool[] styled = new bool[32];
 
     /// <summary>The sheet ready-made controls restyle their parts with when they have no <c>Styles</c> of their own.
     /// It stays across <see cref="Clear"/>.</summary>
@@ -484,10 +490,15 @@ public sealed class WidgetTree
     // Restyles the tagged parts a control added from `start` with its sheet, or the tree's.
     internal void ApplyStyles(int start, StyleSheet? sheet)
     {
+        bool own = sheet is not null;
         sheet ??= Styles;
         if (sheet is null) return;
         for (int i = start; i < Count; ++i)
-            if (parts[i] is { } classes) sheet.OverrideParts(ref widgets[i], classes);
+        {
+            if (parts[i] is not { } classes || styled[i]) continue;
+            sheet.OverrideParts(ref widgets[i], classes);
+            styled[i] = own;
+        }
     }
 
     public ReadOnlySpan<byte> AccessibleNameUtf8(int index)
@@ -555,8 +566,13 @@ public sealed class WidgetTree
         ReadOnlySpan<char> hint = default)
     {
         if (Count == widgets.Length) Array.Resize(ref widgets, checked(Count * 2));
-        if (Count >= parts.Length) Array.Resize(ref parts, widgets.Length);
+        if (Count >= parts.Length)
+        {
+            Array.Resize(ref parts, widgets.Length);
+            Array.Resize(ref styled, widgets.Length);
+        }
         parts[Count] = null;
+        styled[Count] = false;
 #if DEBUG || FNK_DEBUG
         NoteKey(widget.Id);
 #endif
@@ -606,7 +622,7 @@ public struct WidgetDraw
     public float Rotation;
     internal uint Rtl;
     /// <summary>Paths: the rectangle in path units that maps onto Bounds; Stroke and StrokeWidth outline the shape,
-    /// dashed by Dash from DashOffset. Glass: Backdrop blur and lens Refraction in canvas units, faded by Opacity.</summary>
+    /// dashed by Dash from DashOffset; on text they outline the letters. Glass: Backdrop blur and lens Refraction in canvas units, faded by Opacity.</summary>
     public WidgetRect View;
     public uint Stroke;
     public float StrokeWidth, Dash, DashOffset, Backdrop, Refraction, Opacity;

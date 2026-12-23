@@ -531,13 +531,13 @@ internal static partial class ScriptInstanceManager
                 s_SceneSystemAwoken.Clear();
                 s_GlobalSystems.Clear();
                 s_DataAssets.Clear();
-                s_ClassCache.Clear();
+                ClearTypeCaches();
                 s_InspectorStatusCache.Clear();
                 UnloadCurrentUserAssemblyContext();
             }
             WarnIfUnloadedContextLeaked();
 
-            s_ClassCache.Clear();
+            ClearTypeCaches();
             s_InspectorStatusCache.Clear();
 
             s_UserAssemblyDirectory = System.IO.Path.GetDirectoryName(fullPath);
@@ -574,7 +574,7 @@ internal static partial class ScriptInstanceManager
                 if (s_UserAssembly != null)
                 {
                     DynamicComponentRegistrar.UnregisterAll();
-                    s_ClassCache.Clear();
+                    ClearTypeCaches();
                     s_InspectorStatusCache.Clear();
                     UnloadCurrentUserAssemblyContext();
                     s_UserAssemblyDirectory = null;
@@ -642,7 +642,7 @@ internal static partial class ScriptInstanceManager
             s_SceneSystemAwoken.Clear();
             s_GlobalSystems.Clear();
             s_DataAssets.Clear();
-            s_ClassCache.Clear();
+            ClearTypeCaches();
             s_InspectorStatusCache.Clear();
             ReleaseFieldJsonBuffer();
 

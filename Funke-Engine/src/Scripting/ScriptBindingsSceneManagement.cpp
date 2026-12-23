@@ -107,7 +107,7 @@ namespace Funke {
 	}
 
 	static void Funke_Scene_Unload(const char* sceneName) {
-		SceneManager::UnloadScene(sceneName);
+		ProjectSceneLoader::Unload(sceneName ? sceneName : "");
 	}
 
 	static int Funke_Scene_SetActive(const char* sceneName) {
@@ -115,8 +115,7 @@ namespace Funke {
 	}
 
 	static int Funke_Scene_Reload(const char* sceneName) {
-		auto result = SceneManager::ReloadScene(sceneName);
-		return result.lock() ? 1 : 0;
+		return ProjectSceneLoader::Reload(sceneName ? sceneName : "") ? 1 : 0;
 	}
 
 	static int Funke_Scene_SetSceneSystemEnabled(const char* sceneName, const char* className, int enabled) {
@@ -243,7 +242,7 @@ namespace Funke {
 				"Scene_UnloadByGuid: no Scene asset registered for GUID {}.", sceneGuid);
 			return;
 		}
-		SceneManager::UnloadScene(sceneName);
+		ProjectSceneLoader::Unload(sceneName);
 	}
 
 	static int Funke_Scene_SetActiveByGuid(uint64_t sceneGuid) {
@@ -255,8 +254,7 @@ namespace Funke {
 	static int Funke_Scene_ReloadByGuid(uint64_t sceneGuid) {
 		const std::string sceneName = ResolveSceneNameForGuid(sceneGuid);
 		if (sceneName.empty()) return 0;
-		auto result = SceneManager::ReloadScene(sceneName);
-		return result.lock() ? 1 : 0;
+		return ProjectSceneLoader::Reload(sceneName) ? 1 : 0;
 	}
 
 	static int Funke_Scene_DoesSceneExistByGuid(uint64_t sceneGuid) {

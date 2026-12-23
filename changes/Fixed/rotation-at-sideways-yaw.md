@@ -1,0 +1,1 @@
+- Fixed 3D rotations set from a script, an animation or a matrix coming out wrong when the object is turned exactly 90 degrees sideways and tilted. Such an object could point in a completely different direction.

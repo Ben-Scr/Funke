@@ -28,6 +28,7 @@
 #include "Serialization/FileWatcher.hpp"
 #endif
 
+#include <algorithm>
 #include <typeindex>
 #include <utility>
 
@@ -77,13 +78,13 @@ namespace Funke {
 		// dynamic (IComponent) components: every listed class resolves to a dynamic component
 		// and there are no behavior-script field values. Such a ScriptComponent carries no
 		// data of its own — it is re-seeded at hydrate from the baked dynamic components.
-		// A real managed/native behavior script (or any pending field values) makes it unbakeable.
+		// Anything else is kept as a copy of the component.
 		bool ScriptComponentIsPureDynamicSeed(const ScriptComponent& sc, const ComponentRegistry& registry) {
 			if (!sc.PendingFieldValues.empty() || !sc.PendingDynamicComponentValues.empty()) {
 				return false;
 			}
 			// Behavior scripts aren't in the ComponentRegistry, so FindBySerializedName returns
-			// null for them -> not a pure seed -> unbakeable (correct). ASSUMPTION: a dynamic
+			// null for them -> not a pure seed -> copied (correct). ASSUMPTION: a dynamic
 			// component's serializedName (the C# struct's simple type name) never collides with a
 			// behavior EntityScript's simple class name. A collision would resolve the script entry
 			// to the dynamic component (isDynamic) and let this prefab bake, silently dropping the
@@ -202,18 +203,22 @@ namespace Funke {
 					if (typeId == hierarchyComponentTypeIndex) return;
 					if (info.has == nullptr || !info.has(scene.GetEntity(h))) return;
 
-					// ScriptComponent is the inspector wrapper for C# dynamic components and owns
-					// no bakeable bytes. Drop it when it only seeds dynamic components (re-seeded at
-					// hydrate); a real behavior script makes the prefab unbakeable.
+					// ScriptComponent owns no bakeable bytes. Drop it when it only seeds C# dynamic components
+					// (re-seeded at hydrate); behavior scripts are copied. Fields that refer to entities of the
+					// prefab queued fixups and never get here.
 					if (typeId == scriptComponentTypeIndex) {
-						if (!ScriptComponentIsPureDynamicSeed(
-								scene.GetComponent<ScriptComponent>(h), componentRegistry)) {
+						const auto& scripts = scene.GetComponent<ScriptComponent>(h);
+						if (ScriptComponentIsPureDynamicSeed(scripts, componentRegistry)) return;
+						const bool started = std::any_of(scripts.Scripts.begin(), scripts.Scripts.end(),
+							[](const ScriptInstance& script) { return script.IsBound() || script.HasAnyInstance() || script.GetBoltState() != 0; });
+						if (started || !scripts.PendingDynamicComponentValues.empty()) {
 							tmpl->bakeable = false;
 							slowPathByDesign = true;
-							tmpl->unbakeableReason = "prefab entity has a behavior script ('Scripts'); "
-								"behavior scripts can't be baked into the fast-spawn template. Use "
-								"Entity.Instantiate for this prefab, or move the behavior into a system";
+							tmpl->unbakeableReason = "its scripts already run or wait for component types that are not loaded";
+							return;
 						}
+						slot.scripts = std::make_shared<const ScriptComponent>(scripts);
+						tmpl->hasBehaviorScripts = true;
 						return;
 					}
 
@@ -352,6 +357,10 @@ namespace Funke {
 
 		for (uint32_t i = 0; i < entityCount; ++i) {
 			const PrefabTemplate::EntitySlot& slot = tmpl->entities[i];
+			if (slot.scripts) {
+				registry.emplace_or_replace<ScriptComponent>(preAllocated[i], *slot.scripts);
+				BumpScriptListGeneration();
+			}
 			for (uint32_t r = slot.componentRecordBegin; r < slot.componentRecordEnd; ++r) {
 				const PrefabTemplate::ComponentRecord& rec = tmpl->components[r];
 				const ComponentInfo* info = componentRegistry.GetByTypeId(rec.typeIdU32);

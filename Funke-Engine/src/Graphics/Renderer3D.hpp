@@ -22,11 +22,13 @@
 
 namespace Funke {
 	class Framebuffer;
+	class MultisampledScenePass;
 	class ParticleSystem3DComponent;
 	class Scene;
 	class Shader;
 	struct Particle3D;
 	struct PostProcessing2DComponent;
+	namespace WebGPUBackend { struct CurrentTargetInfo; }
 
 	// Background and sky-ambient settings of the camera a view renders through.
 	struct FUNKE_API Camera3DEnvironment {
@@ -231,6 +233,10 @@ namespace Funke {
 	private:
 		struct GpuState;
 		struct PostProcessState;
+		// The queued pass of the multisampled view drawing into this target, or null.
+		void DrawSky(const Camera3DView& view, Scene* lightScene);
+		void DrawQueuedSky();
+		MultisampledScenePass* QueuedScenePass(const WebGPUBackend::CurrentTargetInfo& target) const;
 
 		struct LightProbeCapture;
 		// The mirrored pass of a Planar Reflection: it draws with the main view's lights, shadow cascades and render
@@ -244,6 +250,8 @@ namespace Funke {
 			LightProbeCapture* Probes = nullptr;
 		};
 		void RenderMeshes(Scene& scene, const Camera3DView& view, const MirrorPass* mirror = nullptr);
+		// A custom shader samples sun shadows, maybe outside the view.
+		bool SunShadowReadAnywhere() const;
 		// The view's scenes when scene is one of them, else scene alone.
 		std::span<Scene* const> GetLightScenes(Scene& scene);
 		void RenderPlanarReflection(Scene& scene, const Camera3DView& view);

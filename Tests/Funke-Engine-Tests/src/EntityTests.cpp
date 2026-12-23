@@ -1413,6 +1413,28 @@ TEST_CASE("Blanket transform dirty marks propagate in scenes without hierarchy")
 	CHECK(transform.Position.y == doctest::Approx(-3.0f));
 }
 
+TEST_CASE("A Transform2D below a parent without one is updated by full and partial passes")
+{
+	auto scene = Scene::CreateDetachedScene("Mixed hierarchy");
+	Entity top = scene->CreateEntity("Top");
+	Entity group = scene->CreateEmptyEntity();
+	Entity child = scene->CreateEntity("Child");
+	group.SetParent(top);
+	child.SetParent(group);
+	REQUIRE_FALSE(group.HasComponent<Transform2DComponent>());
+	TransformHierarchySystem::Propagate(*scene);
+
+	child.GetComponent<Transform2DComponent>().LocalPosition = { 5.0f, 1.0f };
+	scene->MarkTransformDirty(entt::null);
+	TransformHierarchySystem::Propagate(*scene);
+	CHECK(child.GetComponent<Transform2DComponent>().Position.x == doctest::Approx(5.0f));
+
+	top.GetComponent<Transform2DComponent>().SetPosition({ 100.0f, 0.0f });
+	child.GetComponent<Transform2DComponent>().SetPosition({ 7.0f, 1.0f });
+	TransformHierarchySystem::Propagate(*scene);
+	CHECK(child.GetComponent<Transform2DComponent>().Position.x == doctest::Approx(7.0f));
+}
+
 TEST_CASE("Transform2D hierarchy works without an external adapter")
 {
 	auto scene = Scene::CreateDetachedScene("No simulation adapter");

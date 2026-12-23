@@ -1,0 +1,1 @@
+- Edited files in a project's `FunkeAssets` folder now reach exports made on Linux and macOS. The export compared them with the copy it had just made, which was always newer, and shipped the engine's version.

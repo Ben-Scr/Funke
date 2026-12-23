@@ -75,6 +75,8 @@ public sealed class Toaster
     /// <paramref name="onAction"/> and dismisses it. Zero or negative <paramref name="seconds"/> keeps it until dismissed.</summary>
     public int Show(string text, ToastKind kind = ToastKind.Info, string? action = null, Action? onAction = null, float? seconds = null)
     {
+        // Toasts that stay keep their slot, and with it their widget keys.
+        for (int i = 0; i < k_Slots && toasts.Exists(t => t.Slot == nextSlot); ++i) nextSlot = (nextSlot + 1) % k_Slots;
         var toast = new Toast
         {
             Id = nextId++, Slot = nextSlot, Text = text ?? "", Kind = kind, Action = action ?? "", OnAction = onAction,

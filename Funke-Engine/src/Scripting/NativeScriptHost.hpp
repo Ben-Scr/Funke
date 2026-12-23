@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -85,12 +86,25 @@ namespace Funke {
 		std::string m_DllPath;
 		std::filesystem::path m_LoadedDllPath;
 
-		std::vector<NativeScript*> m_LiveInstances;
+		// Creation order both ways: teardown runs newest first, and a script is found without a search.
+		std::map<uint64_t, NativeScript*> m_LiveInstances;
+		std::unordered_map<const NativeScript*, uint64_t> m_LiveOrder;
+		uint64_t m_LastInstance = 0;
 		std::unordered_map<std::string, std::vector<NativeScriptFieldInfo>> m_FieldDefinitions;
 		struct Routine;
-		std::map<uint64_t, std::shared_ptr<Routine>> m_Routines;
+		struct RoutineSlot {
+			uint64_t Id;
+			std::shared_ptr<Routine> Task; // null once finished or cancelled, until the list is compacted
+		};
+		std::vector<RoutineSlot> m_Routines; // ascending ids
+		std::unordered_map<const NativeScript*, std::set<uint64_t>> m_RoutinesByOwner;
+		size_t m_FinishedRoutines = 0;
+		uint32_t m_PumpDepth = 0;
 		uint64_t m_LastRoutine = 0;
-		void StepRoutine(uint64_t id, bool initial, bool fixed, float deltaTime);
+		void StepRoutine(uint64_t id, std::shared_ptr<Routine> routine, bool initial);
+		RoutineSlot* FindRoutine(uint64_t id);
+		void RemoveRoutine(uint64_t id);
+		void CompactRoutines();
 		uint32_t m_CallbackDepth = 0;
 		uint64_t m_LoadGeneration = 0;
 		bool m_DestroyingAll = false;

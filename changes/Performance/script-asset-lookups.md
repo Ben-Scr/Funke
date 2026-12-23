@@ -1,0 +1,1 @@
+- Looking up assets from scripts no longer asks the disk every time. While the game runs, a file that was found is trusted for 250 ms. `Texture.Square` takes 0.2 µs instead of 85 µs, `PlayOneShot` 0.2 µs instead of 23 µs, a `PlayerPrefs` write and read 0.5 µs instead of 22 µs, and `HasComponent` for a script the entity does not have 0.1 µs instead of 95 µs, without garbage.

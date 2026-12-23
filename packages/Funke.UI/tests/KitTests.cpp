@@ -2888,6 +2888,254 @@ static void NodeGraphTests() {
 	CHECK(graph.Nodes[0].X == keptX && graph.IsNodeSelected(0));
 }
 
+static void ControlRegressionTests() {
+	// A key chord writes every key it can read.
+	for (const char* text : { "Ctrl+;", "Ctrl+[", "Ctrl+]", "Ctrl+\\", "Ctrl+`", "Ctrl+'" }) {
+		KeyChord chord;
+		CHECK(KeyChord::TryParse(text, chord) && chord.ToString() == text);
+	}
+	{
+		// The arrow keys skip what cannot be chosen: a disabled submenu stays shut, an opened one starts at its first usable row.
+		Host host;
+		MenuBar bar(170100000);
+		std::string chosen;
+		bar.Menus.emplace_back("File").Items = { MenuItem("Closed"), MenuItem("Recent") };
+		auto& items = bar.Menus[0].Items;
+		items[0].Items.push_back({ "Hidden entry" });
+		items[0].Enabled = false;
+		items[1].Items.push_back({ "Missing file" });
+		items[1].Items[0].Enabled = false;
+		items[1].Items.push_back({ "Level 1" });
+		bar.Chosen = [&](MenuItem& item) { chosen = item.Text; };
+		host.Attach(bar);
+		host.Content = [&](WidgetTree& ui) { bar.Build(ui, Host::k_Root); };
+		host.Start();
+		CHECK(host.ClickText("File"));
+		for (KeyCode key : { KeyCode::Down, KeyCode::Right, KeyCode::Enter }) host.PressKey({}, key);
+		CHECK(chosen == "Level 1");
+	}
+	{
+		// An action may replace the menus that hold its item.
+		Host host;
+		MenuBar bar(170000000);
+		std::string chosen;
+		bar.Menus.emplace_back("File").Add({ "Reload the project" });
+		bar.Menus[0].Items[0].Invoked = [&] { bar.Menus.clear(); bar.Menus.emplace_back("Other"); };
+		bar.Chosen = [&](MenuItem& item) { chosen = item.Text; };
+		host.Attach(bar);
+		host.Content = [&](WidgetTree& ui) { bar.Build(ui, Host::k_Root); };
+		host.Start();
+		CHECK(host.ClickText("File") && host.ClickText("Reload the project") && chosen == "Reload the project");
+	}
+	{
+		Host host;
+		SearchField search(171000000);
+		search.Text = "find";
+		host.Attach(search);
+		host.Content = [&](WidgetTree& ui) { search.Build(ui, Host::k_Root); };
+		host.Start();
+		Rect r;
+		CHECK(host.Doc.GetBounds(search.ClearKey(), r));
+		search.SetReadOnly(true);
+		host.Frame();
+		CHECK(!host.Doc.GetBounds(search.ClearKey(), r));
+	}
+	{
+		// A click into another field ends a rename and keeps the focus there.
+		Host host;
+		TreeView tree(172000000);
+		tree.Add("a", "Crate");
+		host.Attach(tree);
+		constexpr Key k_Field = 172900000;
+		host.Content = [&](WidgetTree& ui) {
+			Widget left = Child(172900001, Host::k_Root);
+			left.Width = 300;
+			ui.Add(left);
+			tree.Build(ui, 172900001);
+			Widget field = Child(k_Field, Host::k_Root, Kind::TextField);
+			field.X = 400;
+			field.Width = 200;
+			field.Height = 30;
+			ui.Add(field, "", "Name");
+		};
+		host.Start();
+		tree.BeginRename("a");
+		for (int i = 0; i < 3; ++i) host.Frame();
+		CHECK(tree.Renaming());
+		CHECK(host.ClickKey(k_Field));
+		for (int i = 0; i < 3; ++i) host.Frame();
+		CHECK(!tree.Renaming() && host.Doc.Focused() == k_Field);
+	}
+	{
+		// A panel alone in its group comes back beside the same area with its old share.
+		Host host;
+		// Loading keeps the active tab when an unknown one before it is dropped; with only windows open a panel docks
+		// into the window it names.
+		DockSpace tabs(172500000);
+		for (const char* name : { "Editor", "Game" }) tabs.AddPanel(name, name, {});
+		CHECK(tabs.LoadLayout("[Gone,Editor,Game|1]") && tabs.SaveLayout() == "[Editor,Game|0]");
+		CHECK(tabs.LoadLayout("[Editor,Game|1]") && tabs.ActivePanel() == "Game");
+		tabs.Close("Game");
+		tabs.Float("Editor", 0, 0);
+		tabs.Dock("Game", "Editor");
+		CHECK(tabs.IsFloating("Game"));
+	}
+	{
+		Host host;
+		DockSpace dock(173000000);
+		for (const char* name : { "Editor", "Game", "Log" }) dock.AddPanel(name, name, {}).Closable = true;
+		host.Attach(dock);
+		host.Content = [&](WidgetTree& ui) { dock.Build(ui, Host::k_Root); };
+		for (const char* layout : { "H(0.2:[Editor|0],0.8:V(0.5:[Game|0],0.5:[Log|0]))", "H(0.2:[Game|0],0.3:[Editor|0],0.5:[Log|0])" }) {
+			CHECK(dock.LoadLayout(layout));
+			const std::string saved = dock.SaveLayout();
+			if (!host.Rebuilds) host.Start();
+			host.Frame({}, 1);
+			dock.Close("Editor");
+			CHECK(!dock.IsOpen("Editor"));
+			dock.Open("Editor");
+			CHECK(dock.SaveLayout() == saved);
+			host.Frame({}, 1);
+			float x = 0, y = 0;
+			CHECK(host.Center(dock.PartKey("t:Editor"), x, y));
+			host.Press(x, y);
+			host.Hold(x, y + 60);
+			host.Hold(x, y + 100);
+			CHECK(dock.IsFloating("Editor"));
+			host.Frame({ .Cancel = true });
+			CHECK(!dock.IsFloating("Editor") && dock.SaveLayout() == saved);
+			host.Release(x, y + 100);
+		}
+	}
+	{
+		// Removing every tab removes the overflow button too.
+		Host host;
+		host.Width = 300;
+		TabBar tabs(174000000);
+		for (int i = 0; i < 10; ++i) tabs.Tabs.push_back({ .Title = "Panel number " + std::to_string(i) });
+		host.Attach(tabs);
+		host.Content = [&](WidgetTree& ui) { tabs.Build(ui, Host::k_Root); };
+		host.Start();
+		host.Frame();
+		CHECK(tabs.HiddenCount() > 0);
+		tabs.Tabs.clear();
+		tabs.Active = 0;
+		tabs.Notify();
+		host.Frame();
+		host.Frame();
+		CHECK(tabs.HiddenCount() == 0);
+	}
+	{
+		// A section that disappears during its drag leaves no drag behind.
+		Host host;
+		PropertyGrid grid(175000000);
+		for (const char* title : { "A", "B", "C", "D" }) {
+			auto& s = grid.Sections.emplace_back();
+			s.Title = title;
+			s.Movable = true;
+			s.Rows.emplace_back().Name = "Value";
+		}
+		grid.SectionMoved = [](int, int) {};
+		Property slider{ .Name = "Count", .Type = PropertyType::Slider };
+		slider.Min = 0;
+		slider.Max = 10;
+		slider.Exact[0] = int64_t(5);
+		grid.Sections[0].Rows.push_back(slider);
+		host.Attach(grid);
+		host.Content = [&](WidgetTree& ui) { grid.Build(ui, Host::k_Root); };
+		host.Start();
+		// A slider over an exact whole number keeps it whole.
+		Rect track;
+		CHECK(host.Doc.GetBounds(grid.RowKey(0, 1) + 5, track));
+		host.Click(track.X + track.Width * .637f, track.Y + track.Height / 2);
+		const auto* whole = std::get_if<int64_t>(&grid.Sections[0].Rows[1].Exact[0]);
+		CHECK(whole && *whole != 5 && grid.Sections[0].Rows[1].Values[0] == float(*whole));
+		float x = 0, y = 0;
+		CHECK(host.Center(grid.GripKey(3), x, y));
+		host.Press(x, y);
+		host.Hold(x, y - 20);
+		CHECK(grid.DraggedSection() == 3);
+		const auto sections = grid.Sections;
+		grid.Sections.resize(2);
+		grid.Notify();
+		host.Hold(x, y - 20);
+		host.Hold(x, y - 20);
+		grid.Sections = sections;
+		grid.Notify();
+		host.Frame();
+		CHECK(grid.DraggedSection() == -1);
+	}
+	{
+		// Keys dragged past the start stop together.
+		Host host;
+		host.Width = 800;
+		host.Height = 400;
+		CurveEditor curves(176000000);
+		curves.Curves.push_back({ .Label = "y", .Keys = { { .Time = 1, .Value = 0 }, { .Time = 2, .Value = 1 } } });
+		host.Attach(curves);
+		host.Content = [&](WidgetTree& ui) { curves.Build(ui, Host::k_Root); };
+		host.Start();
+		curves.FrameAll(true);
+		curves.PixelsPerSecond = 200;
+		curves.ViewStart = 0;
+		curves.SetSelection({ { 0, 0 }, { 0, 1 } });
+		curves.Notify();
+		host.Frame({}, 1);
+		float x = 0, y = 0;
+		CHECK(curves.KeyPosition(host.Doc, 0, 1, x, y));
+		host.Press(x, y);
+		host.Hold(x - 50, y);
+		host.Hold(1, y);
+		host.Release(1, y);
+		const auto& keys = curves.Curves[0].Keys;
+		CHECK(std::fabs(keys[0].Time) < 1e-4f && std::fabs(keys[1].Time - 1) < 1e-4f);
+		// A quarter step is labelled with both of its digits.
+		curves.ValueMin = 0;
+		curves.ValueMax = 400.f / 140;
+		curves.Notify();
+		host.Frame({}, 1);
+		CHECK(host.FindText("0.25") && !host.FindText("0.3"));
+	}
+	{
+		// One of several chosen nodes drags them all; a click chooses it alone.
+		Host host;
+		host.Width = 900;
+		host.Height = 600;
+		NodeGraph graph(177000000);
+		graph.Nodes.push_back({ .Title = "Idle", .X = 0, .Y = 0 });
+		graph.Nodes.push_back({ .Title = "Walk", .X = 300, .Y = 0 });
+		host.Attach(graph);
+		host.Content = [&](WidgetTree& ui) { graph.Build(ui, Host::k_Root); };
+		host.Start();
+		graph.FrameAll();
+		host.Frame({}, 1);
+		float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+		CHECK(graph.NodePosition(host.Doc, 0, x0, y0) && graph.NodePosition(host.Doc, 1, x1, y1));
+		host.Press(x0 - 120 * graph.Zoom, y0 - 50 * graph.Zoom);
+		host.Hold(x0, y0);
+		host.Hold(x1, y1);
+		host.Release(x1, y1);
+		CHECK(graph.SelectedNodes().size() == 2);
+		host.Frame({}, 1);
+		host.Press(x0, y0);
+		host.Hold(x0 + 20, y0);
+		host.Hold(x0 + 40, y0);
+		host.Release(x0 + 40, y0);
+		CHECK(std::fabs(graph.Nodes[0].X - 40 / graph.Zoom) < .5f && std::fabs(graph.Nodes[1].X - 300 - 40 / graph.Zoom) < .5f);
+		CHECK(graph.SelectedNodes().size() == 2);
+		host.Frame({}, 1);
+		host.Click(x0 + 40, y0);
+		CHECK(graph.SelectedNodes().size() == 1 && graph.IsNodeSelected(0));
+		// The node an edge is being pulled to can disappear.
+		graph.BeginConnect(0);
+		host.Move(x1 + 40, y1);
+		graph.Nodes.pop_back();
+		graph.Notify();
+		host.Frame();
+		CHECK(graph.Connecting());
+	}
+}
+
 int main() {
 	NodeGraphTests();
 	AnimationTests();
@@ -2899,6 +3147,7 @@ int main() {
 	ToolbarTests();
 	TabBarTests();
 	DockTests();
+	ControlRegressionTests();
 	DockReorderTests();
 	TreeTests(false);
 	TreeTests(true);

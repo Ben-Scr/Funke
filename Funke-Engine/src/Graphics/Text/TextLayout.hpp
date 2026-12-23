@@ -34,6 +34,8 @@ namespace Funke::TextLayout {
 		bool Bold = false, Italic = false;
 		// Base direction of each paragraph for bidi reordering.
 		TextDirection Direction = TextDirection::Auto;
+		// Outline radius in the layout's units; above zero the layout gets Outlines.
+		float Outline = 0.0f;
 
 		bool operator==(const Settings&) const = default;
 	};
@@ -51,6 +53,10 @@ namespace Funke::TextLayout {
 
 	struct Layout {
 		std::vector<Glyph> Glyphs;
+		// Each glyph grown by Settings::Outline. Left empty when one of them can't be made.
+		std::vector<Glyph> Outlines;
+		// Metrics behind Glyphs, held only while outlines are built.
+		std::vector<const GlyphMetrics*> Sources;
 		Vec2 Min{ 0.0f, 0.0f };
 		Vec2 Max{ 0.0f, 0.0f };
 		Vec2 NaturalSize{};
@@ -276,6 +282,7 @@ namespace Funke::TextLayout {
 							rendered.X1 += boldWidth;
 							out.Glyphs.push_back(rendered);
 						}
+						if (settings.Outline > 0.0f) out.Sources.resize(out.Glyphs.size(), metrics);
 					}
 					penX += shapedGlyph.Advance;
 				}
@@ -422,6 +429,7 @@ namespace Funke::TextLayout {
 						}
 						out.Glyphs.push_back(glyph);
 						if (bold > 0.0f) { glyph.X0 += bold; glyph.X1 += bold; out.Glyphs.push_back(glyph); }
+						if (settings.Outline > 0.0f) out.Sources.resize(out.Glyphs.size(), metrics);
 					}
 					pen += shapedGlyph.Advance * scale;
 				}
@@ -545,6 +553,7 @@ namespace Funke::TextLayout {
 					}
 					out.Glyphs.push_back(glyph);
 					if (bold > 0.0f) { glyph.X0 += bold; glyph.X1 += bold; out.Glyphs.push_back(glyph); }
+					if (settings.Outline > 0.0f) out.Sources.resize(out.Glyphs.size(), g);
 				}
 				pen += g->XAdvance * scale + bold;
 			}
@@ -628,7 +637,7 @@ namespace Funke::TextLayout {
 	}
 
 	template<class TFont>
-	void Build(TFont& font, std::string_view text, const Settings& settings, Layout& out,
+	void BuildGlyphs(TFont& font, std::string_view text, const Settings& settings, Layout& out,
 		std::vector<std::pair<size_t, size_t>>& lines) {
 		if (settings.RichText) { BuildRich(font, text, settings, out, lines); return; }
 		if constexpr (ShapingFont<std::remove_cvref_t<TFont>>) {
@@ -674,6 +683,7 @@ namespace Funke::TextLayout {
 						rendered.X1 += boldWidth;
 						out.Glyphs.push_back(rendered);
 					}
+					if (settings.Outline > 0.0f) out.Sources.resize(out.Glyphs.size(), glyph);
 				}
 				penX += glyph->XAdvance + boldWidth;
 				previous = codepoint;
@@ -700,9 +710,45 @@ namespace Funke::TextLayout {
 		}
 	}
 
+	template<class TFont>
+	void Build(TFont& font, std::string_view text, const Settings& settings, Layout& out,
+		std::vector<std::pair<size_t, size_t>>& lines) {
+		out.Outlines.clear();
+		out.Sources.clear();
+		BuildGlyphs(font, text, settings, out, lines);
+		if constexpr (requires (const GlyphMetrics& glyph) { font.GetOutline(glyph, 1.0f); }) {
+			if (settings.Outline > 0.0f && out.Sources.size() == out.Glyphs.size()) {
+				out.Outlines.reserve(out.Glyphs.size());
+				for (size_t i = 0; i < out.Glyphs.size(); ++i) {
+					const Glyph& fill = out.Glyphs[i];
+					const GlyphMetrics& metrics = *out.Sources[i];
+					// Rich text sizes scale the glyph, not the outline around it.
+					const float scale = (fill.X1 - fill.X0) / metrics.Width;
+					const GlyphMetrics* outline = scale > 0.0f ? font.GetOutline(metrics, settings.Outline / scale) : nullptr;
+					if (!outline) { out.Outlines.clear(); break; }
+					Glyph& grown = out.Outlines.emplace_back(fill);
+					grown.X0 = fill.X0 + (outline->XOffset - metrics.XOffset) * scale;
+					grown.X1 = grown.X0 + outline->Width * scale;
+					grown.Y0 = fill.Y0 - (outline->YOffset - metrics.YOffset) * scale;
+					grown.Y1 = grown.Y0 - outline->Height * scale;
+					const float lean = (fill.ShearTop - fill.ShearBottom) / (fill.Y0 - fill.Y1);
+					grown.ShearTop = fill.ShearTop + (grown.Y0 - fill.Y0) * lean;
+					grown.ShearBottom = fill.ShearBottom + (grown.Y1 - fill.Y1) * lean;
+					grown.U0 = outline->U0; grown.V0 = outline->V0;
+					grown.U1 = outline->U1; grown.V1 = outline->V1;
+					grown.Atlas = outline->AtlasTexture;
+					grown.ColorGlyph = false;
+				}
+			}
+		}
+		out.Sources = {};
+	}
+
 	class Cache {
 	public:
-		explicit Cache(size_t maxBytes = 8 * 1024 * 1024, size_t maxEntries = 512)
+		// The entry limit has to exceed the labels on screen: one label too many and every label is shaped again
+		// every frame, because each lookup evicts the layout needed next. Memory is what bounds the cache.
+		explicit Cache(size_t maxBytes = 16 * 1024 * 1024, size_t maxEntries = 32768)
 			: m_MaxBytes(maxBytes), m_MaxEntries(maxEntries) {}
 		Cache(const Cache&) = delete;
 		Cache& operator=(const Cache&) = delete;
@@ -723,6 +769,7 @@ namespace Funke::TextLayout {
 			combine(static_cast<size_t>(settings.Italic));
 			combine(std::hash<float>{}(settings.FontSize));
 			combine(static_cast<size_t>(settings.Direction));
+			combine(std::hash<float>{}(settings.Outline));
 			const auto [begin, end] = m_Lookup.equal_range(hash);
 			for (auto it = begin; it != end; ++it) {
 				auto entry = it->second;
@@ -733,7 +780,7 @@ namespace Funke::TextLayout {
 			}
 			if (m_Scratch.Glyphs.capacity() > m_MaxBytes / sizeof(Glyph)) m_Scratch = {};
 			build(m_Scratch);
-			const size_t bytes = text.size() + m_Scratch.Glyphs.capacity() * sizeof(Glyph);
+			const size_t bytes = sizeof(Entry) + text.size() + (m_Scratch.Glyphs.capacity() + m_Scratch.Outlines.capacity()) * sizeof(Glyph);
 			if (atlas == 0 || m_MaxEntries == 0 || bytes > m_MaxBytes) return m_Scratch;
 			while (!m_Entries.empty() && (m_Entries.size() >= m_MaxEntries || m_Bytes > m_MaxBytes - bytes)) {
 				auto oldest = std::prev(m_Entries.end());

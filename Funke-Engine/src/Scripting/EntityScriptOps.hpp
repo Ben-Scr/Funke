@@ -29,7 +29,10 @@ namespace Funke::EntityScriptOps {
 	// short-circuits without touching ScriptComponent or the host.
 	template<typename T>
 	const char* ResolveScriptName() {
-		return NativeScriptRegistry::NameOfType(typeid(T));
+		// The registry is a list compared by type name; every lookup of a script on an entity starts here.
+		static const char* s_Name = nullptr;
+		if (!s_Name) s_Name = NativeScriptRegistry::NameOfType(typeid(T));
+		return s_Name;
 	}
 
 	template<typename T>

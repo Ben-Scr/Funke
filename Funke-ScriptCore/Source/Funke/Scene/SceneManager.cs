@@ -92,6 +92,8 @@ public static class SceneManager
     /// <summary>
     /// Loads a scene. In Single mode, loading the scene that is already loaded restarts it fresh from disk
     /// (a level restart); <see cref="ReloadScene(string)"/> keeps the runtime state instead.
+    /// Called from OnFixedUpdate or a physics callback, a Single load (like UnloadScene and ReloadScene) runs at the end
+    /// of that fixed step: until then the current scene stays active and its entities stay valid.
     /// </summary>
     public static Scene? LoadScene(string name, LoadSceneMode mode = LoadSceneMode.Single)
     {

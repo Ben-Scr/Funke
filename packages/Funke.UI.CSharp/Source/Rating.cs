@@ -16,7 +16,7 @@ public sealed class Rating
     private const int k_MaxStars = 10;
     private readonly ulong first;
     private double value, hover = -1;
-    private bool dragging;
+    private bool dragging, moved;
     private double pressedAt = -1;
 
     public Rating(ulong firstId, double value = 0)
@@ -51,7 +51,7 @@ public sealed class Rating
     /// <summary>The value the pointer is resting on, or -1.</summary>
     public double HoverValue => hover;
     /// <summary>How many stars, 1 to 10.</summary>
-    public int Stars { get => stars; set { stars = Math.Clamp(value, 1, k_MaxStars); this.value = Fit(this.value); } }
+    public int Stars { get => stars; set { stars = Math.Clamp(value, 1, k_MaxStars); this.value = Math.Min(this.value, stars); } }
     private int stars = 5;
     public bool AllowHalf { get; set; }
     /// <summary>A tap on the chosen value sets it back to zero.</summary>
@@ -138,17 +138,19 @@ public sealed class Rating
     private void Set(double next, bool commit)
     {
         next = Fit(next);
-        bool moved = next != value;
+        bool differs = next != value;
         value = next;
-        if (moved) ValueChanged?.Invoke(value);
+        if (differs) ValueChanged?.Invoke(value);
         if (commit) ValueCommitted?.Invoke(value);
-        if (moved || commit) Changed?.Invoke();
+        if (differs || commit) Changed?.Invoke();
     }
 
     /// <summary>Follows the pointer for the hover preview.</summary>
     public void Update(WidgetCanvas canvas)
     {
         ArgumentNullException.ThrowIfNull(canvas);
+        // A press that is disabled or leaves the screen gets no release.
+        if (dragging && (!enabled || readOnly || !Ui.Exists(canvas, StarsBox))) dragging = false;
         double next = -1;
         if (enabled && !readOnly && !dragging && canvas.TryGetPointer(out float x, out float y) && canvas.TryGetBounds(StarsBox, out var box) && box.Contains(x, y))
             next = ValueAt(canvas, x);
@@ -180,17 +182,19 @@ public sealed class Rating
                 dragging = true;
                 pressedAt = value;
                 hover = -1;
+                moved = ValueAt(canvas, e.X) != pressedAt;
                 Set(ValueAt(canvas, e.X), false);
                 return true;
             case EventType.PointerMove when dragging:
+                moved |= ValueAt(canvas, e.X) != pressedAt;
                 Set(ValueAt(canvas, e.X), false);
                 return true;
             case EventType.PointerUp when dragging:
             {
                 dragging = false;
                 double at = ValueAt(canvas, e.X);
-                // A tap on the value that was already chosen clears it.
-                Set(AllowClear && at == pressedAt ? 0 : at, true);
+                // A tap on the value that was already chosen clears it; a drag that comes back to it keeps it.
+                Set(AllowClear && !moved && at == pressedAt ? 0 : at, true);
                 return true;
             }
         }

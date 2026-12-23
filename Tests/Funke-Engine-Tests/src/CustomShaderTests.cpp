@@ -411,3 +411,18 @@ TEST_CASE("Image material survives the component serializer; Post Processing kno
 	camera.AddComponent<PostProcessing2DComponent>().Bloom.Enabled = true;
 	CHECK(SceneSerializer::SerializeComponent(*scene, camera.GetHandle(), "PostProcessing2D").IsObject());
 }
+
+TEST_CASE("Custom shaders that read the sun shadow away from the shaded pixel are recognised") {
+	auto reads = [](const std::string& target, const std::string& expression) {
+		return ParseCustomShader("// @target " + target + "\nfn surface(in: SurfaceInput) -> SurfaceOutput {\n\tvar out: SurfaceOutput;\n\tlet lit = "
+			+ expression + ";\n\treturn out;\n}\n").Description.ReadsSunShadow;
+	};
+	CHECK_FALSE(reads("Mesh3D", "1.0"));
+	CHECK_FALSE(reads("Mesh3D", "fnk_shadowFactor(in.relativePosition, in.worldNormal)"));
+	CHECK_FALSE(reads("Mesh3D", "1.0 // fnk_shadowFactor(p, n)"));
+	CHECK(reads("Mesh3D", "fnk_shadowFactor(in.relativePosition + in.worldNormal, in.worldNormal)"));
+	CHECK(reads("Mesh3D", "fnk_shadowFactor(in.relativePosition, in.worldNormal) * fnk_shadowFactor(p, n)"));
+	CHECK_FALSE(reads("PostProcess", "1.0"));
+	CHECK(reads("PostProcess", "sampleSunVisibility(vec3<f32>(0.0))"));
+	CHECK(reads("PostProcess", "sampleRelativeSunVisibility(p)"));
+}

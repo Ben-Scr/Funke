@@ -28,7 +28,8 @@ public sealed unsafe partial class WidgetCanvas
     internal UiInspector? Inspector;
     internal bool IsInspectorCanvas;
     internal bool IsScreen;
-    internal bool IsDisposedCanvas => handle == 0;
+    // Disposed, or gone with the scene it was on.
+    internal bool IsDisposedCanvas => handle == 0 || Native.Focused(handle, out _) < 0;
 
     /// <summary>Keys submitted twice to this canvas, each listed once, oldest first.</summary>
     public IReadOnlyList<DuplicateKey> DuplicateKeys => duplicates ?? (IReadOnlyList<DuplicateKey>)Array.Empty<DuplicateKey>();
@@ -93,7 +94,7 @@ public sealed unsafe partial class WidgetCanvas
     {
         var live = new List<WidgetCanvas>();
         foreach (var weak in s_Screens)
-            if (weak.TryGetTarget(out var c) && c.handle != 0 && !c.IsInspectorCanvas) live.Add(c);
+            if (weak.TryGetTarget(out var c) && !c.IsDisposedCanvas && !c.IsInspectorCanvas) live.Add(c);
         return live;
     }
 
@@ -119,7 +120,7 @@ public sealed unsafe partial class WidgetCanvas
         string Widget(Kind kind, uint index, ulong parent)
         {
             string text = index < tree.Count ? Encoding.UTF8.GetString(tree.TextUtf8((int)index)) : "";
-            if (text.Length > 40) text = text[..40] + "…";
+            text = Ui.Shorten(text, 40);
             text = text.Replace('\n', ' ');
             return $"a {kind}{(text.Length > 0 ? $" \"{text}\"" : "")} (widget #{index}, parent {FormatKey(parent)})";
         }

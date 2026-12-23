@@ -163,15 +163,13 @@ fn aoViewPosition(pixel: vec2<f32>, depth: f32) -> vec3<f32> {
 // Cosine of the angle above the view-perpendicular plane at which the sample is seen, faded to lowCos with distance.
 fn aoHorizon(pixel: vec2<f32>, center: vec3<f32>, v: vec3<f32>, lowCos: f32) -> f32 {
 	let texel = vec2<i32>(floor(pixel));
-	let size = vec2<i32>(trace.size.xy);
-	if (any(texel < vec2<i32>(0)) || any(texel >= size)) { return lowCos; }
+	let inside = all(pixel >= vec2<f32>(0.0)) && all(pixel < trace.size.xy);
 	let depth = textureLoad(aoDepth, texel, 0).r;
-	if (depth <= 0.0) { return lowCos; }
-	let delta = aoViewPosition(vec2<f32>(texel) + vec2<f32>(0.5), depth) - center;
-	let distance = length(delta);
-	if (distance < 1e-6) { return lowCos; }
-	let weight = clamp(distance * trace.falloff.x + trace.falloff.y, 0.0, 1.0);
-	return mix(lowCos, dot(delta / distance, v), weight);
+	let delta = aoViewPosition(floor(pixel) + vec2<f32>(0.5), depth) - center;
+	let lengthSq = dot(delta, delta);
+	let inverseLength = inverseSqrt(max(lengthSq, 1e-12));
+	let weight = clamp(lengthSq * inverseLength * trace.falloff.x + trace.falloff.y, 0.0, 1.0);
+	return select(lowCos, mix(lowCos, dot(delta, v) * inverseLength, weight), inside && depth > 0.0 && lengthSq >= 1e-12);
 }
 
 // Two decorrelated 4x4 ordered patterns: direction rotation and step jitter. The blur spans exactly one tile.
@@ -199,14 +197,16 @@ fn fs_trace(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 	if (radiusPixels < 1.0) { return vec4<f32>(1.0, depth, 0.0, 0.0); }
 	radiusPixels = min(radiusPixels, trace.falloff.z);
 	let noise = aoNoise(pixel);
+	let sliceStep = AO_PI / trace.counts.x;
 	let slices = u32(trace.counts.x);
 	let steps = u32(trace.counts.y);
+	let inverseSteps = 1.0 / trace.counts.y;
 	var visibility = 0.0;
 	for (var slice = 0u; slice < slices; slice++) {
-		let phi = (f32(slice) + noise.x) * AO_PI / f32(slices);
-		// Screen y grows downwards, view y upwards.
-		let omega = vec2<f32>(cos(phi), -sin(phi));
+		let phi = (f32(slice) + noise.x) * sliceStep;
 		let direction = vec3<f32>(cos(phi), sin(phi), 0.0);
+		// Screen y grows downwards, view y upwards.
+		let omega = vec2<f32>(direction.x, -direction.y);
 		let orthoDirection = direction - dot(direction, v) * v;
 		let axis = normalize(cross(orthoDirection, v));
 		let projectedNormal = n - axis * dot(n, axis);
@@ -214,12 +214,13 @@ fn fs_trace(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		let signNormal = select(-1.0, 1.0, dot(orthoDirection, projectedNormal) >= 0.0);
 		let cosNormal = clamp(dot(projectedNormal, v) / max(projectedLength, 1e-4), 0.0, 1.0);
 		let normalAngle = signNormal * acos(cosNormal);
-		let lowCos0 = cos(normalAngle + AO_HALF_PI);
-		let lowCos1 = cos(normalAngle - AO_HALF_PI);
+		let sinNormal = signNormal * sqrt(max(1.0 - cosNormal * cosNormal, 0.0));
+		let lowCos0 = -sinNormal;
+		let lowCos1 = sinNormal;
 		var horizonCos0 = lowCos0;
 		var horizonCos1 = lowCos1;
 		for (var step = 0u; step < steps; step++) {
-			var s = (f32(step) + noise.y) / f32(steps);
+			var s = (f32(step) + noise.y) * inverseSteps;
 			s = s * s;
 			let offset = omega * (1.0 + s * (radiusPixels - 1.0));
 			horizonCos0 = max(horizonCos0, aoHorizon(position.xy + offset, center, v, lowCos0));
@@ -227,8 +228,8 @@ fn fs_trace(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		}
 		let h0 = normalAngle + clamp(-acos(clamp(horizonCos1, -1.0, 1.0)) - normalAngle, -AO_HALF_PI, AO_HALF_PI);
 		let h1 = normalAngle + clamp(acos(clamp(horizonCos0, -1.0, 1.0)) - normalAngle, -AO_HALF_PI, AO_HALF_PI);
-		let arc0 = (cosNormal + 2.0 * h0 * sin(normalAngle) - cos(2.0 * h0 - normalAngle)) / 4.0;
-		let arc1 = (cosNormal + 2.0 * h1 * sin(normalAngle) - cos(2.0 * h1 - normalAngle)) / 4.0;
+		let arc0 = (cosNormal + 2.0 * h0 * sinNormal - cos(2.0 * h0 - normalAngle)) / 4.0;
+		let arc1 = (cosNormal + 2.0 * h1 * sinNormal - cos(2.0 * h1 - normalAngle)) / 4.0;
 		visibility += projectedLength * (arc0 + arc1);
 	}
 	visibility = clamp(visibility / f32(max(slices, 1u)), 0.0, 1.0);
@@ -280,8 +281,8 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 			return texture;
 		}
 
-		wgpu::RenderPipeline CreateFullscreenPipeline(wgpu::Device device, wgpu::ShaderModule module, wgpu::PipelineLayout layout,
-			const char* fragmentEntry, const char* label) {
+		void AddFullscreenPipeline(PipelineBatch& batch, wgpu::Device device, wgpu::ShaderModule module, wgpu::PipelineLayout layout,
+			const char* fragmentEntry, const char* label, wgpu::RenderPipeline& out) {
 			wgpu::ColorTargetState colorTarget{};
 			colorTarget.format = k_AoResultFormat;
 			colorTarget.writeMask = wgpu::ColorWriteMask::All;
@@ -300,7 +301,7 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 			desc.multisample.count = 1;
 			desc.multisample.mask = 0xFFFFFFFF;
 			++g_PipelineCreations;
-			return device.CreateRenderPipeline(&desc);
+			batch.Add(device, desc, out);
 		}
 
 		void FullscreenPass(wgpu::CommandEncoder& encoder, const wgpu::TextureView& output, const char* label,
@@ -358,9 +359,9 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 			return false;
 		}
 		AoViewGroup = CreateUniformBindGroup(device, AoViewLayout, AoViewBuffer, sizeof(AoViewUniforms), "renderer3d-ao-view-bg");
-		AoTracePipeline = CreateFullscreenPipeline(device, AoModule, AoTracePipelineLayout, "fs_trace", "renderer3d-ao-trace-pipeline");
-		AoBlurPipeline = CreateFullscreenPipeline(device, AoModule, AoBlurPipelineLayout, "fs_blur", "renderer3d-ao-blur-pipeline");
-		return AoViewGroup && AoTracePipeline && AoBlurPipeline;
+		AddFullscreenPipeline(ScreenEffectPipelines, device, AoModule, AoTracePipelineLayout, "fs_trace", "renderer3d-ao-trace-pipeline", AoTracePipeline);
+		AddFullscreenPipeline(ScreenEffectPipelines, device, AoModule, AoBlurPipelineLayout, "fs_blur", "renderer3d-ao-blur-pipeline", AoBlurPipeline);
+		return static_cast<bool>(AoViewGroup);
 	}
 
 	void Renderer3D::GpuState::ReleaseAmbientOcclusionTargets() {
@@ -374,7 +375,9 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		frame.AmbientOcclusion = glm::vec4(0.0f);
 		frame.AmbientOcclusionViewport = glm::vec4(0.0f);
 		const bool occlusion = request.Quality != AmbientOcclusionQualityLevel::Off;
-		if ((!occlusion && !request.Prepass) || !AoTracePipeline || !AoBlurPipeline || !AoViewGroup) return AoDummyView;
+		if (!occlusion && !request.Prepass) return AoDummyView;
+		ScreenEffectPipelines.Finish();
+		if (!AoTracePipeline || !AoBlurPipeline || !AoViewGroup) return AoDummyView;
 
 		// Nothing to occlude with: skip the passes and keep the cost at zero.
 		bool anyOpaque = false;

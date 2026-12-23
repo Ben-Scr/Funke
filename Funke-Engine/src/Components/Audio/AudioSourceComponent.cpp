@@ -100,12 +100,7 @@ namespace Funke {
 
 		auto* instance = AudioManager::GetSoundInstance(m_InstanceId);
 		if (instance && instance->IsValid) {
-			// A never-started sound is not playing AND not at end either — exclude it
-			// by requiring that some playback cursor has progressed (at_end is set
-			// after a non-looping sound finishes, but only if it ever started).
-			if (ma_sound_is_playing(&instance->Sound)) return false;
-			if (ma_sound_at_end(&instance->Sound) == MA_TRUE) return false;
-			return ma_sound_get_time_in_pcm_frames(&instance->Sound) > 0;
+			return instance->Paused && !ma_sound_is_playing(&instance->Sound) && ma_sound_at_end(&instance->Sound) != MA_TRUE;
 		}
 
 		return false;

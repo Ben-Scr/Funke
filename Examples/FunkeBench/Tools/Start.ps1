@@ -12,7 +12,7 @@ if (-not $EngineRoot) {
     if (Test-Path -LiteralPath (Join-Path $candidate 'Funke-Engine')) { $EngineRoot = $candidate }
     else { $EngineRoot = 'C:\Users\benso\source\repos\Pending\Index' }
 }
-$appName = if ($Editor) { 'Funke-UIEditor' } else { 'Funke-Runtime' }
+$appName = if ($Editor) { 'Funke-Editor' } else { 'Funke-Runtime' }
 $appDirectory = Join-Path $EngineRoot "bin\Release-windows-x86_64\$appName"
 $appExecutable = Join-Path $appDirectory "$appName.exe"
 if (-not (Test-Path -LiteralPath $appExecutable)) {

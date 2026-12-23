@@ -30,8 +30,8 @@ public sealed class DatePicker
     /// <summary>Restyles the control's parts by class (see Funke-UI.md); null takes the tree's <see cref="WidgetTree.Styles"/>.</summary>
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
-    /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    /// <summary>False dims the control, closes its popover and it takes no input.</summary>
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; if (!value) popup.Open = false; Changed?.Invoke(); } }
     /// <summary>Months can be browsed but no day can be chosen. Code can still change it.</summary>
     public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
@@ -120,12 +120,16 @@ public sealed class DatePicker
     }
 
     // The first cell of the shown month's grid: the week's first day on or before the 1st.
-    private DateTime GridStart()
+    // Counted in days since 0001-01-01, since it can lie before the first date there is.
+    private int GridStart()
     {
         var firstDay = new DateTime(viewYear, viewMonth, 1);
         int back = ((int)firstDay.DayOfWeek - (int)FirstDayOfWeek + 7) % 7;
-        return firstDay.AddDays(-back);
+        return DateOnly.FromDateTime(firstDay).DayNumber - back;
     }
+
+    private static DateTime? DayAt(int number) =>
+        number < 0 || number > DateOnly.MaxValue.DayNumber ? null : DateOnly.FromDayNumber(number).ToDateTime(TimeOnly.MinValue);
 
     public void Open() { popup.Open = true; months = false; viewYear = date.Year; viewMonth = date.Month; Changed?.Invoke(); }
     public void Close() { popup.Open = false; Changed?.Invoke(); }
@@ -221,11 +225,16 @@ public sealed class DatePicker
                     (name.Length > 2 ? name[..2] : name).ToUpperInvariant()).Part("datePicker.weekday");
             }
             tree.Add(new(Id(13), Kind.Grid, Root) { Columns = 7, RowHeight = CellHeight, Gap = 4, Height = -1 });
-            var start = GridStart();
+            int start = GridStart();
             var today = (Today ?? DateTime.Today).Date;
             for (int cell = 0; cell < 42; ++cell)
             {
-                var day = start.AddDays(cell);
+                if (DayAt(start + cell) is not { } day)
+                {
+                    // Before the first or after the last date there is.
+                    tree.Add(new(Day(cell), Kind.Spacer, Id(13)));
+                    continue;
+                }
                 bool inMonth = day.Month == viewMonth, chosen = day == date, isToday = day == today, allowed = Allowed(day);
                 tree.Add(new(Day(cell), Kind.Button, Id(13))
                 {
@@ -259,11 +268,10 @@ public sealed class DatePicker
 
     private void Step(int monthsBy)
     {
-        var shown = new DateTime(viewYear, viewMonth, 1);
-        if ((monthsBy < 0 && shown.Year == 1 && shown.Month == 1) || (monthsBy > 0 && shown.Year == 9999 && shown.Month == 12)) return;
-        shown = shown.AddMonths(monthsBy);
-        viewYear = shown.Year;
-        viewMonth = shown.Month;
+        int shown = (viewYear - 1) * 12 + viewMonth - 1 + monthsBy;
+        if (shown < 0 || shown >= 9999 * 12) return;
+        viewYear = shown / 12 + 1;
+        viewMonth = shown % 12 + 1;
         Changed?.Invoke();
     }
 
@@ -292,7 +300,7 @@ public sealed class DatePicker
                 Changed?.Invoke();
                 break;
             case EventType.Click when e.Id >= Day(0) && e.Id < Day(42):
-                Choose(GridStart().AddDays((int)(e.Id - Day(0))));
+                if (DayAt(GridStart() + (int)(e.Id - Day(0))) is { } day) Choose(day);
                 break;
             case EventType.Click when e.Id == TodayButton:
                 Choose((Today ?? DateTime.Today).Date);

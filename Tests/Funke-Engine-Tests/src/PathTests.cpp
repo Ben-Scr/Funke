@@ -140,7 +140,7 @@ TEST_CASE("Path resolves relocated bundle resources from the content base indepe
 	CHECK(Path::ResolveFunkeAssets("").empty());
 	CHECK(Path::ResolveFunkeAssets("Textures").empty());
 
-	const fs::path executable = root / "Release/Funke-UIEditor";
+	const fs::path executable = root / "Release/Funke-Editor";
 	fs::create_directories(executable);
 	fs::create_directories(executable.parent_path() / "FunkeAssets/Textures");
 	Path::SetExecutableDirOverride(Path::ToUtf8(executable));

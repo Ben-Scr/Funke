@@ -162,15 +162,27 @@ public sealed class TreeView
         foreach (var gone in Walk(node))
         {
             nodes.Remove(gone.Key);
-            chosen |= selected.Remove(gone.Key);
+            if (gone == dragged) dragged = null;
+            chosen |= selected.Contains(gone.Key);
         }
+        if (chosen) Deselect(k => !nodes.ContainsKey(k));
         if (chosen) SetSelected(selected.LastOrDefault());
         Notify();
         return true;
     }
 
+    // A set that only grows since it was cleared lists its keys in the order they were added, so the last one is the last
+    // chosen; removing in place would lose that.
+    private void Deselect(Predicate<string> gone)
+    {
+        var kept = selected.Where(k => !gone(k)).ToList();
+        selected.Clear();
+        selected.UnionWith(kept);
+    }
+
     public void Clear()
     {
+        dragged = null;
         nodes.Clear();
         roots.Clear();
         bool chosen = selected.Count > 0;
@@ -413,8 +425,20 @@ public sealed class TreeView
         }
         else if (pendingScroll && canvas.TryGetBounds(Scroll, out _))
         {
-            pendingScroll = false;
+            pendingScroll = scrollGone = false;
             canvas.SetScroll(Scroll, offset);
+        }
+        else if (!Ui.Exists(canvas, Scroll)) scrollGone = true;
+        else if (!pendingScroll && canvas.TryGetBounds(Scroll, out _) && canvas.TryGetScroll(Scroll, out var scroll))
+        {
+            // A list that left the tree (no matches, a hidden tab) starts over at the top: back to its place.
+            if (scrollGone && scroll.Offset != offset) canvas.SetScroll(Scroll, offset);
+            else if (scroll.Offset != offset)
+            {
+                offset = scroll.Offset;
+                if ((int)(offset / RowHeight) != firstShown) Notify();
+            }
+            scrollGone = false;
         }
         if (dragged is null) return;
         var drag = canvas.Drag;
@@ -438,7 +462,7 @@ public sealed class TreeView
             Notify();
         }
     }
-    private bool pendingScroll;
+    private bool pendingScroll, scrollGone = true;
 
     private TreeDropPosition Position(TreeNode node, WidgetRect bounds, float y)
     {
@@ -468,6 +492,14 @@ public sealed class TreeView
     private int RowOf(ulong id) =>
         id >= Row(0) && id < Row(0) + (ulong)visible.Count ? (int)(id - Row(0)) : -1;
 
+    // The row a point lies on, whichever of its parts is in front there.
+    private int RowAt(ulong id)
+    {
+        if (id < first + k_Parts || id >= first + k_Range) return RowOf(id);
+        int index = (int)((id - first - k_Parts) / k_PartsPerRow);
+        return index < visible.Count ? index : -1;
+    }
+
     private int RowOfPart(ulong id, int part)
     {
         if (id < first + k_Parts || id >= first + k_Range) return -1;
@@ -479,7 +511,8 @@ public sealed class TreeView
     public bool HandleEvent(WidgetCanvas canvas, in WidgetEvent e)
     {
         ArgumentNullException.ThrowIfNull(canvas);
-        if (!enabled) return false;
+        // Disabling ends a drag, which still has to be cleared up.
+        if (!enabled && e.Type is not (EventType.DragEnd or EventType.DragCancel)) return false;
         int row = RowOf(e.Id), arrow = RowOfPart(e.Id, 2);
         switch (e.Type)
         {
@@ -504,7 +537,7 @@ public sealed class TreeView
                 }
                 if (MultiSelect && selected.Contains(node.Key))
                 {
-                    selected.Remove(node.Key);
+                    Deselect(k => k == node.Key);
                     SetSelected(selected.LastOrDefault());
                 }
                 else
@@ -516,9 +549,9 @@ public sealed class TreeView
                 Notify();
                 return true;
             }
-            case EventType.ContextMenu when row >= 0 || RowOfPart(e.Id, 0) >= 0:
+            case EventType.ContextMenu when RowAt(e.Id) >= 0:
             {
-                var node = visible[row >= 0 ? row : RowOfPart(e.Id, 0)];
+                var node = visible[RowAt(e.Id)];
                 if (!selected.Contains(node.Key)) Select(node.Key);
                 NodeContextMenu?.Invoke(node.Key, e.X, e.Y);
                 return true;

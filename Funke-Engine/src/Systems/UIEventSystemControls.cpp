@@ -256,7 +256,7 @@ namespace Funke {
 		auto scrollbarView = registry.view<ScrollbarComponent, RectTransform2DComponent>(entt::exclude<DisabledTag>);
 		for (auto&& [entity, sb, rect] : scrollbarView.each()) {
 			const Vec2 mouseUi = PointerForEntity(scene, entity, screenUi);
-			if (mouseUi.x == std::numeric_limits<float>::lowest()) continue;
+			const bool hasPointer = mouseUi.x != std::numeric_limits<float>::lowest();
 			sb.ValueChangedThisFrame = false;
 			if (!sb.ValueObserved) {
 				sb.LastObservedValue = sb.Value;
@@ -276,7 +276,7 @@ namespace Funke {
 			const Vec2 tr = rect.GetTopRight();
 			const float trackLen = horizontal ? (tr.x - bl.x) : (tr.y - bl.y);
 
-			if (sb.IsReadOnly) {
+			if (sb.IsReadOnly || !hasPointer) {
 				sb.IsDragging = false;
 			}
 			else if (handleInteract && handleInteract->Interactable && handleInteract->IsPressed) {
@@ -356,7 +356,8 @@ namespace Funke {
 		const EntityHandle wheelTarget = WheelScrollTarget(registry, m_HoveredEntity);
 		for (auto&& [entity, sr, viewportRect] : scrollRectView.each()) {
 			const Vec2 mouseUi = PointerForEntity(scene, entity, screenUi);
-			if (mouseUi.x == std::numeric_limits<float>::lowest()) continue;
+			// Without a pointer, inertia, scripted positions and the scrollbars still have to advance.
+			const bool hasPointer = mouseUi.x != std::numeric_limits<float>::lowest();
 			sr.ValueChangedThisFrame = false;
 			if (!sr.ValueObserved) {
 				sr.LastObservedNormalizedPosition = sr.NormalizedPosition;
@@ -408,7 +409,7 @@ namespace Funke {
 			const bool wheelHere = entity == wheelTarget;
 
 			// ── Drag inside viewport ────────────────────────────────
-			if (viewInteract && viewInteract->Interactable) {
+			if (hasPointer && viewInteract && viewInteract->Interactable) {
 				if (viewInteract->IsMouseDown) {
 					sr.IsDragging = true;
 					sr.PressMouseUi = mouseUi;
@@ -417,14 +418,14 @@ namespace Funke {
 				}
 			}
 			// Touch lists are covered by row buttons, so a press on one of them must still be able to scroll.
-			if (!sr.IsDragging && !sr.DragPending && mouseDownThisFrame && CanScrollRectTakeOverPress(registry, m_PressedEntity, entity))
+			if (hasPointer && !sr.IsDragging && !sr.DragPending && mouseDownThisFrame && CanScrollRectTakeOverPress(registry, m_PressedEntity, entity))
 			{
 				sr.DragPending = true;
 				sr.PressMouseUi = mouseUi;
 				sr.Velocity = Vec2{ 0.0f, 0.0f };
 			}
 			if (sr.DragPending) {
-				const float moved = std::max(sr.Horizontal ? std::abs(mouseUi.x - sr.PressMouseUi.x) : 0.0f,
+				const float moved = !hasPointer ? 0.0f : std::max(sr.Horizontal ? std::abs(mouseUi.x - sr.PressMouseUi.x) : 0.0f,
 					sr.Vertical ? std::abs(mouseUi.y - sr.PressMouseUi.y) : 0.0f);
 				if (!mouseHeld) {
 					sr.DragPending = false;
@@ -444,7 +445,10 @@ namespace Funke {
 				}
 			}
 			if (sr.IsDragging) {
-				if (mouseHeld) {
+				if (mouseHeld && !hasPointer) {
+					// Outside the canvas: hold the content until the pointer returns.
+				}
+				else if (mouseHeld) {
 					const Vec2 delta{ (mouseUi.x - sr.PressMouseUi.x) / parentScale.x,
 					                  (mouseUi.y - sr.PressMouseUi.y) / parentScale.y };
 					Vec2 next = sr.PressContentPosition;

@@ -1,0 +1,1 @@
+- C# Funke.UI `CodeEditor`: undoing a joined line or a deleted bracket no longer indents the text again and keeps the redo step. Shift+Tab with only a caret leaves the caret where it was instead of selecting the line, a new `Text` drops the old caret line and width, and `$"""` strings are coloured over all their lines.

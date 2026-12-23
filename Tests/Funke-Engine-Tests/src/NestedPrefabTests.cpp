@@ -4,9 +4,12 @@
 #include "Components/General/PrefabInstanceComponent.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
+#include "Components/Tags.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
+#include "Core/Application.hpp"
+#include "Scene/SceneManager.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
@@ -419,6 +422,59 @@ TEST_CASE("Editing a nested prefab updates the instances of prefabs that contain
 	CHECK(LocalX(*scene, FindChild(*scene, refreshed, "Flame")) == doctest::Approx(4.0f));
 }
 
+TEST_CASE("Flags on a prefab instance entry apply to its root and enabling brings the whole instance back")
+{
+	NestedPrefabProject project;
+	REQUIRE(WriteSpark(project, 2.0f));
+	auto checkToggles = [](Scene& scene, EntityHandle spark) {
+		REQUIRE(spark != entt::null);
+		const EntityHandle ember = FindChild(scene, spark, "Ember");
+		REQUIRE(ember != entt::null);
+		CHECK(scene.HasComponent<DisabledTag>(spark));
+		CHECK(scene.HasComponent<DisabledTag>(ember));
+		scene.GetEntity(spark).SetEnabled(true);
+		CHECK_FALSE(scene.HasComponent<DisabledTag>(spark));
+		CHECK_FALSE(scene.HasComponent<DisabledTag>(ember));
+	};
+
+	// Nested in another prefab.
+	Value nested = NestedEntry(2002, 1001, "Flame", k_SparkGuid);
+	nested.AddMember("disabled", Value(true));
+	REQUIRE(project.Write("torch.prefab", k_TorchGuid,
+		PrefabRoot({ CanonicalEntity("Torch", 0.0f, 0.0f, 1001, 0), std::move(nested) })));
+	auto scene = Scene::CreateDetachedScene("Instance flags");
+	const EntityHandle torch = SceneSerializer::InstantiatePrefab(*scene, k_TorchGuid);
+	REQUIRE(torch != entt::null);
+	CHECK_FALSE(scene->HasComponent<DisabledTag>(torch));
+	checkToggles(*scene, FindChild(*scene, torch, "Flame"));
+
+	// Placed in a scene; an explicit override wins over the flag.
+	Value entities = Value::MakeArray();
+	for (const bool overridden : { false, true }) {
+		Value entry = Value::MakeObject();
+		entry.AddMember("uuid", Value(overridden ? "9002" : "9001"));
+		entry.AddMember("Origin", Value("Prefab"));
+		entry.AddMember("PrefabGUID", Value(std::to_string(k_SparkGuid)));
+		entry.AddMember("disabled", Value(true));
+		entry.AddMember("static", Value(true));
+		Value overrides = Value::MakeObject();
+		if (overridden) overrides.AddMember("disabled", Value(false));
+		entry.AddMember("Overrides", std::move(overrides));
+		entities.Append(std::move(entry));
+	}
+	Value root = Value::MakeObject();
+	root.AddMember("version", Value(1));
+	root.AddMember("entities", std::move(entities));
+	auto level = Scene::CreateDetachedScene("Placed instances");
+	REQUIRE(SceneSerializer::DeserializeScene(*level, root));
+	EntityHandle placed = entt::null, overridden = entt::null;
+	REQUIRE(level->TryResolveEntityRef(9001, placed));
+	REQUIRE(level->TryResolveEntityRef(9002, overridden));
+	CHECK(level->HasComponent<StaticTag>(placed));
+	checkToggles(*level, placed);
+	CHECK_FALSE(level->HasComponent<DisabledTag>(overridden));
+}
+
 TEST_CASE("Circular prefab nesting is reported and stops instead of recursing")
 {
 	NestedPrefabProject project;
@@ -508,4 +564,63 @@ TEST_CASE("Prefab dependencies list a prefab nested twice once and still reject 
 	std::vector<uint64_t> dependencies;
 	REQUIRE(SceneSerializer::GetPrefabDependencies(k_TorchGuid, dependencies));
 	CHECK(dependencies == std::vector<uint64_t>{ k_SparkGuid });
+}
+
+namespace {
+	// Templates are only captured while an application's component registry exists.
+	struct PrefabBakeApplication final : Application {
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Headless();
+			config.EnablePhysics2D = false;
+			config.EnableAudio = false;
+			config.EnablePackageHost = false;
+			config.EnableScripting = false;
+			return config;
+		}
+		void ConfigureScenes() override {
+			SceneManager::RegisterScene("Prefab bake").WithoutDefaultCamera2D().SetAsStartupScene();
+		}
+	};
+	struct PrefabBakeRun {
+		PrefabBakeApplication App;
+		PrefabBakeRun() { REQUIRE(App.BeginRun()); }
+		~PrefabBakeRun() { App.FinishRunCycle(); }
+	};
+}
+
+TEST_CASE("A prefab with a behavior script is baked and every spawn gets the script with its own values")
+{
+	PrefabBakeRun run;
+	NestedPrefabProject project;
+	Value root = CanonicalEntity("Enemy", 1.0f, 2.0f, 1, 0);
+	AddEntityRefField(root, 0);
+	Value& field = root.GetObject().back().second.GetObject().front().second.GetArray().front();
+	SetMember(field, "name", Value("Speed"));
+	SetMember(field, "type", Value("float"));
+	SetMember(field, "value", Value("4.5"));
+	std::vector<Value> entities;
+	entities.push_back(std::move(root));
+	REQUIRE(project.Write("enemy.prefab", k_SparkGuid, PrefabRoot(std::move(entities))));
+
+	auto scene = Scene::CreateDetachedScene("Scripted spawns");
+	const EntityHandle first = SceneSerializer::InstantiatePrefab(*scene, k_SparkGuid);
+	const auto baked = PrefabTemplateCache::Get().Find(k_SparkGuid);
+	REQUIRE(baked);
+	CHECK(baked->bakeable);
+	CHECK(baked->hasBehaviorScripts);
+	const EntityHandle second = SceneSerializer::InstantiatePrefab(*scene, k_SparkGuid);
+
+	REQUIRE(first != second);
+	for (const EntityHandle spawned : { first, second }) {
+		REQUIRE(scene->HasComponent<ScriptComponent>(spawned));
+		ScriptComponent& scripts = scene->GetComponent<ScriptComponent>(spawned);
+		REQUIRE(scripts.Scripts.size() == 1);
+		CHECK(scripts.Scripts.front().GetClassName() == "TestScript");
+		CHECK_FALSE(scripts.Scripts.front().IsBound());
+		REQUIRE(scripts.PendingFieldValues.contains("TestScript.Speed"));
+		CHECK(scripts.PendingFieldValues.at("TestScript.Speed").starts_with("4.5"));
+		scripts.PendingFieldValues["TestScript.Speed"] = "9";
+	}
+	const EntityHandle third = SceneSerializer::InstantiatePrefab(*scene, k_SparkGuid);
+	CHECK(scene->GetComponent<ScriptComponent>(third).PendingFieldValues.at("TestScript.Speed").starts_with("4.5"));
 }

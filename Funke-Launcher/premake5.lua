@@ -40,7 +40,7 @@ local function Launcher(name, legacy)
         dependson { "Funke-Runtime", "Funke-CLI" }
         -- Same condition as the root script's include: CopyEngineSdk stages the editor the launcher opens.
         if FunkeModules.Editor and not FunkeIsolatedRoot then
-            dependson { "Funke-UIEditor" }
+            dependson { "Funke-Editor" }
         end
         dependson(FunkeManagedDependencies({ "Funke-ScriptCore", "Funke-PackageTool" }))
         postbuildcommands { CopyFunkeAssets, CopyFunkeEngineDll, CopySDL3SharedLib, CopyLauncherUI, CopyEngineSdk }

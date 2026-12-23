@@ -107,8 +107,8 @@ Run from the repository root after restoring dependencies. For a focused change,
 The repository also provides two integration runners using the actual editor and versioned fixtures in `Tests/Fixtures/CSharpScripting/`:
 
 ```powershell
-python scripts/ci/csharp_scripting_acceptance.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe --root bin-int/_agent/scripting-check
-python scripts/ci/csharp_collections_acceptance.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe --root bin-int/_agent/collections-check
+python scripts/ci/csharp_scripting_acceptance.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor bin/Release-windows-x86_64/Funke-Editor/Funke-Editor.exe --root bin-int/_agent/scripting-check
+python scripts/ci/csharp_collections_acceptance.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor bin/Release-windows-x86_64/Funke-Editor/Funke-Editor.exe --root bin-int/_agent/collections-check
 ```
 
 Use a new, nonexistent `--root` for each run and matching CLI, Editor, Engine and ScriptCore binaries. The runners create private projects and user-data directories, retain `report.json`, editor logs and individual command output, and stop only the editor they started. These commands were exercised on Windows x64 Release; they do not establish other-platform coverage.
@@ -160,7 +160,7 @@ Project paths are relative to the suite. The suite has at most 256 steps / 1 MiB
 
 Conditions: `exists` checks an entity; `component` checks presence; `property` checks an inspected field; `scene` checks the active scene name; `scriptErrors` returns true when no new reported script exception exists. Entity selectors use persistent string `id` or exact `name`; duplicate names fail. Comparisons use `compare` (`eq`, `ne`, numeric `gt`, `ge`, `lt`, `le`, or `near` with explicit nonnegative tolerance for numbers/vectors). JSON types must match. Decimal-string 64-bit integers/enums support exact equality/inequality. Use an existence wait before a property query for an entity that will spawn later. `exec` steps require a deliberate DevCommand in `command`; ordinary gameplay should use input.
 
-Each run uses private native user data and a unique `--prefs-profile` without saving that override to project settings. Automated runs are muted. The runner records process start, compile, play, step outcomes, expected/observed values, executed/skipped counts, SDK/project/editor paths and engine version. `report.json` is written during execution; `editor.log`, `packages.log` when needed, `logs.json`, screenshots and a best-effort failure screenshot remain beside it. Only its owned editor/process tree is stopped. Cleanup failure also fails the suite.
+Each run uses private native user data and a unique `--prefs-profile` without saving that override to project settings. Automated runs are muted. The real mouse, keyboard, touch screen and gamepads are ignored while a suite runs, so touching them cannot change its result. The runner records process start, compile, play, step outcomes, expected/observed values, executed/skipped counts, SDK/project/editor paths and engine version. `report.json` is written during execution; `editor.log`, `packages.log` when needed, `logs.json`, screenshots and a best-effort failure screenshot remain beside it. Only its owned editor/process tree is stopped. After the last step the editor gets up to 30 seconds to close, on top of the suite's own timeout; `editorShutdownSeconds` in the report shows how long it took. An editor that crashes while closing or is still open after that fails the suite with `editor_shutdown_failed`.
 
 ### Screenshot baselines
 
@@ -403,6 +403,7 @@ The runtime and every built game read these command-line options. Options with a
 | `--exec="<cmd>; <cmd>"` | Console commands on the first game frame, e.g. `"physics.debug on; timescale 2"` |
 | `--prefs-profile=<name>` | Isolated player data (see above) |
 | `--background` | The window never takes focus: it opens behind your other windows and keeps running while unfocused, even with **Run in background** off. Fullscreen and maximized windows become a plain window filling the screen, and `Window.Focus()` does nothing. The editor and launcher accept it too |
+| `--scripted-input-only` | Ignore the real mouse, keyboard, touch screen and gamepads; only injected input arrives. `funke test` starts its editor with it. A run whose `--input-script` contains input steps does the same until the script has finished, then you can play on by hand |
 | `--sound` | Keep the sound of an automated run on (see below) |
 | `--mute` | Silence any run, automated or not |
 

@@ -10,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
@@ -146,7 +147,7 @@ namespace Funke {
 				// Keep separate snapshots: GetCachedLocalMatrix may already have consumed a direct field write.
 				if (snapshot.NodeIndex != k_InvalidIndex && (snapshot.Position != transform.Position ||
 					snapshot.Rotation != transform.Rotation || snapshot.Scale != transform.Scale ||
-					!SameWorld(snapshot.World, transform.WorldMatrix))) {
+					!SameWorld(snapshot.World, transform.WorldMatrix) || transform.WorldVersion == 0)) {
 					cache.DirtyNodes.push_back(snapshot.NodeIndex);
 				}
 			}
@@ -171,6 +172,7 @@ namespace Funke {
 			transformIndices.reserve(transforms.size());
 			for (auto [entity, transform] : transforms.each()) {
 				transformIndices.emplace(entity, cache.Transforms.size());
+				transform.WorldVersion = 0;
 				cache.Transforms.push_back({ entity, transform.Position, transform.Rotation, transform.Scale, transform.WorldMatrix });
 			}
 			for (auto [entity, hierarchy] : registry.view<HierarchyComponent>().each()) {
@@ -194,7 +196,16 @@ namespace Funke {
 			}
 		}
 
+		// Unique across scenes, so a component copied between entities never matches a foreign cache entry by accident.
+		uint32_t NextWorldVersion() {
+			static std::atomic<uint32_t> s_Version{ 0 };
+			uint32_t version = ++s_Version;
+			while (version == 0) version = ++s_Version;
+			return version;
+		}
+
 		void UpdateRange(entt::storage_for_t<Transform3DComponent>& transforms, PropagationCache& cache, size_t begin, size_t end) {
+			const uint32_t version = NextWorldVersion();
 			for (size_t i = begin; i < end; ++i) {
 				const auto& node = cache.Nodes[i];
 				auto& snapshot = cache.Transforms[node.SnapshotIndex];
@@ -203,6 +214,7 @@ namespace Funke {
 				const glm::mat4 world = node.ParentIndex == k_InvalidIndex ? local :
 					ComposeWorld(cache.Transforms[cache.Nodes[node.ParentIndex].SnapshotIndex].World, local);
 				transform.WorldMatrix = world;
+				transform.WorldVersion = version;
 				snapshot.Position = transform.Position;
 				snapshot.Rotation = transform.Rotation;
 				snapshot.Scale = transform.Scale;

@@ -60,7 +60,12 @@ namespace Funke::ScriptPreferences {
         if (!path || keyBytes < 0 || capacity < 0 || (keyBytes && !key)) return -2;
         try {
             std::lock_guard lock(s_Mutex);
-            const auto filename = Path::ToUtf8(Path::FromUtf8(path).lexically_normal().make_preferred());
+            static std::string s_LastPath, s_LastFilename;
+            if (s_LastFilename.empty() || s_LastPath != path) {
+                s_LastFilename = Path::ToUtf8(Path::FromUtf8(path).lexically_normal().make_preferred());
+                s_LastPath = path;
+            }
+            const std::string& filename = s_LastFilename;
             if (op == Save && !s_Stores.contains(filename)) return 0;
             auto& store = Open(filename);
             if (op == Save) return Flush(filename, store) ? 0 : -2;

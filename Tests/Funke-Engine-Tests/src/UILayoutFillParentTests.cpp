@@ -5,6 +5,7 @@
 #include "Core/Window.hpp"
 #include "Core/EngineModules.hpp"
 #include "Components/Graphics/Camera3DComponent.hpp"
+#include "Components/Graphics/TextRendererComponent.hpp"
 #include "Components/UI/InteractableComponent.hpp"
 #include "Components/UI/HorizontalLayoutGroupComponent.hpp"
 #include "Components/UI/ContentSizeFitterComponent.hpp"
@@ -121,6 +122,23 @@ TEST_CASE("UpdateUILayout reuses unchanged layouts and observes direct field edi
 	UpdateUILayout(*scene);
 	CHECK(rect.ResolvedMax.x - rect.ResolvedMin.x == doctest::Approx(width * 3.0f));
 	CHECK(GetUILayoutRevision(*scene) == revision + 2);
+}
+
+TEST_CASE("UILayout cache observes the text style that changes a label's natural size") {
+	WideSurfaceScope surface;
+	auto scene = Scene::CreateDetachedScene("Layout Text Style");
+	Entity label = scene->CreateEntity();
+	if (!label.HasComponent<RectTransform2DComponent>()) label.AddComponent<RectTransform2DComponent>();
+	auto& text = label.AddComponent<TextRendererComponent>();
+	text.AutoSize = true;
+	text.WrapMode = TextWrapMode::None;
+	UpdateUILayout(*scene);
+	uint64_t revision = GetUILayoutRevision(*scene);
+	for (bool* style : { &text.RichText, &text.Bold, &text.Italic }) {
+		*style = !*style;
+		UpdateUILayout(*scene);
+		CHECK(GetUILayoutRevision(*scene) == ++revision);
+	}
 }
 
 TEST_CASE("UILayout cache observes hierarchy order disabled children and layout settings") {

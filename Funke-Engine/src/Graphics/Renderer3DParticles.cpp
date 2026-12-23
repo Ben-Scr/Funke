@@ -162,7 +162,7 @@ namespace Funke {
 		std::stable_sort(gpu.ParticleBatches.begin(), gpu.ParticleBatches.end(),
 			[](const ParticleBatch& a, const ParticleBatch& b) { return a.ViewDistanceSq > b.ViewDistanceSq; });
 
-		const auto target = WebGPUBackend::BeginRenderToCurrentTarget();
+		const auto target = WebGPUBackend::BeginRenderToCurrentTarget(true);
 		wgpu::Queue queue = WebGPUBackend::GetQueue();
 		wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
 		if (!target.Valid || !device || !queue || !encoder) return;
@@ -235,6 +235,48 @@ namespace Funke {
 			readOnlyDepth = fxGroup && sceneDepth;
 		}
 
+		const auto drawParticles = [this, &gpu, device, target, fxGroup](const wgpu::RenderPassEncoder& pass) {
+			pass.SetBindGroup(0, gpu.ParticleBindGroup);
+			if (fxGroup) pass.SetBindGroup(2, fxGroup);
+			wgpu::RenderPipeline boundPipeline;
+			static const Material k_ParticleMaterial{};
+			for (const ParticleBatch& batch : gpu.ParticleBatches) {
+				wgpu::RenderPipeline pipeline = gpu.GetParticlePipeline(device, target.ColorFormat, target.SampleCount, batch.Blend,
+					batch.Fx && fxGroup, batch.IndexCount != 0);
+				std::array<uint64_t, 5> textures{};
+				if (const auto* texture = TextureManager::GetTexture(batch.Texture); texture && texture->IsValid())
+					textures[0] = texture->GetHandle();
+				wgpu::BindGroup textureGroup = gpu.GetMaterialBindGroup(device, textures, k_ParticleMaterial);
+				if (!pipeline || !textureGroup) continue;
+				if (pipeline.Get() != boundPipeline.Get()) {
+					pass.SetPipeline(pipeline);
+					boundPipeline = pipeline;
+				}
+				pass.SetBindGroup(1, textureGroup);
+				pass.SetVertexBuffer(0, batch.Gpu.Instances ? batch.Gpu.Instances : gpu.ParticleInstanceBuffer);
+				if (batch.IndexCount) {
+					pass.SetVertexBuffer(1, batch.Vertices);
+					pass.SetIndexBuffer(batch.Indices, wgpu::IndexFormat::Uint32);
+					if (batch.Gpu.Arguments) pass.DrawIndexedIndirect(batch.Gpu.Arguments, 0);
+					else pass.DrawIndexed(batch.IndexCount, batch.Count, 0, 0, batch.First);
+					m_GeometryTotals.AddMesh(batch.IndexCount, batch.VertexCount, batch.Count);
+				} else {
+					if (batch.Gpu.Arguments) pass.DrawIndirect(batch.Gpu.Arguments, 0);
+					else pass.Draw(6, batch.Count, 0, batch.First);
+					m_GeometryTotals.AddQuads(batch.Count);
+				}
+				++m_DrawCalls;
+				m_RenderedParticles += batch.Count;
+			}
+		};
+		MultisampledScenePass* const queued = QueuedScenePass(target);
+		if (queued) {
+			using Reads = MultisampledScenePass::Reads;
+			queued->Add("renderer3d-particles", drawParticles, readOnlyDepth ? Reads::Depth : Reads::None);
+			gpu.ParticleSubmitSerial = WebGPUBackend::GetFrameSubmitSerial();
+			return;
+		}
+
 		wgpu::RenderPassColorAttachment colorAttachment{};
 		colorAttachment.view = target.ColorView;
 		colorAttachment.loadOp = wgpu::LoadOp::Load;
@@ -261,42 +303,10 @@ namespace Funke {
 		passDesc.colorAttachments = &colorAttachment;
 		passDesc.depthStencilAttachment = &depthAttachment;
 
-		const TextureHandle whiteTexture = TextureManager::GetDefaultTexture(DefaultTexture::Pixel);
 		GpuPassTrace passTrace(encoder, passDesc);
 		wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&passDesc);
 		WebGPUBackend::ApplyCachedViewportToPass(pass);
-		pass.SetBindGroup(0, gpu.ParticleBindGroup);
-		if (fxGroup) pass.SetBindGroup(2, fxGroup);
-		wgpu::RenderPipeline boundPipeline;
-		static const Material k_ParticleMaterial{};
-		for (const ParticleBatch& batch : gpu.ParticleBatches) {
-			wgpu::RenderPipeline pipeline = gpu.GetParticlePipeline(device, target.ColorFormat, target.SampleCount, batch.Blend,
-				batch.Fx && fxGroup, batch.IndexCount != 0);
-			std::array<uint64_t, 5> textures{};
-			if (const auto* texture = TextureManager::GetTexture(batch.Texture); texture && texture->IsValid())
-				textures[0] = texture->GetHandle();
-			wgpu::BindGroup textureGroup = gpu.GetMaterialBindGroup(device, textures, k_ParticleMaterial);
-			if (!pipeline || !textureGroup) continue;
-			if (pipeline.Get() != boundPipeline.Get()) {
-				pass.SetPipeline(pipeline);
-				boundPipeline = pipeline;
-			}
-			pass.SetBindGroup(1, textureGroup);
-			pass.SetVertexBuffer(0, batch.Gpu.Instances ? batch.Gpu.Instances : gpu.ParticleInstanceBuffer);
-			if (batch.IndexCount) {
-				pass.SetVertexBuffer(1, batch.Vertices);
-				pass.SetIndexBuffer(batch.Indices, wgpu::IndexFormat::Uint32);
-				if (batch.Gpu.Arguments) pass.DrawIndexedIndirect(batch.Gpu.Arguments, 0);
-				else pass.DrawIndexed(batch.IndexCount, batch.Count, 0, 0, batch.First);
-				m_GeometryTotals.AddMesh(batch.IndexCount, batch.VertexCount, batch.Count);
-			} else {
-				if (batch.Gpu.Arguments) pass.DrawIndirect(batch.Gpu.Arguments, 0);
-				else pass.Draw(6, batch.Count, 0, batch.First);
-				m_GeometryTotals.AddQuads(batch.Count);
-			}
-			++m_DrawCalls;
-			m_RenderedParticles += batch.Count;
-		}
+		drawParticles(pass);
 		pass.End();
 		passTrace.Resolve();
 		if (!target.HasDepth) m_OwnDepthNeedsClear = false;

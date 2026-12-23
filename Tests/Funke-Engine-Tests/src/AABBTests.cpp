@@ -2,6 +2,9 @@
 
 #include "Collections/AABB.hpp"
 #include "Collections/Vec2.hpp"
+#if FUNKE_WITH_2D
+#include "Components/General/Transform2DComponent.hpp"
+#endif
 #include "Math/Trigonometry.hpp"
 
 using namespace Funke;
@@ -132,3 +135,21 @@ TEST_CASE("IsAxisAligned is false for a 45-degree (off-axis) angle")
 	CHECK_FALSE(AABB::IsAxisAligned(Radians(30.0f)));
 	CHECK_FALSE(AABB::IsAxisAligned(HalfPi<float>() * 0.5f)); // 45 degrees
 }
+
+#if FUNKE_WITH_2D
+TEST_CASE("FromTransform swaps width and height on quarter turns and ignores mirroring")
+{
+	for (const float rotation : { HalfPi<float>(), -HalfPi<float>(), 3.0f * HalfPi<float>() }) {
+		const Vec2 size = AABB::FromTransform(Transform2DComponent(Vec2{ 3.0f, 4.0f }, Vec2{ 10.0f, 2.0f }, rotation)).Scale();
+		CHECK(size.x == doctest::Approx(2.0f).epsilon(1e-4));
+		CHECK(size.y == doctest::Approx(10.0f).epsilon(1e-4));
+	}
+	for (const float rotation : { 0.0f, Pi<float>(), Radians(30.0f) }) {
+		const AABB plain = AABB::FromTransform(Transform2DComponent(Vec2{ 3.0f, 4.0f }, Vec2{ 10.0f, 2.0f }, rotation));
+		const AABB mirrored = AABB::FromTransform(Transform2DComponent(Vec2{ 3.0f, 4.0f }, Vec2{ -10.0f, 2.0f }, rotation));
+		CHECK(mirrored.Min.x == doctest::Approx(plain.Min.x));
+		CHECK(mirrored.Max.y == doctest::Approx(plain.Max.y));
+		CHECK(mirrored.Min.x < mirrored.Max.x);
+	}
+}
+#endif

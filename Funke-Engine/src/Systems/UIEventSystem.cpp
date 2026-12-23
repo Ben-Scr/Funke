@@ -138,6 +138,39 @@ namespace Funke {
 		}
 	};
 
+	struct DrawnSort {
+		int Layer = 0;
+		int Order = 0;
+		bool Found = false;
+
+		void Raise(int layer, int order) {
+			if (Found && (layer < Layer || (layer == Layer && order <= Order))) return;
+			Layer = layer;
+			Order = order;
+			Found = true;
+		}
+	};
+
+	bool RaiseByOwnGraphic(const entt::registry& registry, EntityHandle entity, DrawnSort& sort) {
+		if (const auto* image = registry.try_get<ImageComponent>(entity)) sort.Raise(image->SortingLayer, image->SortingOrder);
+		else if (const auto* text = registry.try_get<TextRendererComponent>(entity)) sort.Raise(text->SortingLayer, text->SortingOrder);
+		else return false;
+		return true;
+	}
+
+	// False when another control sits below: ranked by its content, a container would take its children's clicks.
+	bool RaiseByParts(const entt::registry& registry, EntityHandle entity, const UIDrawOrder::OrderLookup& drawn, DrawnSort& sort) {
+		const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
+		if (!hierarchy) return true;
+		for (const EntityHandle child : hierarchy->Children) {
+			if (!registry.valid(child) || !drawn.DrawIndexOf(child)) continue;
+			if (registry.all_of<InteractableComponent>(child)) return false;
+			RaiseByOwnGraphic(registry, child, sort);
+			if (!RaiseByParts(registry, child, drawn, sort)) return false;
+		}
+		return true;
+	}
+
 	EntityHandle PickInDrawOrder(Scene& scene, const Vec2& screenUi, const PointerDrawOrder& order) {
 		auto& registry = scene.GetRegistry();
 		// All controls on a canvas share the projection; refresh on every pick to observe direct edits.
@@ -166,12 +199,11 @@ namespace Funke {
 			SortKey k;
 			k.Canvas = root == entt::null ? UINT64_MAX : static_cast<uint64_t>(entt::to_integral(root));
 			k.DrawIndex = drawIndex;
-			if (auto* image = registry.try_get<ImageComponent>(entity)) {
-				k.Layer = image->SortingLayer;
-				k.Order = image->SortingOrder;
-			} else if (auto* text = registry.try_get<TextRendererComponent>(entity)) {
-				k.Layer = text->SortingLayer;
-				k.Order = text->SortingOrder;
+			// A control without a graphic of its own (a slider made of track and thumb) ranks by its front-most part.
+			DrawnSort sort;
+			if (RaiseByOwnGraphic(registry, entity, sort) || RaiseByParts(registry, entity, order.Lookup, sort)) {
+				k.Layer = sort.Layer;
+				k.Order = sort.Order;
 			}
 			return k;
 		};

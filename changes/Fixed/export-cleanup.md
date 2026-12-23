@@ -1,0 +1,1 @@
+- Exports to Web, Android and iOS now remove their temporary game content even when it contains very long paths, and report a failure to do so. When trimming the .NET runtime fails at the last step, the export keeps the full runtime instead of shipping an incomplete one.

@@ -818,7 +818,21 @@ internal static partial class ScriptInstanceManager
         return info;
     }
 
-    internal static bool IsUnambiguousScriptName(string name, Type expected)
+    // Keyed by the assembly's own types, so it is cleared together with the class cache on every reload.
+    private static readonly ConcurrentDictionary<Type, bool> s_UnambiguousNames = new();
+    private static readonly ConditionalWeakTable<Type, string> s_TypeIdentities = new();
+
+    private static void ClearTypeCaches()
+    {
+        s_ClassCache.Clear();
+        s_UnambiguousNames.Clear();
+    }
+
+    // Lists the package folder and walks every type, which HasComponent and AddComponent of a script asked for on each call.
+    internal static bool IsUnambiguousScriptName(Type type) =>
+        s_UnambiguousNames.GetOrAdd(type, static t => FindUnambiguousScriptName(t.Name, t));
+
+    private static bool FindUnambiguousScriptName(string name, Type expected)
     {
         Type? found = null;
         var assemblies = PackageAssemblies().Prepend(expected.Assembly)
@@ -835,7 +849,9 @@ internal static partial class ScriptInstanceManager
         return found == expected;
     }
 
-    internal static string TypeIdentity(Type type) =>
+    internal static string TypeIdentity(Type type) => s_TypeIdentities.GetValue(type, static t => BuildTypeIdentity(t));
+
+    private static string BuildTypeIdentity(Type type) =>
         type.Assembly.GetName().Name?.StartsWith("Pkg.", StringComparison.Ordinal) == true
             ? PackageScriptRegistry.StoredName(type, type.IsSubclassOf(typeof(Component)) && !type.IsSubclassOf(typeof(EntityScript)) ? "component" : "script")
             : "type:" + type.FullName;

@@ -127,8 +127,9 @@ public sealed class VideoView : IDisposable
         get => fullscreen;
         set
         {
+            value &= FullscreenParent != 0;
             if (fullscreen == value) return;
-            fullscreen = value && FullscreenParent != 0;
+            fullscreen = value;
             idle = 0;
             FullscreenChanged?.Invoke(fullscreen);
             Changed?.Invoke();
@@ -173,13 +174,13 @@ public sealed class VideoView : IDisposable
     public void Attach(IVideoSource video, bool play = false, bool loop = false, IVideoSource? scrub = null)
     {
         ArgumentNullException.ThrowIfNull(video);
-        Close();
+        Release();
         source = video;
         preview = scrub;
         if (preview is not null) { preview.Volume = 0; preview.Pause(); }
         Error = "";
         source.Loop = loop;
-        if (muted) source.Volume = 0;
+        if (muted) MuteSource(source);
         if (play) source.Play();
         controlsShown = !play;
         idle = 0;
@@ -189,15 +190,24 @@ public sealed class VideoView : IDisposable
     /// <summary>Stops and lets go of the video, closing it when Open opened it.</summary>
     public void Close()
     {
+        bool showed = source is not null;
+        Release();
+        if (showed) Changed?.Invoke();
+    }
+
+    private void Release()
+    {
         if (source is VideoPlayerSource owned && ownsPlayer) owned.Player.Dispose();
+        else source?.Pause();
         if (preview is VideoPlayerSource scrub && ownsPreview) scrub.Player.Dispose();
         source = null;
         preview = null;
         ownsPlayer = ownsPreview = previewShown = false;
-        wasPlaying = wasReady = wasEnded = false;
+        wasPlaying = wasReady = wasEnded = down = false;
+        previewSought = -1;
     }
 
-    public void Dispose() => Close();
+    public void Dispose() => Release();
 
     public void Play()
     {
@@ -230,11 +240,17 @@ public sealed class VideoView : IDisposable
             muted = value;
             if (source is not null)
             {
-                if (muted) { volumeBeforeMute = source.Volume > 0 ? source.Volume : 1; source.Volume = 0; }
+                if (muted) MuteSource(source);
                 else source.Volume = volumeBeforeMute;
             }
             Changed?.Invoke();
         }
+    }
+
+    private void MuteSource(IVideoSource video)
+    {
+        volumeBeforeMute = video.Volume > 0 ? video.Volume : 1;
+        video.Volume = 0;
     }
 
     private static string Clock(float seconds)
@@ -428,6 +444,8 @@ public sealed class VideoView : IDisposable
         ArgumentNullException.ThrowIfNull(canvas);
         if (!enabled) return false;
         if (e.Id < first || e.Id >= first + 64) return false;
+        // Also without a video, so a message shown in fullscreen can be left.
+        if (e.Type == EventType.Cancel && e.Id == Root) { idle = 0; Fullscreen = false; return true; }
         if (source is null) return true;
         idle = 0;
         if (e.Type == EventType.Change && e.Id == Seek)
@@ -448,7 +466,6 @@ public sealed class VideoView : IDisposable
             else TogglePlay();
             return true;
         }
-        if (e.Type == EventType.Cancel && e.Id == Root) { Fullscreen = false; return true; }
         if (e.Type != EventType.Click) return true;
         if (e.Id == BigPlay || e.Id == PlayButton)
         {

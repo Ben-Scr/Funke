@@ -287,6 +287,12 @@ namespace Funke {
 							guid, templ->unbakeableReason);
 						return kEcbErrorBadPrefab;
 					}
+					if (templ->hasBehaviorScripts) {
+						FNK_CORE_WARN_TAG("Ecb",
+							"Ecb_InstantiatePrefab rejected prefab {}: it has behavior scripts, which command buffers do not start. "
+							"Use Entity.Instantiate for this prefab, or move the behavior into a system", guid);
+						return kEcbErrorBadPrefab;
+					}
 					prefabSpawns.push_back({ entityIndex, guid, /*childBaseIndex=*/0u, templ });
 					totalExtraChildren += static_cast<uint64_t>(templ->EntityCount() - 1u);
 				}

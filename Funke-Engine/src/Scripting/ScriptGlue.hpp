@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 86;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 87;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1663,7 +1663,8 @@ namespace Funke {
 		// ── 3D contacts (appended for binary compat) ──
 		// phase: 0 = Enter, 1 = Stay, 2 = Exit; isTrigger routes to OnTrigger*3D; the normal points from other toward self.
 		void        (*InvokeCollision3D)(int32_t handle, int32_t phase, int32_t isTrigger, uint64_t selfEntityID, uint64_t otherEntityID,
-			float contactX, float contactY, float contactZ, float normalX, float normalY, float normalZ);
+			float contactX, float contactY, float contactZ, float normalX, float normalY, float normalZ,
+			float relativeVelocityX, float relativeVelocityY, float relativeVelocityZ);
 
 		// ── Editor windows from C# (appended for binary compat) ──
 		// JSON array of {"type","title","menu"} for every EditorWindow subclass in the user and package assemblies;

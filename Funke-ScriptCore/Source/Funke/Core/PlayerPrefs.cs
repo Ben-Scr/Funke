@@ -29,7 +29,7 @@ public static unsafe class PlayerPrefs
 
     private static int Access(Operation op, string key, ref ulong number, byte[]? buffer = null)
     {
-        byte[] path = System.Text.Encoding.UTF8.GetBytes(GetPath() + "\0");
+        byte[] path = NativePath(op == Operation.Save);
         byte[] name = System.Text.Encoding.UTF8.GetBytes(key);
         fixed (byte* p = path, k = name, text = buffer)
         fixed (ulong* bits = &number)
@@ -138,6 +138,23 @@ public static unsafe class PlayerPrefs
             s_PathOverride = path;
             s_Values = null;
             s_Dirty = false;
+        }
+    }
+
+    private static (string? Root, string Company, string Name, string Profile) s_NativePathKey;
+    private static byte[]? s_NativePath;
+
+    // PersistentDataPath creates its folder on every call. Reads and writes stay in memory, so the folder only has
+    // to exist when the file is written: on Save, and once up front for the save when the game closes.
+    private static byte[] NativePath(bool ensureDirectory)
+    {
+        lock (s_Lock)
+        {
+            var key = (Environment.GetEnvironmentVariable("FUNKE_USER_DATA_ROOT"), Application.Company, Application.Name, Application.PrefsProfile);
+            if (s_NativePath != null && !ensureDirectory && key == s_NativePathKey) return s_NativePath;
+            s_NativePath = System.Text.Encoding.UTF8.GetBytes(GetPath() + "\0");
+            s_NativePathKey = key;
+            return s_NativePath;
         }
     }
 

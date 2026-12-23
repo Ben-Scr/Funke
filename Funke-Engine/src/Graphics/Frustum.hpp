@@ -31,6 +31,24 @@ namespace Funke {
 		return true;
 	}
 
+	// Bit n: a box around `center`, relative to a cube map's eye, can show up in face +x, -x, +y, -y, +z, -z. Conservative.
+	inline uint8_t GetCubeFacesSeeingBox(const glm::vec3& center, const glm::vec3& extent, float farPlane) {
+		uint8_t faces = 0;
+		for (int axis = 0; axis < 3; ++axis) {
+			const int b = (axis + 1) % 3, c = (axis + 2) % 3;
+			// Rounding must not drop a box that touches the edge of a face.
+			const float slack = 1e-4f * (std::abs(center[axis]) + std::abs(center[b]) + std::abs(center[c]) + 1.0f);
+			for (int negative = 0; negative < 2; ++negative) {
+				const float depth = (negative ? -center[axis] : center[axis]) + extent[axis] + slack;
+				if (depth >= 0.0f && depth - 2.0f * (extent[axis] + slack) <= farPlane
+					&& depth >= std::abs(center[b]) - extent[b] && depth >= std::abs(center[c]) - extent[c]) {
+					faces |= static_cast<uint8_t>(1u << (axis * 2 + negative));
+				}
+			}
+		}
+		return faces;
+	}
+
 	inline bool IntersectsFrustumSphere(const FrustumPlanes& frustum, const glm::vec3& center, float radius) {
 		for (const glm::vec4& plane : frustum.Planes) {
 			const glm::vec3 normal(plane);

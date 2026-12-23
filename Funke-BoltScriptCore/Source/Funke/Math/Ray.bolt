@@ -7,7 +7,8 @@ public:
     Ray() {}
     Ray(Vector3 origin, Vector3 direction) {
         Origin = origin;
-        Direction = direction.LengthSquared() > 0.0f ? direction.Normalized() : Vector3(0.0f, 0.0f, -1f);
+        Vector3 unit;
+        Direction = Vector3.TryNormalize(direction, unit) ? unit : Vector3(0.0f, 0.0f, -1f);
     }
     Vector3 Origin;
     Vector3 Direction;

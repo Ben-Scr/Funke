@@ -99,7 +99,7 @@ class MacInstallerTests(unittest.TestCase):
         app = self.root / "Funke.app"
         mac.stage_app(self.bundle, app, self.metadata)
         payload = app / "Contents/Resources"
-        self.assertTrue((payload / "Funke-UIEditor").is_file())
+        self.assertTrue((payload / "Funke-Editor").is_file())
         self.assertTrue((payload / "EngineSDK/Runtime-Dist/Funke-Runtime").is_file())
         for name in mac.APP_EXECUTABLES:
             alias = payload / name
@@ -132,7 +132,7 @@ class MacInstallerTests(unittest.TestCase):
         shutil.copytree(staged, app, symlinks=True)
         shutil.rmtree(staged)
         resources = app / "Contents/Resources"
-        for name in ("Funke-Launcher", "Funke-UIEditor"):
+        for name in ("Funke-Launcher", "Funke-Editor"):
             for executable in (resources / name, app / "Contents/MacOS" / name):
                 with self.subTest(executable=executable):
                     self.assertFalse((executable.resolve().parent / "FunkeAssets").is_dir())
@@ -157,7 +157,7 @@ class MacInstallerTests(unittest.TestCase):
     def test_signing_skips_main_executable_until_app_signing(self):
         app = self.root / "Funke.app"
         main = app / "Contents/MacOS/Funke-Launcher"
-        helper = app / "Contents/MacOS/Funke-UIEditor"
+        helper = app / "Contents/MacOS/Funke-Editor"
         library = app / "Contents/Resources/EngineSDK/Runtime-Dist/libFunke-Engine.dylib"
         with patch.object(mac, "run", return_value="") as run:
             mac.sign_app(app, [main, helper, library], None)
@@ -172,13 +172,13 @@ class MacInstallerTests(unittest.TestCase):
         payload = app / "Contents/Resources"
         outside = self.root / "outside"
         write(outside)
-        alias = payload / "Funke-UIEditor"
+        alias = payload / "Funke-Editor"
         alias.unlink()
         alias.symlink_to(outside)
         with self.assertRaises(ValueError):
             mac.sdk_manifest.verify_bundle(payload, macos_app=True)
         alias.unlink()
-        alias.symlink_to("../MacOS/Funke-UIEditor")
+        alias.symlink_to("../MacOS/Funke-Editor")
         target = app / "Contents/Frameworks/libnethost.dylib"
         target.unlink()
         target.symlink_to(outside)
@@ -190,7 +190,7 @@ class MacInstallerTests(unittest.TestCase):
         app = self.root / "Funke.app"
         mac.stage_app(self.bundle, app, self.metadata)
         tools = MachOTools()
-        editor = app / "Contents/MacOS/Funke-UIEditor"
+        editor = app / "Contents/MacOS/Funke-Editor"
         runtime = app / "Contents/Resources/EngineSDK/Runtime-Dist/Funke-Runtime"
         tools.dependencies[editor] = ["@rpath/libFunke-Engine.dylib"]
         tools.dependencies[runtime] = ["@rpath/libFunke-Engine.dylib"]
@@ -422,7 +422,7 @@ class MacInstallerTests(unittest.TestCase):
 
     def test_public_signing_uses_hardened_runtime_timestamp_and_strict_verification(self):
         app = self.root / "Funke.app"
-        binaries = [app / "Contents/Frameworks/libFunke-Engine.dylib", app / "Contents/MacOS/Funke-UIEditor"]
+        binaries = [app / "Contents/Frameworks/libFunke-Engine.dylib", app / "Contents/MacOS/Funke-Editor"]
         with patch.object(mac, "run") as run:
             mac.sign_app(app, binaries, "Developer ID Application: Example", "keychain")
         commands = [call.args[0] for call in run.call_args_list]
@@ -480,7 +480,7 @@ class MacInstallerTests(unittest.TestCase):
         launcher, legacy, ui_editor = checked.call_args_list
         self.assertIn(str(payload / "Funke-Launcher-Legacy"), legacy.args[0])
         self.assertIn(str(payload / "Funke-Launcher"), launcher.args[0])
-        self.assertIn(str(payload / "Funke-UIEditor"), ui_editor.args[0])
+        self.assertIn(str(payload / "Funke-Editor"), ui_editor.args[0])
         self.assertIn("--editor-project", ui_editor.args[0])
         for call in (launcher, legacy, ui_editor):
             index = call.args[0].index("--working-directory")

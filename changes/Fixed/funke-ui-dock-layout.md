@@ -1,0 +1,1 @@
+- Funke.UI docking: a C# `DockSpace` puts a closed panel, or one whose drag was cancelled, back beside the same area with its old size, as the C++ one does. In both, loading a layout undoes sizes the user dragged, keeps the active tab when unknown panels are dropped, and `Dock` next to a floating panel joins its window when nothing else is open.

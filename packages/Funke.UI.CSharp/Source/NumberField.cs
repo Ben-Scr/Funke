@@ -98,7 +98,16 @@ public sealed class NumberField
         var plain = text.Trim();
         if (Prefix.Length > 0 && plain.StartsWith(Prefix.Trim(), StringComparison.Ordinal)) plain = plain[Prefix.Trim().Length..];
         if (Suffix.Length > 0 && plain.EndsWith(Suffix.Trim(), StringComparison.Ordinal)) plain = plain[..^Suffix.Trim().Length];
-        plain = plain.Trim().Replace(',', '.');
+        plain = plain.Trim();
+        // With both marks, or one of them twice, the earlier ones group thousands: 1,234.50 and 1.234,50.
+        int mark = plain.LastIndexOfAny([',', '.']);
+        if (mark >= 0 && plain.AsSpan(0, mark).IndexOfAny(',', '.') >= 0)
+        {
+            bool grouped = plain.IndexOf(plain[mark]) != mark;
+            string whole = plain[..mark].Replace(",", "").Replace(".", "");
+            plain = whole + (grouped ? "" : ".") + plain[(mark + 1)..];
+        }
+        plain = plain.Replace(',', '.');
         if (double.TryParse(plain, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number)) return true;
         // Text around the number, such as a formatted "3 days", still reads as the number.
         var match = System.Text.RegularExpressions.Regex.Match(plain, @"-?\d+(\.\d+)?");
@@ -138,7 +147,12 @@ public sealed class NumberField
         }, "+", UiStrings.Format("numberField.increase", Name)).Part("numberField.button");
     }
 
-    public void Update(WidgetCanvas canvas) => repeater.Tick();
+    public void Update(WidgetCanvas canvas)
+    {
+        // A held button that is disabled or leaves the screen gets no release.
+        if (!enabled || readOnly || !Ui.Exists(canvas, first)) repeater.Stop();
+        repeater.Tick();
+    }
 
     public bool HandleEvent(WidgetCanvas canvas, in WidgetEvent e)
     {
@@ -161,7 +175,8 @@ public sealed class NumberField
                 else Set(value + sign * Step);
                 break;
             case EventType.Submitted or EventType.Blur when e.Id == Field:
-                if (TryParse(canvas.GetText(Field), out double typed)) Set(typed);
+                // Untouched text is not read back: it may be rounded or in words of the app's own (Format).
+                if (canvas.GetText(Field) != Text && TryParse(canvas.GetText(Field), out double typed)) Set(typed);
                 // Bad input, or a value that clamped to the same number, shows the value again.
                 if (canvas.GetText(Field) != Text) canvas.SetText(Field, Text);
                 break;

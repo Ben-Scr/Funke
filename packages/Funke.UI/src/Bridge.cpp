@@ -608,7 +608,9 @@ namespace Funke::UI {
 			if (count > capacity || length > bytes) return count;
 			if ((count && !records) || (length && !utf8)) return -1;
 			int offset = 0;
-			for (const auto& draw : draws) {
+			for (Draw draw : draws) {
+				// Stops are text and keep their own alpha; the record's colors carry the opacity.
+				draw.ApplyFade();
 				const uint32_t flags = uint32_t(draw.Rich) | (uint32_t(draw.Left) << 1) | (uint32_t(draw.Path) << 2)
 					| (uint32_t(draw.Radial) << 3) | (uint32_t(draw.EvenOdd) << 4) | (uint32_t(draw.Merge) << 5) | (uint32_t(draw.Conic) << 6)
 					| (uint32_t(draw.Inset) << 7) | (uint32_t(draw.Cornered) << 8) | (uint32_t(draw.Filter) << 9)

@@ -328,6 +328,10 @@ namespace Funke::UI {
 		// way). Its head is BorderColorEnd (the accent when zero) with a fading tail and a soft glow; BorderWidth is its
 		// thickness (2 when zero). It follows the corners and keeps an even speed along long and short sides.
 		float BorderSweep = 0;
+		// An outline around the letters, this many canvas units wide on every side (at most 256), drawn behind the text and past the
+		// widget's box where needed. It takes no room in the layout. Text drawn as glass has none.
+		float TextOutline = 0;
+		uint32_t TextOutlineColor = 0;
 		bool operator==(const Widget&) const = default;
 	};
 	struct Input {
@@ -377,7 +381,8 @@ namespace Funke::UI {
 		bool Rtl = false;
 		// A Kind::Path shape: Text holds its path data and View the rectangle in path units that maps onto Bounds.
 		// Color fills (ColorEnd, Angle and Radial make a gradient); Stroke and StrokeWidth outline it, dashed by Dash
-		// from DashOffset. A path with Blur is its own soft shadow in Color.
+		// from DashOffset. A path with Blur is its own soft shadow in Color. On text they outline the letters, StrokeWidth
+		// on every side.
 		bool Path = false, Radial = false, EvenOdd = false, Conic = false;
 		Rect View;
 		uint32_t Stroke = 0;
@@ -411,6 +416,19 @@ namespace Funke::UI {
 		// around the outline from the top left, clockwise).
 		bool Sweep = false;
 		float SweepPhase = 0;
+		// Opacity still to apply. Shapes that hosts bake into textures (paths, gradients, corners of their own, gradient
+		// and dashed outlines) keep their full colors, so a fade tints one texture instead of baking one per step.
+		float Fade = 1;
+		// Whether hosts bake the draw's own colors into a texture.
+		bool Baked() const {
+			if (Backdrop > 0 || Refraction > 0 || Blur > 0 || Inset || Filter || Sweep || Texture) return false;
+			return Path || (Text.empty() && (Cornered || ColorEnd || StrokeEnd || Dash > 0));
+		}
+		// Moves Fade into the colors, for consumers that draw each color directly.
+		void ApplyFade() {
+			for (uint32_t* rgba : { &Color, &ColorEnd, &Stroke, &StrokeEnd }) *rgba = (*rgba & ~255u) | uint32_t((*rgba & 255) * Fade);
+			Fade = 1;
+		}
 	};
 	struct Stats {
 		uint64_t Layouts = 0, Paints = 0, Patches = 0, DroppedEvents = 0;

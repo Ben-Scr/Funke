@@ -29,6 +29,8 @@ public static class VirtualLayouts
         uint rows = (uint)((count + columns - 1) / columns);
         float pitch = itemHeight + gap;
         float content = rows == 0 ? 0 : rows * pitch - gap;
+        // As in VirtualList: a list that got shorter shows its end, not the empty space after it.
+        offset = Math.Clamp(offset, 0, Math.Max(0, content - Math.Max(0, viewportHeight)));
         long firstRow = Math.Max(0, (long)Math.Floor(Math.Max(0, offset) / pitch) - overscanRows);
         long endRow = Math.Min(rows, (long)Math.Ceiling((Math.Max(0, offset) + Math.Max(0, viewportHeight)) / pitch) + overscanRows);
         uint first = (uint)Math.Min(count, firstRow * columns), end = (uint)Math.Min(count, Math.Max(firstRow, endRow) * columns);
@@ -116,6 +118,7 @@ public static class VirtualLayouts
         if (layout.Count == 0) return;
         tree.Add(new(content, Kind.Stack, viewport.Id) { Height = layout.ContentHeight });
         float pitch = layout.LineHeight + layout.Gap;
+        offset = Math.Clamp(offset, 0, Math.Max(0, layout.ContentHeight - Math.Max(0, viewport.Height - 2 * viewport.Padding)));
         int firstLine = Math.Max(0, (int)(Math.Max(0, offset) / pitch) - overscanLines);
         int endLine = Math.Min(layout.Lines, (int)Math.Ceiling((Math.Max(0, offset) + viewport.Height) / pitch) + overscanLines);
         for (int line = firstLine; line < endLine; ++line)

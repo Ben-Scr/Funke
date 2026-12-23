@@ -517,13 +517,14 @@ namespace Funke {
 
 			// Handle stays the same so AudioSourceComponents keep their clip; playing sources restart below.
 			const AudioHandle handle(id);
-			std::vector<AudioSourceComponent*> restartSources;
+			std::vector<std::pair<AudioSourceComponent*, bool>> restartSources; // with whether it is paused
 			SceneManager::ForeachLoadedScene([&handle, &restartSources](Scene& scene) {
 				auto sources = scene.GetRegistry().view<AudioSourceComponent>();
 				for (auto entity : sources) {
 					auto& source = sources.get<AudioSourceComponent>(entity);
-					if (source.GetAudioHandle() == handle && source.IsPlaying()) {
-						restartSources.push_back(&source);
+					if (source.GetAudioHandle() != handle) continue;
+					if (const bool paused = source.IsPaused(); paused || source.IsPlaying()) {
+						restartSources.emplace_back(&source, paused);
 					}
 				}
 			});
@@ -541,9 +542,10 @@ namespace Funke {
 				FNK_CORE_WARN_TAG("AudioManager", "Falling back to on-demand audio loading for '{}'", path);
 			}
 
-			for (AudioSourceComponent* source : restartSources) {
+			for (const auto& [source, paused] : restartSources) {
 				source->SetInstanceId(0);
 				PlayAudioSource(*source);
+				if (paused) PauseAudioSource(*source);
 			}
 			++reloadedCount;
 		}
@@ -573,6 +575,12 @@ namespace Funke {
 				}
 			}
 		});
+
+		// A click or explosion that changes the scene is still heard; a later purge frees its clip.
+		for (const auto& slot : s_soundInstances) {
+			if (slot && slot->IsValid && slot->OneShot != 0 && ma_sound_at_end(&slot->Sound) != MA_TRUE) referenced.insert(slot->AudioHandle.GetHandle());
+		}
+		for (const SoundRequest& request : s_soundQueue) referenced.insert(request.Handle.GetHandle());
 
 		// Collect doomed handles before freeing — can't mutate s_audioMap mid-iteration.
 		std::vector<AudioHandle> toFree;
@@ -646,6 +654,7 @@ namespace Funke {
 
 		SoundInstance* instance = GetSoundInstance(source.GetInstanceId());
 		if (instance && instance->IsValid) {
+			instance->Paused = true;
 			if (instance->Hrtf) instance->Hrtf->SetPaused(true);
 			ma_sound_stop(&instance->Sound);
 		}
@@ -669,6 +678,7 @@ namespace Funke {
 
 		SoundInstance* instance = GetSoundInstance(source.GetInstanceId());
 		if (instance && instance->IsValid) {
+			instance->Paused = false;
 			ma_sound_start(&instance->Sound);
 			if (instance->Hrtf) instance->Hrtf->SetPaused(false);
 		}
@@ -801,6 +811,15 @@ namespace Funke {
 			return true;
 		}
 		return false;
+	}
+
+	void AudioManager::StopAllOneShots() {
+		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::StopAllOneShots must be called on the main thread");
+		s_soundQueue.clear();
+		for (size_t i = 0; i < s_soundInstances.size(); ++i) {
+			const auto& slot = s_soundInstances[i];
+			if (slot && slot->IsValid && slot->OneShot != 0) RecycleSoundInstance(static_cast<uint32_t>(i));
+		}
 	}
 
 	bool AudioManager::IsOneShotActive(OneShotId id) {

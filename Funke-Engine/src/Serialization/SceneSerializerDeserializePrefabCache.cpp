@@ -73,7 +73,10 @@ namespace Funke {
 			std::unordered_map<uint64_t, Expanded> Definitions;
 			std::unordered_map<uint64_t, std::shared_ptr<const PrefabReadSnapshot>> Snapshots;
 			uint64_t Epoch = 0;
+			uint64_t AssetVersion = 0;
 			int Depth = 0;
+			// Set on the thread that runs frames: BeginPrefabReadFrame drops the memo, not the end of a scope.
+			bool KeepForFrame = false;
 			// Expanding a source that is not on disk yet: its cycle check has to walk every nested prefab.
 			bool SuspendDefinitions = false;
 
@@ -90,9 +93,12 @@ namespace Funke {
 			PrefabReadMemo& memo = t_PrefabReads;
 			if (memo.Depth == 0) return nullptr;
 			const uint64_t epoch = g_PrefabReadEpoch.load(std::memory_order_acquire);
-			if (memo.Epoch != epoch) {
+			// Assets can be added, moved or re-imported between two spawns of one frame.
+			const uint64_t assetVersion = AssetRegistry::GetChangeVersion();
+			if (memo.Epoch != epoch || memo.AssetVersion != assetVersion) {
 				memo.Clear();
 				memo.Epoch = epoch;
+				memo.AssetVersion = assetVersion;
 			}
 			return &memo;
 		}
@@ -492,7 +498,17 @@ namespace Funke {
 	}
 
 	SceneSerializer::PrefabReadScope::~PrefabReadScope() {
-		if (--t_PrefabReads.Depth == 0) t_PrefabReads.Clear();
+		if (--t_PrefabReads.Depth == 0 && !t_PrefabReads.KeepForFrame) t_PrefabReads.Clear();
+	}
+
+	void SceneSerializer::BeginPrefabReadFrame() {
+		t_PrefabReads.KeepForFrame = true;
+		if (t_PrefabReads.Depth == 0) t_PrefabReads.Clear();
+	}
+
+	void SceneSerializer::EndPrefabReadFrames() {
+		t_PrefabReads.KeepForFrame = false;
+		if (t_PrefabReads.Depth == 0) t_PrefabReads.Clear();
 	}
 
 	bool SceneSerializer::PreparePrefab(uint64_t guid, const std::string& path, std::shared_ptr<const Value>& outRoot) {

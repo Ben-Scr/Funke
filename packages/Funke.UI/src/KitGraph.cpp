@@ -336,7 +336,8 @@ namespace Funke::UI::Kit {
 		const int nodes = std::min(int(Nodes.size()), k_MaxNodes);
 		// Text shrinks with the zoom only down to a readable size; long titles end in an ellipsis instead.
 		const float textZoom = std::max(z, .8f);
-		const int target = m_Wire >= 0 ? m_Hover : -1;
+		// The node under the pointer can be gone since it last moved.
+		const int target = m_Wire >= 0 && m_Hover < nodes ? m_Hover : -1;
 		for (int i = 0; i < nodes; ++i) {
 			const GraphNode& n = Nodes[size_t(i)];
 			const float w = WidthOf(n) * z, h = HeightOf(n) * z, radius = std::min(8 * z * m_Round, h * .5f);
@@ -588,10 +589,12 @@ namespace Funke::UI::Kit {
 					if (NodeActivated) NodeActivated(node);
 					return true;
 				}
-				Choose(node, m_Ctrl);
+				// A press on one of several chosen nodes keeps them, so that a drag moves them all; a click chooses it alone on release.
+				const bool group = !m_Ctrl && !m_ReadOnly && m_SelectedNodes.size() > 1 && IsNodeSelected(node);
+				if (!group) Choose(node, m_Ctrl);
 				if (m_ReadOnly || !IsNodeSelected(node)) return true;
 				m_Mode = Mode::Move;
-				m_Pressed = node;
+				m_Pressed = group ? node : -1;
 				m_Origins.clear();
 				for (int s : m_SelectedNodes) {
 					m_Origins.push_back(Nodes[size_t(s)].X);
@@ -672,6 +675,8 @@ namespace Funke::UI::Kit {
 				FinishWire(targetNode);
 			} else if (mode == Mode::Move && started) {
 				if (MoveEnded) MoveEnded();
+			} else if (mode == Mode::Move && m_Pressed >= 0 && m_Pressed < int(Nodes.size())) {
+				Choose(m_Pressed, false);
 			} else if (mode == Mode::Box && !started && !m_Ctrl && (!m_SelectedNodes.empty() || m_SelectedEdge >= 0)) {
 				// A click on empty space clears the choice.
 				m_SelectedNodes.clear();

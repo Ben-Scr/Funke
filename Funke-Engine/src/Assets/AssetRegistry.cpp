@@ -14,6 +14,7 @@
 #include "Utils/StringHelper.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -63,7 +64,21 @@ namespace Funke {
 			std::unordered_set<uint64_t> KnownMissingIds;
 			std::unordered_map<uint64_t, Record> BuiltInById;
 			std::unordered_map<std::string, uint64_t> BuiltInPathToId;
+			// Path as the caller spelled it → its asset; see FindRecentPath.
+			struct RecentPath { uint64_t Id = 0; uint64_t Version = 0; int64_t TrustedUntilMs = 0; };
+			std::unordered_map<std::string, RecentPath> RecentPaths;
 		};
+
+		// Set once the application runs frames. Loading an asset, one-shot sounds and reference checks resolve ids and
+		// paths, scripts do that every frame, and each question to the disk costs 20 to 500 us. So a positive answer
+		// then holds for a moment; without frames (tools, tests) the disk is asked every time.
+		std::atomic<bool> s_FramesRunning{ false };
+		constexpr int64_t k_TrustMs = 250;
+
+		int64_t NowMs() {
+			using namespace std::chrono;
+			return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+		}
 
 		StateData& State() {
 			static StateData s_State;
@@ -139,6 +154,26 @@ namespace Funke {
 			}
 
 			return NormalizePath(fallback);
+		}
+
+		// 0 = unknown or no longer trusted. Canonicalizing a path walks every directory in it.
+		uint64_t FindRecentPath(const std::string& path) {
+			const auto& state = State();
+			if (state.Dirty || !s_FramesRunning.load(std::memory_order_relaxed)) return 0;
+			const auto* project = ProjectManager::GetCurrentProject();
+			if (!project || project->AssetsDirectory != state.TrackedRoot) return 0;
+			const auto it = state.RecentPaths.find(path);
+			if (it == state.RecentPaths.end() || it->second.Version != state.ChangeVersion || NowMs() >= it->second.TrustedUntilMs) return 0;
+			return it->second.Id;
+		}
+
+		uint64_t RememberPath(const std::string& path, uint64_t id) {
+			if (id == 0 || !s_FramesRunning.load(std::memory_order_relaxed)) return id;
+			auto& state = State();
+			constexpr size_t k_MaxRecentPaths = 4096;
+			if (state.RecentPaths.size() >= k_MaxRecentPaths) state.RecentPaths.clear();
+			state.RecentPaths[path] = { id, state.ChangeVersion, NowMs() + k_TrustMs };
+			return id;
 		}
 
 		void EnsureUpToDate(bool forceRootRefresh) {
@@ -934,6 +969,7 @@ namespace Funke {
 	}
 
 	uint64_t AssetRegistry::GetOrCreateAssetUUID(const std::string& path) {
+		if (const uint64_t recent = FindRecentPath(path); recent != 0) return recent;
 		const std::string normalizedPath = NormalizePath(path);
 		if (normalizedPath.empty() || IsMetaFilePath(normalizedPath)) {
 			return 0;
@@ -943,7 +979,7 @@ namespace Funke {
 		// path check — they live under <exeDir>/FunkeAssets/ and have
 		// pre-assigned stable GUIDs.
 		if (auto it = State().BuiltInPathToId.find(normalizedPath); it != State().BuiltInPathToId.end()) {
-			return it->second;
+			return RememberPath(path, it->second);
 		}
 
 		EnsureUpToDate();
@@ -952,7 +988,7 @@ namespace Funke {
 		}
 
 		if (const auto it = State().PathToId.find(normalizedPath); it != State().PathToId.end()) {
-			return it->second;
+			return RememberPath(path, it->second);
 		}
 
 		uint64_t id = ReadMetaId(normalizedPath);
@@ -1104,10 +1140,24 @@ namespace Funke {
 		return GetOrCreateAssetUUID(path);
 	}
 
+	namespace {
+		bool RecordFileExists(AssetRegistry::Record& record) {
+			if (!s_FramesRunning.load(std::memory_order_relaxed)) return File::Exists(record.Path);
+			const int64_t now = NowMs();
+			if (now < record.TrustedUntilMs) return true;
+			if (!File::Exists(record.Path)) return false;
+			record.TrustedUntilMs = now + k_TrustMs;
+			return true;
+		}
+	}
+
+	void AssetRegistry::NotifyFrame() { s_FramesRunning.store(true, std::memory_order_relaxed); }
+	void AssetRegistry::NotifyFramesStopped() { s_FramesRunning.store(false, std::memory_order_relaxed); }
+
 	std::string AssetRegistry::ResolvePath(uint64_t assetId) {
 		// Built-ins skip dirty/rebuild — their paths don't change at runtime.
 		if (auto it = State().BuiltInById.find(assetId); it != State().BuiltInById.end()) {
-			if (File::Exists(it->second.Path)) {
+			if (RecordFileExists(it->second)) {
 				return it->second.Path;
 			}
 			return {};
@@ -1132,7 +1182,7 @@ namespace Funke {
 			}
 		}
 
-		if (File::Exists(it->second.Path)) {
+		if (RecordFileExists(it->second)) {
 			return it->second.Path;
 		}
 
@@ -1144,7 +1194,7 @@ namespace Funke {
 		State().Dirty = true;
 		EnsureUpToDate();
 		it = State().IdToRecord.find(assetId);
-		if (it == State().IdToRecord.end() || !File::Exists(it->second.Path)) {
+		if (it == State().IdToRecord.end() || !RecordFileExists(it->second)) {
 			State().KnownMissingIds.insert(assetId);
 			return {};
 		}

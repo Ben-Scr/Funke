@@ -1,5 +1,11 @@
 #include <doctest/doctest.h>
+#include "Components/General/NameComponent.hpp"
 #include "Components/General/Transform2DComponent.hpp"
+#if FUNKE_WITH_PHYSICS3D
+#include "Components/General/Transform3DComponent.hpp"
+#include "Components/Physics3D/Collider3DComponents.hpp"
+#include "Components/Physics3D/Rigidbody3DComponent.hpp"
+#endif
 #include "Core/Application.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
@@ -96,7 +102,7 @@ namespace {
 
 			const fs::path fixture = fs::path(__FILE__).parent_path().parent_path().parent_path() / "Fixtures/ManagedScriptRefs";
 			fs::create_directories(Directory);
-			for (const char* file : { "ScriptRefsProbe.csproj", "ScriptRefs.cs" }) fs::copy_file(fixture / file, Directory / file);
+			for (const char* file : { "ScriptRefsProbe.csproj", "ScriptRefs.cs", "EngineCallbacks.cs" }) fs::copy_file(fixture / file, Directory / file);
 			const auto result = Process::Run({ "dotnet", "build", Path::ToUtf8(Directory / "ScriptRefsProbe.csproj"), "-c", "Release",
 				"--nologo", "-v", "q", "-p:FunkeScriptCore=" + Path::ToUtf8(core), "-o", Path::ToUtf8(Directory / "out") },
 				Directory, std::chrono::minutes(3));
@@ -226,3 +232,146 @@ TEST_CASE("Replacing a scene with the same entity ids wakes every script before 
 	REQUIRE(SceneManager::TryLoadScene("Order Copy").Succeeded());
 	checkOrder("copy with the same ids");
 }
+
+#if FUNKE_WITH_PHYSICS3D
+namespace {
+	Entity AddProbe(Scene& scene, const char* name, const char* className, const Vec3& position) {
+		Entity entity = scene.CreateEmptyEntity();
+		entity.AddComponent<NameComponent>(std::string(name));
+		entity.AddComponent<Transform3DComponent>().Position = position;
+		REQUIRE(entity.AddComponent<ScriptComponent>().AddScript(className, ScriptType::Managed));
+		return entity;
+	}
+
+	void AddCrash(Scene& scene, const std::string& loadOnHit) {
+		// The car's collider is a child, so its body is a compound; the barrel falls asleep before it is hit.
+		Entity car = AddProbe(scene, "Car", "HitProbe", { -10.0f, 0.0f, 0.0f });
+		auto& carBody = car.AddComponent<Rigidbody3DComponent>();
+		carBody.Mass = 1000.0f;
+		carBody.GravityScale = 0.0f;
+		Entity hull = scene.CreateEmptyEntity();
+		hull.AddComponent<Transform3DComponent>();
+		hull.AddComponent<BoxCollider3DComponent>();
+		hull.SetParent(car);
+		car.GetComponent<ScriptComponent>().PendingFieldValues["HitProbe.Speed"] = "8";
+
+		Entity barrel = AddProbe(scene, "Barrel", "HitProbe", Vec3(0.0f));
+		auto& barrelBody = barrel.AddComponent<Rigidbody3DComponent>();
+		barrelBody.Mass = 90.0f;
+		barrelBody.GravityScale = 0.0f;
+		barrel.AddComponent<BoxCollider3DComponent>();
+		barrel.GetComponent<ScriptComponent>().PendingFieldValues["HitProbe.LoadOnHit"] = loadOnHit;
+	}
+
+	EntityHandle FindNamed(Scene& scene, std::string_view name) {
+		for (auto [entity, component] : scene.GetRegistry().view<NameComponent>().each())
+			if (component.Name == name) return entity;
+		return entt::null;
+	}
+
+	// Runs frames until the condition holds. The frames follow the real clock, so the limit is a time.
+	template <typename TCondition>
+	bool RunUntil(Application& app, TCondition&& condition) {
+		const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+		while (!condition()) {
+			if (std::chrono::steady_clock::now() > end || !app.RunFrame()) return false;
+		}
+		return true;
+	}
+}
+
+TEST_CASE("3D scripts see world poses in OnStart, both sides of a hit and safe scene loads in a fixed step (script callbacks)"
+	* doctest::skip(std::getenv("FUNKE_TEST_MANAGED_RELOAD") == nullptr)) {
+	ManagedRefsSession session;
+	session.Begin();
+
+	SUBCASE("OnStart of a nested child that no transform update has seen yet") {
+		Scene& scene = *SceneManager::GetActiveScene();
+		Entity root = scene.CreateEmptyEntity();
+		auto& rootTransform = root.AddComponent<Transform3DComponent>();
+		rootTransform.Position = { 10.0f, 0.0f, 0.0f };
+		rootTransform.Rotation = { 0.0f, 90.0f, 0.0f };
+		Entity middle = scene.CreateEmptyEntity();
+		middle.AddComponent<Transform3DComponent>().Position = { 0.0f, 2.0f, 0.0f };
+		middle.SetParent(root);
+		Entity leaf = AddProbe(scene, "Leaf", "WorldPoseProbe", { 0.0f, 0.0f, 3.0f });
+		leaf.SetParent(middle);
+		ScriptSystem scripts;
+		scripts.Awake(scene);
+		scripts.Update(scene);
+		const uint32_t handle = ScriptHandle(scene, leaf.GetHandle(), "WorldPoseProbe");
+		REQUIRE(handle != 0);
+		CHECK(std::stof(RefsField(handle, "X")) == doctest::Approx(13.0f));
+		CHECK(std::stof(RefsField(handle, "Y")) == doctest::Approx(2.0f));
+		CHECK(std::stof(RefsField(handle, "Z")) == doctest::Approx(0.0f));
+		CHECK(std::stof(RefsField(handle, "ForwardX")) == doctest::Approx(-1.0f));
+		scripts.OnDestroy(scene);
+	}
+
+	SUBCASE("OnStart of a nested 2D child that no transform update has seen yet") {
+		Scene& scene = *SceneManager::GetActiveScene();
+		Entity root = scene.CreateEntity("Root 2D");
+		root.GetOrAddComponent<Transform2DComponent>().SetPosition({ 10.0f, 0.0f });
+		Entity leaf = scene.CreateEntity("Leaf 2D");
+		leaf.SetParent(root);
+		leaf.GetOrAddComponent<Transform2DComponent>().LocalPosition = { 3.0f, 2.0f };
+		leaf.GetComponent<Transform2DComponent>().MarkDirty();
+		REQUIRE(leaf.AddComponent<ScriptComponent>().AddScript("WorldPoseProbe2D", ScriptType::Managed));
+		ScriptSystem scripts;
+		scripts.Awake(scene);
+		scripts.Update(scene);
+		const uint32_t handle = ScriptHandle(scene, leaf.GetHandle(), "WorldPoseProbe2D");
+		REQUIRE(handle != 0);
+		CHECK(std::stof(RefsField(handle, "X")) == doctest::Approx(13.0f));
+		CHECK(std::stof(RefsField(handle, "Y")) == doctest::Approx(2.0f));
+		// The parent moved in between, so a read and a write that disagree about it would show up here.
+		CHECK(std::stof(RefsField(handle, "MovedLocalX")) == doctest::Approx(4.0f));
+		scripts.OnDestroy(scene);
+	}
+
+	SUBCASE("a sleeping body that is hit gets its own OnCollisionEnter3D") {
+		SceneManager::RegisterScene("Crash").WithoutDefaultCamera2D().OnLoad([](Scene& scene) { AddCrash(scene, ""); });
+		REQUIRE(SceneManager::TryLoadScene("Crash").Succeeded());
+		Scene& scene = *SceneManager::GetActiveScene();
+		const uint32_t car = ScriptHandle(scene, FindNamed(scene, "Car"), "HitProbe");
+		const uint32_t barrel = ScriptHandle(scene, FindNamed(scene, "Barrel"), "HitProbe");
+		REQUIRE(car != 0);
+		REQUIRE(barrel != 0);
+		REQUIRE(RunUntil(session.App, [&] { return RefsField(car, "Hits") != "0"; }));
+		CHECK(RefsField(car, "Other") == "Barrel");
+		CHECK(RefsField(barrel, "Hits") == "1");
+		CHECK(RefsField(barrel, "Other") == "Car");
+		// The step is over: the barrel already moves with the car, so comparing velocities here finds no impact.
+		CHECK(std::stof(RefsField(barrel, "SpeedInCallback")) > 6.0f);
+		// The event itself carries the speed from before the impact, seen from each side.
+		CHECK(std::stof(RefsField(barrel, "ImpactX")) == doctest::Approx(8.0f).epsilon(0.02));
+		CHECK(std::stof(RefsField(car, "ImpactX")) == doctest::Approx(-8.0f).epsilon(0.02));
+		CHECK(std::stof(RefsField(barrel, "ImpactSpeed")) == doctest::Approx(8.0f).epsilon(0.02));
+		CHECK(std::stof(RefsField(car, "ImpactSpeed")) == doctest::Approx(8.0f).epsilon(0.02));
+	}
+
+	SUBCASE("LoadScene from a fixed step and from a hit callback") {
+		bool hit = false;
+		SUBCASE("OnFixedUpdate") {}
+		SUBCASE("OnCollisionEnter3D") { hit = true; }
+		SceneManager::RegisterScene("Before").WithoutDefaultCamera2D().OnLoad([hit](Scene& scene) {
+			if (hit) AddCrash(scene, "After");
+			else AddProbe(scene, "Loader", "FixedStepLoader", Vec3(0.0f))
+				.GetComponent<ScriptComponent>().PendingFieldValues["FixedStepLoader.Next"] = "After";
+		});
+		SceneManager::RegisterScene("After").WithoutDefaultCamera2D().OnLoad([](Scene& scene) {
+			AddProbe(scene, "Report", "LoadReport", Vec3(0.0f));
+		});
+		REQUIRE(SceneManager::TryLoadScene("Before").Succeeded());
+		REQUIRE(RunUntil(session.App, [] { return SceneManager::GetActiveScene()->GetName() == "After"; }));
+		REQUIRE(session.App.RunFrame());
+		CHECK(SceneManager::GetLoadedSceneCount() == 1);
+		Scene& scene = *SceneManager::GetActiveScene();
+		const uint32_t report = ScriptHandle(scene, FindNamed(scene, "Report"), "LoadReport");
+		REQUIRE(report != 0);
+		CHECK(RefsField(report, "Error") == "");
+		CHECK(RefsField(report, "ActiveAfterCall") == "Before");
+		CHECK(RefsField(report, "Awakes") == "1");
+	}
+}
+#endif

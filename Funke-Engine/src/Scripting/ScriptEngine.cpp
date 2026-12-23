@@ -607,11 +607,12 @@ namespace Funke {
 		s_Callbacks.InvokeTrigger2D(static_cast<int32_t>(handle), phase, selfEntityID, otherEntityID, entityAID, entityBID, selfColliderID, otherColliderID);
 	}
 
-	void ScriptEngine::InvokeCollision3D(uint32_t handle, int32_t phase, bool isTrigger, uint64_t selfEntityID, uint64_t otherEntityID, const Vec3& contactPoint, const Vec3& normal)
+	void ScriptEngine::InvokeCollision3D(uint32_t handle, int32_t phase, bool isTrigger, uint64_t selfEntityID, uint64_t otherEntityID, const Vec3& contactPoint, const Vec3& normal, const Vec3& relativeVelocity)
 	{
 		if (handle == 0 || !s_Callbacks.InvokeCollision3D) return;
 		s_Callbacks.InvokeCollision3D(static_cast<int32_t>(handle), phase, isTrigger ? 1 : 0, selfEntityID, otherEntityID,
-			contactPoint.x, contactPoint.y, contactPoint.z, normal.x, normal.y, normal.z);
+			contactPoint.x, contactPoint.y, contactPoint.z, normal.x, normal.y, normal.z,
+			relativeVelocity.x, relativeVelocity.y, relativeVelocity.z);
 	}
 
 	bool ScriptEngine::ManagedTypeNamesMatch(const std::string& left, const std::string& right)

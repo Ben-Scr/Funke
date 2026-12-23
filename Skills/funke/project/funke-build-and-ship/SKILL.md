@@ -46,7 +46,7 @@ From the **Build** panel: choose a profile, set the **scene list** (`buildScenes
 
 The output is a distributable folder. Ship it in full, including runtime libraries, script assemblies, asset bundles or loose content, and licenses. Desktop profiles include the private .NET runtime by default (`bundleDotNetRuntime: true`), trimmed to what the game's assemblies reach (`trimDotNetRuntime: true`, about 12 MB instead of 76 MB; turn it off if a script reaches .NET types only by name and fails in the export).
 
-**Without clicking (CI, agents):** `Funke-UIEditor.exe --project=<root> --build [--build-profile=<Name>] [--build-output=<dir>]` runs the same pipeline once the project has loaded and quits with exit code `0`/`1` (`Funke-UIEditor/src/UIEditorApplication.cpp`). Default profile: the active one, else the first profile for the host desktop platform; default output `<root>/Builds/<Profile>`. No Explorer window opens and no modal dialog blocks. Keep the output path short — Dawn's license tree can exceed Windows' 260-char limit under long paths. Built games accept `--scene=<Name>`, `--quit-after=<seconds>` (wall clock), and the game-clock test options `--input-script=`, `--screenshot-at=`, `--screenshot-dir=`, `--fixed-step=`, `--quit-at=`, `--exec=` and `--prefs-profile=` (`DevTools/RunAutomation.hpp`).
+**Without clicking (CI, agents):** `Funke-Editor.exe --project=<root> --build [--build-profile=<Name>] [--build-output=<dir>]` runs the same pipeline once the project has loaded and quits with exit code `0`/`1` (`Funke-UIEditor/src/UIEditorApplication.cpp`). Default profile: the active one, else the first profile for the host desktop platform; default output `<root>/Builds/<Profile>`. No Explorer window opens and no modal dialog blocks. Keep the output path short — Dawn's license tree can exceed Windows' 260-char limit under long paths. Built games accept `--scene=<Name>`, `--quit-after=<seconds>` (wall clock), and the game-clock test options `--input-script=`, `--screenshot-at=`, `--screenshot-dir=`, `--fixed-step=`, `--quit-at=`, `--exec=` and `--prefs-profile=` (`DevTools/RunAutomation.hpp`).
 
 ### Android, iOS, Web: platform packages
 
@@ -81,6 +81,7 @@ These control how the built game looks and behaves (full list + defaults in `fun
 | `showRuntimeStats` | FPS/frame-time overlay in the shipped build (unset = on for Development, off for Release) |
 | `showRuntimeLogs` | log console in the shipped build (unset = on for Development, off for Release) |
 | `graphics { postProcessingEnabled, renderScale, … }` | quality defaults (block written only when non-default; a top-level `enablePostProcessing` is legacy, read only when `graphics.postProcessingEnabled` is absent) |
+| `mobileGraphics { … }` | Android/iOS only, same keys as `graphics`; absent = `graphics` without MSAA and the costly 3D effects, missing keys keep those automatic values |
 | `renderBackend` | the editor's own backend (`Auto` = engine picks); a build overwrites it in the shipped copy with the profile's backend |
 | `assetSerializationFormat` | source-project save format: `Json` (new projects) \| `Binary` (also the missing-key default); shipped serialized assets are converted to binary |
 | `profiler.enableInRuntime` | include the profiler panel in the shipped build |

@@ -1,6 +1,6 @@
--- Funke UI Editor: the editor shell rebuilt in C++ on the Funke.UI package, with ImGui compatibility for native package inspectors.
-project "Funke-UIEditor"
-    location (FunkeProjectLocation("Funke-UIEditor", "."))
+-- Funke Editor: the editor shell rebuilt in C++ on the Funke.UI package, with ImGui compatibility for native package inspectors.
+project "Funke-Editor"
+    location (FunkeProjectLocation("Funke-Editor", "."))
     kind "ConsoleApp"
     language "C++"
     cppdialect "C++20"

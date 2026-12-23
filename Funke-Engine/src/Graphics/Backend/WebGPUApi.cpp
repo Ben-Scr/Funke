@@ -490,6 +490,8 @@ namespace Funke {
 	// ── Per-frame state ─────────────────────────────────────────────────────
 
 	void RenderApi::Clear(ClearFlags /*flags*/) {
+		// Encodes a pass queued for this target.
+		if (!g_CurrentTarget.IsSwapChain) WebGPUBackend::BeginRenderToCurrentTarget();
 		EnsureFrameEncoder();
 
 		wgpu::TextureView targetColorView;

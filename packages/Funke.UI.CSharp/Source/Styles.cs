@@ -10,8 +10,8 @@ namespace Funke.UI.Widgets;
 public sealed class Style
 {
     public Style? BasedOn { get; set; }
-    public uint? Background, BackgroundEnd, Foreground, ForegroundEnd, Accent, BorderColor, BorderColorEnd, ShadowColor, CaretColor;
-    public float? GradientAngle, Radius, BorderWidth, BorderDash, Padding, Gap, FontSize, ShadowBlur, ShadowX, ShadowY;
+    public uint? Background, BackgroundEnd, Foreground, ForegroundEnd, Accent, BorderColor, BorderColorEnd, ShadowColor, CaretColor, TextOutlineColor;
+    public float? TextOutline, GradientAngle, Radius, BorderWidth, BorderDash, Padding, Gap, FontSize, ShadowBlur, ShadowX, ShadowY;
     public float? Width, Height, MinWidth, MaxWidth, MinHeight, MaxHeight, BackdropBlur, Refraction, Duration;
     public float? RadiusTopLeft, RadiusTopRight, RadiusBottomRight, RadiusBottomLeft;
     public FontStyle? FontStyle;
@@ -29,7 +29,7 @@ public sealed class Style
             if (value is { } v && field.Equals(default)) field = v;
         }
         Set(ref w.Background, Background); Set(ref w.BackgroundEnd, BackgroundEnd); Set(ref w.Foreground, Foreground);
-        Set(ref w.ForegroundEnd, ForegroundEnd); Set(ref w.Accent, Accent); Set(ref w.BorderColor, BorderColor);
+        Set(ref w.ForegroundEnd, ForegroundEnd); Set(ref w.TextOutline, TextOutline); Set(ref w.TextOutlineColor, TextOutlineColor); Set(ref w.Accent, Accent); Set(ref w.BorderColor, BorderColor);
         Set(ref w.BorderColorEnd, BorderColorEnd); Set(ref w.ShadowColor, ShadowColor); Set(ref w.CaretColor, CaretColor);
         Set(ref w.GradientAngle, GradientAngle); Set(ref w.Radius, Radius); Set(ref w.BorderWidth, BorderWidth); Set(ref w.BorderDash, BorderDash);
         Set(ref w.Padding, Padding); Set(ref w.Gap, Gap); Set(ref w.FontSize, FontSize); Set(ref w.ShadowBlur, ShadowBlur);
@@ -58,7 +58,7 @@ public sealed class Style
             if (value is { } v) field = v;
         }
         Set(ref w.Background, Background); Set(ref w.BackgroundEnd, BackgroundEnd); Set(ref w.Foreground, Foreground);
-        Set(ref w.ForegroundEnd, ForegroundEnd); Set(ref w.Accent, Accent); Set(ref w.BorderColor, BorderColor);
+        Set(ref w.ForegroundEnd, ForegroundEnd); Set(ref w.TextOutline, TextOutline); Set(ref w.TextOutlineColor, TextOutlineColor); Set(ref w.Accent, Accent); Set(ref w.BorderColor, BorderColor);
         Set(ref w.BorderColorEnd, BorderColorEnd); Set(ref w.ShadowColor, ShadowColor); Set(ref w.CaretColor, CaretColor);
         Set(ref w.GradientAngle, GradientAngle); Set(ref w.Radius, Radius); Set(ref w.BorderWidth, BorderWidth); Set(ref w.BorderDash, BorderDash);
         Set(ref w.Padding, Padding); Set(ref w.Gap, Gap); Set(ref w.FontSize, FontSize); Set(ref w.ShadowBlur, ShadowBlur);

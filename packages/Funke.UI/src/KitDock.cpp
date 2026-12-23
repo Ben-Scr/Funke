@@ -42,6 +42,9 @@ namespace Funke::UI::Kit {
 		struct Place {
 			bool Valid = false;
 			std::string Neighbor;
+			// Every panel of the area beside it, and its own share of the split.
+			std::vector<std::string> Beside;
+			float Share = .5f;
 			DockSide Side = DockSide::Center;
 			int Index = 0;
 			bool Floating = false;
@@ -75,6 +78,22 @@ namespace Funke::UI::Kit {
 			if (node.get() == target) return true;
 			if (auto b = AsBranch(node)) for (auto& c : b->Children) if (ContainsArea(c, target)) return true;
 			return false;
+		}
+		void CollectTabs(const AreaPtr& node, std::vector<std::string>& tabs) {
+			if (auto g = AsGroup(node)) tabs.insert(tabs.end(), g->Tabs.begin(), g->Tabs.end());
+			else if (auto b = AsBranch(node)) for (auto& c : b->Children) CollectTabs(c, tabs);
+		}
+		std::vector<std::string> SortedTabs(const AreaPtr& node) {
+			std::vector<std::string> tabs;
+			CollectTabs(node, tabs);
+			std::sort(tabs.begin(), tabs.end());
+			return tabs;
+		}
+		// The area that holds exactly these panels.
+		AreaPtr FindArea(const AreaPtr& node, const std::vector<std::string>& tabs) {
+			if (SortedTabs(node) == tabs) return node;
+			if (auto b = AsBranch(node)) for (auto& c : b->Children) if (auto found = FindArea(c, tabs)) return found;
+			return nullptr;
 		}
 		GroupPtr FirstGroup(const AreaPtr& node) {
 			if (auto g = AsGroup(node)) return g;
@@ -252,7 +271,7 @@ namespace Funke::UI::Kit {
 		std::vector<std::pair<GroupPtr, WindowPtr>> Built;
 		Key AreaKey = 0, FloatDrop = 0;
 		WindowPtr Moving, Resizing;
-		int ResizeEdges = 0;
+		int ResizeEdges = 0, Loads = 0;
 		float GrabX = 0, GrabY = 0;
 		Rect GrabRect;
 		std::string Scratch, MenuText;
@@ -298,9 +317,8 @@ namespace Funke::UI::Kit {
 		}
 		bool Alive(const Group* g) const { return WindowOf(g) || (Root && ContainsArea(Root, g)); }
 		std::string FirstOpen() const {
-			if (Root) return FirstGroup(Root)->Tabs.empty() ? std::string() : FirstGroup(Root)->Tabs[0];
-			if (!Windows.empty() && !Windows[0]->G->Tabs.empty()) return Windows[0]->G->Tabs[0];
-			return {};
+			const auto g = Root ? FirstGroup(Root) : Windows.empty() ? nullptr : Windows[0]->G;
+			return g && !g->Tabs.empty() ? g->Tabs[size_t(std::clamp(g->Active, 0, int(g->Tabs.size()) - 1))] : std::string();
 		}
 
 		void DoFocus(std::string_view key) {
@@ -373,12 +391,38 @@ namespace Funke::UI::Kit {
 					const bool after = index > 0;
 					place.Side = parent->Horizontal ? (after ? DockSide::Right : DockSide::Left) : (after ? DockSide::Bottom : DockSide::Top);
 					place.Neighbor = FirstGroup(sibling)->Tabs[0];
+					place.Beside = SortedTabs(sibling);
+					float total = 0;
+					for (float weight : parent->Weights) total += weight;
+					if (total > 0) place.Share = std::clamp(parent->Weights[index] / total, .01f, .99f);
 				}
 			}
 			return place;
 		}
+		// Puts a panel back beside the same area with its old share, while that area still exists.
+		bool RestoreBeside(std::string_view key, const Place& place) {
+			if (!Root || place.Beside.empty()) return false;
+			const auto target = FindArea(Root, place.Beside);
+			if (!target) return false;
+			const bool horizontal = place.Side == DockSide::Left || place.Side == DockSide::Right;
+			const bool after = place.Side == DockSide::Right || place.Side == DockSide::Bottom;
+			const auto root = AsBranch(Root);
+			const auto parent = root ? ParentOf(root, target.get()) : nullptr;
+			if (parent && parent->Horizontal == horizontal) {
+				size_t index = 0;
+				while (parent->Children[index] != target) ++index;
+				float others = 0;
+				for (float weight : parent->Weights) others += weight;
+				const auto at = ptrdiff_t(index + (after ? 1 : 0));
+				parent->Children.insert(parent->Children.begin() + at, NewGroup(key));
+				parent->Weights.insert(parent->Weights.begin() + at, others * place.Share / (1 - place.Share));
+			} else Root = Replace(Root, target.get(), [&](const AreaPtr& inner) { return Wrap(inner, NewGroup(key), place.Side, place.Share); });
+			DoFocus(key);
+			return true;
+		}
 		void Restore(std::string_view key, const Place& place) {
 			if (place.Valid && place.Floating) { Self.Float(key, place.X, place.Y, place.Width, place.Height); return; }
+			if (place.Valid && RestoreBeside(key, place)) return;
 			if (place.Valid && !place.Neighbor.empty()) {
 				if (auto g = Locate(place.Neighbor)) {
 					if (place.Side == DockSide::Center) { Join(key, g, place.Index); DoFocus(key); }
@@ -390,12 +434,14 @@ namespace Funke::UI::Kit {
 		}
 		AreaPtr Prune(const AreaPtr& node, std::vector<std::string>& seen) {
 			if (auto g = AsGroup(node)) {
+				const std::string active = g->Active >= 0 && g->Active < int(g->Tabs.size()) ? g->Tabs[size_t(g->Active)] : std::string();
 				std::erase_if(g->Tabs, [&](const std::string& tab) {
 					if (!Find(tab) || std::find(seen.begin(), seen.end(), tab) != seen.end()) return true;
 					seen.push_back(tab);
 					return false;
 				});
-				g->Active = std::clamp(g->Active, 0, std::max(0, int(g->Tabs.size()) - 1));
+				const int kept = IndexOf(*g, active);
+				g->Active = kept >= 0 ? kept : std::clamp(g->Active, 0, std::max(0, int(g->Tabs.size()) - 1));
 				return g->Tabs.empty() ? nullptr : node;
 			}
 			auto b = AsBranch(node);
@@ -443,7 +489,8 @@ namespace Funke::UI::Kit {
 
 		void BuildArea(WidgetTree& tree, const AreaPtr& node, Key parent, float weight) {
 			if (auto b = AsBranch(node)) {
-				const Key id = KF("b", b->Number);
+				// A loaded layout gets splits of its own: the old ones keep sizes the user dragged.
+				const Key id = Loads ? KF("b", b->Number, "/", Loads) : KF("b", b->Number);
 				Splits[id] = b;
 				Widget split = Make(id, Kind::Split, parent);
 				split.Options = (b->Horizontal ? uint32_t(UI::Horizontal) : 0u) | (Self.LockSizes || Self.m_ReadOnly ? uint32_t(UI::ReadOnly) : 0u);
@@ -1161,11 +1208,10 @@ namespace Funke::UI::Kit {
 		d.Remove(key);
 		// The target's group may have emptied (it held only this panel's neighbour list); look it up again.
 		if (!target.empty()) g = d.Locate(target);
-		if (!d.Root) d.Root = NewGroup(key);
-		else if (!g) {
-			if (side == DockSide::Center) d.Join(key, FirstGroup(d.Root), INT32_MAX);
-			else d.Root = Wrap(d.Root, NewGroup(key), side, OuterShare);
-		} else d.Insert(key, g, side);
+		if (g) d.Insert(key, g, side);
+		else if (!d.Root) d.Root = NewGroup(key);
+		else if (side == DockSide::Center) d.Join(key, FirstGroup(d.Root), INT32_MAX);
+		else d.Root = Wrap(d.Root, NewGroup(key), side, OuterShare);
 		d.DoFocus(key);
 	}
 
@@ -1562,6 +1608,7 @@ namespace Funke::UI::Kit {
 		d.Torn = nullptr;
 		d.Hover = 0;
 		d.Focus = nullptr;
+		++d.Loads;
 		Notify();
 		return true;
 	}

@@ -264,14 +264,14 @@ namespace Funke {
 	}
 
 	static bool IsKnownProjectMember(std::string_view name) {
-		static constexpr std::array<std::string_view, 66> knownMembers = {
+		static constexpr std::array<std::string_view, 67> knownMembers = {
 			"projectFormatVersion", "name", "engineVersion", "startupScene", "lastOpenedScene",
 			"gameViewAspect", "gameViewVsync", "editorView3D", "buildWidth", "buildHeight", "buildMinWidth",
 			"buildMinHeight", "buildMaxWidth", "buildMaxHeight", "buildFullscreen",
 			"buildFullscreenMode", "buildResizable", "buildRunInBackground", "buildVsync", "buildAspect", "customAspects",
 			"mobileOrientation", "uiReferenceWidth", "uiReferenceHeight", "uiScaleMode", "uiScaleMatch", "appIcon", "executableName",
 			"productName", "buildVersion", "buildCompany", "splashScreen", "buildScenes", "globalSystems",
-			"packages", "profiler", "showRuntimeStats", "showRuntimeLogs", "devConsole", "prefsProfile", "graphics",
+			"packages", "profiler", "showRuntimeStats", "showRuntimeLogs", "devConsole", "prefsProfile", "graphics", "mobileGraphics",
 			"enablePostProcessing", "physicsTickRate", "autoSaveScenes", "autoSaveIntervalSeconds",
 			"autoRecompileScripts", "recompileScriptsOnPlay", "assetSerializationFormat",
 			"showFileExtensions", "editorEnsureUniqueEntityNames", "editorEntityNameSuffix",
@@ -305,10 +305,10 @@ namespace Funke {
 			};
 			return std::find(members.begin(), members.end(), name) != members.end();
 		}
-		if (parent == "graphics") {
-			static constexpr std::array<std::string_view, 27> members = {
+		if (parent == "graphics" || parent == "mobileGraphics") {
+			static constexpr std::array<std::string_view, 28> members = {
 				"renderScale", "upscaleFilter", "postProcessingEnabled", "postProcessingQuality",
-				"particleQuality", "shadowQuality", "shadowDistance", "maxLights", "exposure", "toneMapping",
+				"particleQuality", "shadowQuality", "shadowDistance", "shadowCascades", "maxLights", "exposure", "toneMapping",
 				"ambientOcclusion", "ambientOcclusionRadius", "ambientOcclusionIntensity", "screenSpaceReflections", "softShadows", "volumetricFog", "hdrSceneColor",
 				"indirectDiffuse", "indirectDiffuseIntensity", "indirectDiffuseRadius",
 				"animationDistanceRate", "animationHalfRateDistance", "animationQuarterRateDistance",
@@ -317,6 +317,103 @@ namespace Funke {
 			return std::find(members.begin(), members.end(), name) != members.end();
 		}
 		return true;
+	}
+
+	static Json::Value WriteGraphicsSettings(const GraphicsSettings& settings) {
+		Json::Value graphics = Json::Value::MakeObject();
+		graphics.AddMember("renderScale", settings.RenderScale);
+		graphics.AddMember("upscaleFilter", std::string(UpscaleFilterToString(settings.UpscaleFilter)));
+		graphics.AddMember("postProcessingEnabled", settings.PostProcessingEnabled);
+		graphics.AddMember("postProcessingQuality", std::string(PostProcessingQualityToString(settings.PostProcessingQuality)));
+		graphics.AddMember("particleQuality", std::string(ParticleQualityToString(settings.ParticleQuality)));
+		graphics.AddMember("shadowQuality", std::string(ShadowQualityToString(settings.ShadowQuality)));
+		graphics.AddMember("shadowDistance", settings.ShadowDistance);
+		graphics.AddMember("shadowCascades", settings.ShadowCascades);
+		graphics.AddMember("maxLights", settings.MaxLights);
+		graphics.AddMember("exposure", settings.Exposure);
+		graphics.AddMember("toneMapping", std::string(ToneMappingToString(settings.ToneMapping)));
+		graphics.AddMember("ambientOcclusion", std::string(AmbientOcclusionToString(settings.AmbientOcclusion)));
+		graphics.AddMember("ambientOcclusionRadius", settings.AmbientOcclusionRadius);
+		graphics.AddMember("ambientOcclusionIntensity", settings.AmbientOcclusionIntensity);
+		graphics.AddMember("screenSpaceReflections", std::string(ScreenSpaceReflectionsToString(settings.ScreenSpaceReflections)));
+		graphics.AddMember("hdrSceneColor", settings.HdrSceneColor);
+		graphics.AddMember("softShadows", std::string(SoftShadowsToString(settings.SoftShadows)));
+		graphics.AddMember("volumetricFog", std::string(VolumetricFogToString(settings.VolumetricFog)));
+		graphics.AddMember("indirectDiffuse", std::string(IndirectDiffuseToString(settings.IndirectDiffuse)));
+		graphics.AddMember("indirectDiffuseIntensity", settings.IndirectDiffuseIntensity);
+		graphics.AddMember("indirectDiffuseRadius", settings.IndirectDiffuseRadius);
+		graphics.AddMember("animationDistanceRate", settings.AnimationDistanceRateEnabled);
+		graphics.AddMember("animationHalfRateDistance", settings.AnimationHalfRateDistance);
+		graphics.AddMember("animationQuarterRateDistance", settings.AnimationQuarterRateDistance);
+		graphics.AddMember("textureQuality", std::string(TextureQualityToString(settings.TextureQuality)));
+		graphics.AddMember("anisotropicFiltering", std::string(AnisotropicFilteringToString(settings.AnisotropicFiltering)));
+		graphics.AddMember("antiAliasing", std::string(AntiAliasingToString(settings.AntiAliasing)));
+		graphics.AddMember("antiAliasingQuality", std::string(AntiAliasingQualityToString(settings.AntiAliasingQuality)));
+		return graphics;
+	}
+
+	// Keys that are left out keep the value `settings` comes in with.
+	static void ReadGraphicsSettings(const Json::Value& graphics, GraphicsSettings& settings) {
+		if (const Json::Value* v = graphics.FindMember("renderScale"))
+			settings.RenderScale = std::clamp(
+				static_cast<float>(v->AsDoubleOr(1.0)),
+				GraphicsSettings::MinRenderScale,
+				GraphicsSettings::MaxRenderScale);
+		if (const Json::Value* v = graphics.FindMember("upscaleFilter"))
+			settings.UpscaleFilter = UpscaleFilterFromString(v->AsStringOr("Linear"));
+		if (const Json::Value* v = graphics.FindMember("postProcessingEnabled"))
+			settings.PostProcessingEnabled = v->AsBoolOr(true);
+		if (const Json::Value* v = graphics.FindMember("postProcessingQuality"))
+			settings.PostProcessingQuality = PostProcessingQualityFromString(v->AsStringOr("High"));
+		if (const Json::Value* v = graphics.FindMember("particleQuality"))
+			settings.ParticleQuality = ParticleQualityFromString(v->AsStringOr("High"));
+		if (const Json::Value* v = graphics.FindMember("shadowQuality"))
+			settings.ShadowQuality = ShadowQualityFromString(v->AsStringOr("Medium"));
+		if (const Json::Value* v = graphics.FindMember("shadowDistance"))
+			settings.ShadowDistance = static_cast<float>(v->AsDoubleOr(settings.ShadowDistance));
+		if (const Json::Value* v = graphics.FindMember("shadowCascades"))
+			settings.ShadowCascades = v->AsIntOr(settings.ShadowCascades);
+		if (const Json::Value* v = graphics.FindMember("maxLights"))
+			settings.MaxLights = v->AsIntOr(settings.MaxLights);
+		if (const Json::Value* v = graphics.FindMember("exposure"))
+			settings.Exposure = static_cast<float>(v->AsDoubleOr(settings.Exposure));
+		if (const Json::Value* v = graphics.FindMember("toneMapping"))
+			settings.ToneMapping = ToneMappingFromString(v->AsStringOr("ACES"));
+		if (const Json::Value* v = graphics.FindMember("ambientOcclusion"))
+			settings.AmbientOcclusion = AmbientOcclusionFromString(v->AsStringOr("Off"));
+		if (const Json::Value* v = graphics.FindMember("ambientOcclusionRadius"))
+			settings.AmbientOcclusionRadius = static_cast<float>(v->AsDoubleOr(settings.AmbientOcclusionRadius));
+		if (const Json::Value* v = graphics.FindMember("ambientOcclusionIntensity"))
+			settings.AmbientOcclusionIntensity = static_cast<float>(v->AsDoubleOr(settings.AmbientOcclusionIntensity));
+		if (const Json::Value* v = graphics.FindMember("screenSpaceReflections"))
+			settings.ScreenSpaceReflections = ScreenSpaceReflectionsFromString(v->AsStringOr("Off"));
+		if (const Json::Value* v = graphics.FindMember("hdrSceneColor"))
+			settings.HdrSceneColor = v->AsBoolOr(false);
+		if (const Json::Value* v = graphics.FindMember("softShadows"))
+			settings.SoftShadows = SoftShadowsFromString(v->AsStringOr("High"));
+		if (const Json::Value* v = graphics.FindMember("volumetricFog"))
+			settings.VolumetricFog = VolumetricFogFromString(v->AsStringOr("High"));
+		if (const Json::Value* v = graphics.FindMember("indirectDiffuse"))
+			settings.IndirectDiffuse = IndirectDiffuseFromString(v->AsStringOr("Off"));
+		if (const Json::Value* v = graphics.FindMember("indirectDiffuseIntensity"))
+			settings.IndirectDiffuseIntensity = static_cast<float>(v->AsDoubleOr(settings.IndirectDiffuseIntensity));
+		if (const Json::Value* v = graphics.FindMember("indirectDiffuseRadius"))
+			settings.IndirectDiffuseRadius = static_cast<float>(v->AsDoubleOr(settings.IndirectDiffuseRadius));
+		if (const Json::Value* v = graphics.FindMember("animationDistanceRate"))
+			settings.AnimationDistanceRateEnabled = v->AsBoolOr(false);
+		if (const Json::Value* v = graphics.FindMember("animationHalfRateDistance"))
+			settings.AnimationHalfRateDistance = static_cast<float>(v->AsDoubleOr(settings.AnimationHalfRateDistance));
+		if (const Json::Value* v = graphics.FindMember("animationQuarterRateDistance"))
+			settings.AnimationQuarterRateDistance = static_cast<float>(v->AsDoubleOr(settings.AnimationQuarterRateDistance));
+		if (const Json::Value* v = graphics.FindMember("textureQuality"))
+			settings.TextureQuality = TextureQualityFromString(v->AsStringOr("Full"));
+		if (const Json::Value* v = graphics.FindMember("anisotropicFiltering"))
+			settings.AnisotropicFiltering = AnisotropicFilteringFromString(v->AsStringOr("X16"));
+		if (const Json::Value* v = graphics.FindMember("antiAliasing"))
+			settings.AntiAliasing = AntiAliasingFromString(v->AsStringOr("Off"));
+		if (const Json::Value* v = graphics.FindMember("antiAliasingQuality"))
+			settings.AntiAliasingQuality = AntiAliasingQualityFromString(v->AsStringOr("High"));
+		settings = ClampGraphicsSettings(settings);
 	}
 
 	static void PreserveUnknownProjectMembers(const FunkeProject& project, Json::Value& root) {
@@ -419,7 +516,7 @@ namespace Funke {
 				return true;
 			}, "an [x, y] number array")) return false;
 		}
-		for (std::string_view name : { "splashScreen", "profiler", "graphics", "threading" }) {
+		for (std::string_view name : { "splashScreen", "profiler", "graphics", "mobileGraphics", "threading" }) {
 			if (!require(name, [](const Json::Value& value) { return value.IsObject(); }, "an object")) return false;
 		}
 		if (const Json::Value* defaultFont = root.FindMember("defaultFontAsset");
@@ -489,25 +586,27 @@ namespace Funke {
 			}
 		}
 
-		if (const Json::Value* graphics = root.FindMember("graphics")) {
-			if (!requireNested(*graphics, "graphics", "renderScale",
+		for (std::string_view block : { "graphics", "mobileGraphics" }) {
+			const Json::Value* graphics = root.FindMember(block);
+			if (!graphics) continue;
+			if (!requireNested(*graphics, block, "renderScale",
 				[](const Json::Value& value) { return value.IsNumber(); }, "a number")) return false;
 			for (std::string_view member : { "postProcessingEnabled", "hdrSceneColor" }) {
-				if (!requireNested(*graphics, "graphics", member,
+				if (!requireNested(*graphics, block, member,
 					[](const Json::Value& value) { return value.IsBool(); }, "a boolean")) return false;
 			}
 			for (std::string_view member : { "upscaleFilter", "postProcessingQuality", "particleQuality", "shadowQuality", "toneMapping",
 				"textureQuality", "anisotropicFiltering", "antiAliasing", "antiAliasingQuality", "ambientOcclusion", "screenSpaceReflections", "softShadows", "volumetricFog",
 				"indirectDiffuse" }) {
-				if (!requireNested(*graphics, "graphics", member,
+				if (!requireNested(*graphics, block, member,
 					[](const Json::Value& value) { return value.IsString(); }, "a string")) return false;
 			}
-			for (std::string_view member : { "shadowDistance", "maxLights", "exposure", "animationHalfRateDistance", "animationQuarterRateDistance",
+			for (std::string_view member : { "shadowDistance", "shadowCascades", "maxLights", "exposure", "animationHalfRateDistance", "animationQuarterRateDistance",
 				"ambientOcclusionRadius", "ambientOcclusionIntensity", "indirectDiffuseIntensity", "indirectDiffuseRadius" }) {
-				if (!requireNested(*graphics, "graphics", member,
+				if (!requireNested(*graphics, block, member,
 					[](const Json::Value& value) { return value.IsNumber(); }, "a number")) return false;
 			}
-			if (!requireNested(*graphics, "graphics", "animationDistanceRate",
+			if (!requireNested(*graphics, block, "animationDistanceRate",
 				[](const Json::Value& value) { return value.IsBool(); }, "a boolean")) return false;
 		}
 
@@ -770,38 +869,8 @@ namespace Funke {
 			threading.AddMember("parallelPhysics2D", settings.ParallelPhysics2D);
 			root.AddMember("threading", std::move(threading));
 		}
-		if (project.Graphics != GraphicsSettings{}) {
-			Json::Value graphics = Json::Value::MakeObject();
-			graphics.AddMember("renderScale", project.Graphics.RenderScale);
-			graphics.AddMember("upscaleFilter", std::string(UpscaleFilterToString(project.Graphics.UpscaleFilter)));
-			graphics.AddMember("postProcessingEnabled", project.Graphics.PostProcessingEnabled);
-			graphics.AddMember("postProcessingQuality", std::string(PostProcessingQualityToString(project.Graphics.PostProcessingQuality)));
-			graphics.AddMember("particleQuality", std::string(ParticleQualityToString(project.Graphics.ParticleQuality)));
-			graphics.AddMember("shadowQuality", std::string(ShadowQualityToString(project.Graphics.ShadowQuality)));
-			graphics.AddMember("shadowDistance", project.Graphics.ShadowDistance);
-			graphics.AddMember("shadowCascades", project.Graphics.ShadowCascades);
-			graphics.AddMember("maxLights", project.Graphics.MaxLights);
-			graphics.AddMember("exposure", project.Graphics.Exposure);
-			graphics.AddMember("toneMapping", std::string(ToneMappingToString(project.Graphics.ToneMapping)));
-			graphics.AddMember("ambientOcclusion", std::string(AmbientOcclusionToString(project.Graphics.AmbientOcclusion)));
-			graphics.AddMember("ambientOcclusionRadius", project.Graphics.AmbientOcclusionRadius);
-			graphics.AddMember("ambientOcclusionIntensity", project.Graphics.AmbientOcclusionIntensity);
-			graphics.AddMember("screenSpaceReflections", std::string(ScreenSpaceReflectionsToString(project.Graphics.ScreenSpaceReflections)));
-			graphics.AddMember("hdrSceneColor", project.Graphics.HdrSceneColor);
-			graphics.AddMember("softShadows", std::string(SoftShadowsToString(project.Graphics.SoftShadows)));
-			graphics.AddMember("volumetricFog", std::string(VolumetricFogToString(project.Graphics.VolumetricFog)));
-			graphics.AddMember("indirectDiffuse", std::string(IndirectDiffuseToString(project.Graphics.IndirectDiffuse)));
-			graphics.AddMember("indirectDiffuseIntensity", project.Graphics.IndirectDiffuseIntensity);
-			graphics.AddMember("indirectDiffuseRadius", project.Graphics.IndirectDiffuseRadius);
-			graphics.AddMember("animationDistanceRate", project.Graphics.AnimationDistanceRateEnabled);
-			graphics.AddMember("animationHalfRateDistance", project.Graphics.AnimationHalfRateDistance);
-			graphics.AddMember("animationQuarterRateDistance", project.Graphics.AnimationQuarterRateDistance);
-			graphics.AddMember("textureQuality", std::string(TextureQualityToString(project.Graphics.TextureQuality)));
-			graphics.AddMember("anisotropicFiltering", std::string(AnisotropicFilteringToString(project.Graphics.AnisotropicFiltering)));
-			graphics.AddMember("antiAliasing", std::string(AntiAliasingToString(project.Graphics.AntiAliasing)));
-			graphics.AddMember("antiAliasingQuality", std::string(AntiAliasingQualityToString(project.Graphics.AntiAliasingQuality)));
-			root.AddMember("graphics", std::move(graphics));
-		}
+		if (project.Graphics != GraphicsSettings{}) root.AddMember("graphics", WriteGraphicsSettings(project.Graphics));
+		if (project.MobileGraphics) root.AddMember("mobileGraphics", WriteGraphicsSettings(*project.MobileGraphics));
 		{
 			Json::Value layers = Json::Value::MakeObject();
 			// Only up to the last layer that differs from the defaults, so project.json stays readable; the reader
@@ -1355,72 +1424,16 @@ namespace Funke {
 					project.PrefsProfile = FunkeProject::SanitizePrefsProfileName(v->AsStringOr());
 				bool hasNestedPostProcessingEnabled = false;
 				if (const Json::Value* graphics = root.FindMember("graphics"); graphics && graphics->IsObject()) {
-					if (const Json::Value* v = graphics->FindMember("renderScale"))
-						project.Graphics.RenderScale = std::clamp(
-							static_cast<float>(v->AsDoubleOr(1.0)),
-							GraphicsSettings::MinRenderScale,
-							GraphicsSettings::MaxRenderScale);
-					if (const Json::Value* v = graphics->FindMember("upscaleFilter"))
-						project.Graphics.UpscaleFilter = UpscaleFilterFromString(v->AsStringOr("Linear"));
-					if (const Json::Value* v = graphics->FindMember("postProcessingEnabled")) {
-						project.Graphics.PostProcessingEnabled = v->AsBoolOr(true);
-						hasNestedPostProcessingEnabled = true;
-					}
-					if (const Json::Value* v = graphics->FindMember("postProcessingQuality"))
-						project.Graphics.PostProcessingQuality = PostProcessingQualityFromString(v->AsStringOr("High"));
-					if (const Json::Value* v = graphics->FindMember("particleQuality"))
-						project.Graphics.ParticleQuality = ParticleQualityFromString(v->AsStringOr("High"));
-					if (const Json::Value* v = graphics->FindMember("shadowQuality"))
-						project.Graphics.ShadowQuality = ShadowQualityFromString(v->AsStringOr("Medium"));
-					if (const Json::Value* v = graphics->FindMember("shadowDistance"))
-						project.Graphics.ShadowDistance = static_cast<float>(v->AsDoubleOr(project.Graphics.ShadowDistance));
-					if (const Json::Value* v = graphics->FindMember("shadowCascades"))
-						project.Graphics.ShadowCascades = v->AsIntOr(project.Graphics.ShadowCascades);
-					if (const Json::Value* v = graphics->FindMember("maxLights"))
-						project.Graphics.MaxLights = v->AsIntOr(project.Graphics.MaxLights);
-					if (const Json::Value* v = graphics->FindMember("exposure"))
-						project.Graphics.Exposure = static_cast<float>(v->AsDoubleOr(project.Graphics.Exposure));
-					if (const Json::Value* v = graphics->FindMember("toneMapping"))
-						project.Graphics.ToneMapping = ToneMappingFromString(v->AsStringOr("ACES"));
-					if (const Json::Value* v = graphics->FindMember("ambientOcclusion"))
-						project.Graphics.AmbientOcclusion = AmbientOcclusionFromString(v->AsStringOr("Off"));
-					if (const Json::Value* v = graphics->FindMember("ambientOcclusionRadius"))
-						project.Graphics.AmbientOcclusionRadius = static_cast<float>(v->AsDoubleOr(project.Graphics.AmbientOcclusionRadius));
-					if (const Json::Value* v = graphics->FindMember("ambientOcclusionIntensity"))
-						project.Graphics.AmbientOcclusionIntensity = static_cast<float>(v->AsDoubleOr(project.Graphics.AmbientOcclusionIntensity));
-					if (const Json::Value* v = graphics->FindMember("screenSpaceReflections"))
-						project.Graphics.ScreenSpaceReflections = ScreenSpaceReflectionsFromString(v->AsStringOr("Off"));
-					if (const Json::Value* v = graphics->FindMember("hdrSceneColor"))
-						project.Graphics.HdrSceneColor = v->AsBoolOr(false);
-					if (const Json::Value* v = graphics->FindMember("softShadows"))
-						project.Graphics.SoftShadows = SoftShadowsFromString(v->AsStringOr("High"));
-					if (const Json::Value* v = graphics->FindMember("volumetricFog"))
-						project.Graphics.VolumetricFog = VolumetricFogFromString(v->AsStringOr("High"));
-					if (const Json::Value* v = graphics->FindMember("indirectDiffuse"))
-						project.Graphics.IndirectDiffuse = IndirectDiffuseFromString(v->AsStringOr("Off"));
-					if (const Json::Value* v = graphics->FindMember("indirectDiffuseIntensity"))
-						project.Graphics.IndirectDiffuseIntensity = static_cast<float>(v->AsDoubleOr(project.Graphics.IndirectDiffuseIntensity));
-					if (const Json::Value* v = graphics->FindMember("indirectDiffuseRadius"))
-						project.Graphics.IndirectDiffuseRadius = static_cast<float>(v->AsDoubleOr(project.Graphics.IndirectDiffuseRadius));
-					if (const Json::Value* v = graphics->FindMember("animationDistanceRate"))
-						project.Graphics.AnimationDistanceRateEnabled = v->AsBoolOr(false);
-					if (const Json::Value* v = graphics->FindMember("animationHalfRateDistance"))
-						project.Graphics.AnimationHalfRateDistance = static_cast<float>(v->AsDoubleOr(project.Graphics.AnimationHalfRateDistance));
-					if (const Json::Value* v = graphics->FindMember("animationQuarterRateDistance"))
-						project.Graphics.AnimationQuarterRateDistance = static_cast<float>(v->AsDoubleOr(project.Graphics.AnimationQuarterRateDistance));
-					if (const Json::Value* v = graphics->FindMember("textureQuality"))
-						project.Graphics.TextureQuality = TextureQualityFromString(v->AsStringOr("Full"));
-					if (const Json::Value* v = graphics->FindMember("anisotropicFiltering"))
-						project.Graphics.AnisotropicFiltering = AnisotropicFilteringFromString(v->AsStringOr("X16"));
-					if (const Json::Value* v = graphics->FindMember("antiAliasing"))
-						project.Graphics.AntiAliasing = AntiAliasingFromString(v->AsStringOr("Off"));
-					if (const Json::Value* v = graphics->FindMember("antiAliasingQuality"))
-						project.Graphics.AntiAliasingQuality = AntiAliasingQualityFromString(v->AsStringOr("High"));
-					project.Graphics = ClampGraphicsSettings(project.Graphics);
+					ReadGraphicsSettings(*graphics, project.Graphics);
+					hasNestedPostProcessingEnabled = graphics->FindMember("postProcessingEnabled") != nullptr;
 				}
 				if (!hasNestedPostProcessingEnabled) {
 					if (const Json::Value* v = root.FindMember("enablePostProcessing"))
 						project.Graphics.PostProcessingEnabled = v->AsBoolOr(true);
+				}
+				if (const Json::Value* graphics = root.FindMember("mobileGraphics"); graphics && graphics->IsObject()) {
+					project.MobileGraphics = MakeMobileGraphicsSettings(project.Graphics);
+					ReadGraphicsSettings(*graphics, *project.MobileGraphics);
 				}
 				if (const Json::Value* layers = root.FindMember("physicsLayers"); layers && layers->IsObject()) {
 					auto& settings = project.PhysicsLayers;

@@ -75,9 +75,9 @@ namespace Funke {
 		// rest. A click anywhere outside any field also defocuses all.
 		if (clickedField != entt::null) {
 			for (auto&& [entity, interact, field] : inputView.each()) {
-				const Vec2 mouseUi = PointerForEntity(scene, entity, screenUi);
-				if (mouseUi.x == std::numeric_limits<float>::lowest()) continue;
 				if (entity == clickedField) {
+					const Vec2 mouseUi = PointerForEntity(scene, entity, screenUi);
+					if (mouseUi.x == std::numeric_limits<float>::lowest()) continue;
 					field.IsFocused = true;
 					ClampCaret(field);
 					const int byte = ByteFromMouseX(registry, field, mouseUi);
@@ -114,8 +114,8 @@ namespace Funke {
 		EntityHandle showTextActionsFor = entt::null;
 		for (auto&& [entity, interact, field] : inputView.each()) {
 			const Vec2 mouseUi = PointerForEntity(scene, entity, screenUi);
-			if (mouseUi.x == std::numeric_limits<float>::lowest()) continue;
-			if (field.MouseSelecting && mouseHeld) {
+			const bool hasPointer = mouseUi.x != std::numeric_limits<float>::lowest();
+			if (hasPointer && field.MouseSelecting && mouseHeld) {
 				// Only extend the selection once the cursor moves past a few pixels (or a
 				// selection already exists). A jittery click otherwise creates a tiny
 				// unintended selection that the next keystroke would replace, snapping the caret back.

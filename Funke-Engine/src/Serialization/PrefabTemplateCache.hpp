@@ -19,6 +19,7 @@
 namespace Funke {
 
 	class Scene;
+	struct ScriptComponent;
 
 	// Baked prefab: first spawn serializes the live tree into payloadBlob; subsequent spawns replay from it, skipping disk/JSON/setter overhead.
 	// Names are separate from the blob (NameComponent holds a std::string whose bytes would alias source-entity heap after memcpy).
@@ -33,6 +34,8 @@ namespace Funke {
 			uint64_t nestedInstanceId = 0;
 			uint32_t componentRecordBegin = 0;    // index into `components`
 			uint32_t componentRecordEnd = 0;      // exclusive
+			// Behavior scripts with their authored field values, as deserialized: no instance exists yet.
+			std::shared_ptr<const ScriptComponent> scripts;
 		};
 		std::vector<EntitySlot> entities;
 
@@ -47,6 +50,8 @@ namespace Funke {
 		// False when prefab contains internal entity refs or a component with unwired writeBytes; callers must use the slow path.
 		bool bakeable = true;
 		std::string unbakeableReason;
+		// Entity.Instantiate creates and wakes the scripts right after hydrating; command buffers do not, so they refuse these.
+		bool hasBehaviorScripts = false;
 		std::vector<uint64_t> InheritanceDependencies;
 
 		uint32_t EntityCount() const { return static_cast<uint32_t>(entities.size()); }

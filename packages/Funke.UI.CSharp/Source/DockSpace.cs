@@ -83,7 +83,8 @@ public sealed class DockSpace
     private enum ZoneKind { Side, Tab, Bar, Outer, Float }
     private readonly record struct Zone(ZoneKind Kind, Group? Group, DockSide Side, int Tab);
     // Where a closed panel was, to open it there again.
-    private sealed record Place(string? Neighbor, DockSide Side, int Index, Window? Floating);
+    // Beside lists every panel of the area next to it, and Share is its own part of that split.
+    private sealed record Place(string? Neighbor, DockSide Side, int Index, Window? Floating, List<string>? Beside = null, float Share = .5f);
 
     [Flags]
     private enum Edge { None = 0, Left = 1, Right = 2, Top = 4, Bottom = 8 }
@@ -112,6 +113,7 @@ public sealed class DockSpace
     private Window? torn;
     private (float X, float Y) tornGrab;
     private Place? origin;
+    private int loads;
     // Each group's body in dock-area units from the last frame, for the targets and previews drawn above everything.
     private readonly Dictionary<Group, WidgetRect> bodies = [];
 
@@ -227,13 +229,13 @@ public sealed class DockSpace
         if (target is not null && group is null) throw new ArgumentException($"Panel '{target}' is not open.", nameof(target));
         if (target == key) return;
         Remove(key);
-        if (root is null) root = NewGroup(key);
-        else if (group is null)
+        if (group is not null) Insert(key, group, side);
+        else if (root is null) root = NewGroup(key);
+        else
         {
             if (side == DockSide.Center) Join(key, FirstGroup(root), int.MaxValue);
             else root = Wrap(root, NewGroup(key), side, OuterShare);
         }
-        else Insert(key, group, side);
         Focus(key);
     }
 
@@ -258,12 +260,53 @@ public sealed class DockSpace
     private void Restore(string key, Place? place)
     {
         if (place?.Floating is { } window) Float(key, window.X, window.Y, window.Width, window.Height);
+        else if (place is not null && RestoreBeside(key, place)) return;
         else if (place?.Neighbor is { } neighbor && Locate(neighbor) is { } group)
         {
             if (place.Side == DockSide.Center) { Join(key, group, place.Index); Focus(key); }
             else Dock(key, neighbor, place.Side);
         }
         else Dock(key);
+    }
+
+    // Puts a panel back beside the same area with its old share, while that area still exists.
+    private bool RestoreBeside(string key, Place place)
+    {
+        if (root is null || place.Beside is null || FindArea(root, place.Beside) is not { } target) return false;
+        bool horizontal = place.Side is DockSide.Left or DockSide.Right, after = place.Side is DockSide.Right or DockSide.Bottom;
+        if (root is Branch branch && Parent(branch, target) is { } parent && parent.Horizontal == horizontal)
+        {
+            int index = parent.Children.IndexOf(target) + (after ? 1 : 0);
+            float others = parent.Weights.Sum();
+            parent.Children.Insert(index, NewGroup(key));
+            parent.Weights.Insert(index, others * place.Share / (1 - place.Share));
+        }
+        else root = Replace(root, target, inner => Wrap(inner, NewGroup(key), place.Side, place.Share));
+        Focus(key);
+        return true;
+    }
+
+    private static List<string> SortedTabs(Area node)
+    {
+        var tabs = new List<string>();
+        void Collect(Area area)
+        {
+            if (area is Group group) tabs.AddRange(group.Tabs);
+            else foreach (var child in ((Branch)area).Children) Collect(child);
+        }
+        Collect(node);
+        tabs.Sort(StringComparer.Ordinal);
+        return tabs;
+    }
+
+    // The area that holds exactly these panels.
+    private static Area? FindArea(Area node, List<string> tabs)
+    {
+        if (SortedTabs(node).SequenceEqual(tabs)) return node;
+        if (node is Branch branch)
+            foreach (var child in branch.Children)
+                if (FindArea(child, tabs) is { } found) return found;
+        return null;
     }
 
     /// <summary>Chooses a panel's tab, focuses its group and brings its window to the front.</summary>
@@ -437,7 +480,8 @@ public sealed class DockSpace
     public bool HandleEvent(WidgetCanvas canvas, in WidgetEvent e)
     {
         ArgumentNullException.ThrowIfNull(canvas);
-        if (!enabled) return false;
+        // Disabling ends a drag, which still has to be cleared up.
+        if (!enabled && e.Type is not (EventType.DragEnd or EventType.DragCancel or EventType.PointerUp)) return false;
         switch (e.Type)
         {
             case EventType.Click when tabs.TryGetValue(e.Id, out var tab):
@@ -585,8 +629,11 @@ public sealed class DockSpace
             if (Prune(window.Group, seen) is Group group) windows.Add(new Window(group, window.X, window.Y, window.Width, window.Height));
         foreach (var key in seen) closedPlaces.Remove(key);
         dragging = null;
+        torn = moving = resizing = null;
+        pointed = null;
         hover = 0;
         focus = null;
+        ++loads;
         Notify();
         return true;
     }
@@ -615,7 +662,8 @@ public sealed class DockSpace
     {
         if (node is Branch branch)
         {
-            ulong id = Key($"b{branch.Number}");
+            // A loaded layout gets splits of its own: the old ones keep sizes the user dragged.
+            ulong id = Key(loads == 0 ? $"b{branch.Number}" : $"b{branch.Number}/{loads}");
             splits[id] = branch;
             tree.Add(new(id, Kind.Split, parent)
             {
@@ -973,7 +1021,11 @@ public sealed class DockSpace
 
     private bool Alive(Group group) => windows.Any(w => w.Group == group) || (root is not null && Contains(root, group));
     private static bool Contains(Area node, Group group) => node == group || (node is Branch branch && branch.Children.Any(c => Contains(c, group)));
-    private string? FirstOpen() => root is not null ? FirstGroup(root).Tabs.FirstOrDefault() : windows.FirstOrDefault()?.Group.Tabs.FirstOrDefault();
+    private string? FirstOpen()
+    {
+        var group = root is not null ? FirstGroup(root) : windows.FirstOrDefault()?.Group;
+        return group is { Tabs.Count: > 0 } ? group.Tabs[group.Active] : null;
+    }
     private static Group FirstGroup(Area node) => node is Group group ? group : FirstGroup(((Branch)node).Children[0]);
 
     private void Focus(string key)
@@ -1166,7 +1218,9 @@ public sealed class DockSpace
             var sibling = parent.Children[index > 0 ? index - 1 : index + 1];
             bool after = index > 0;
             var side = parent.Horizontal ? after ? DockSide.Right : DockSide.Left : after ? DockSide.Bottom : DockSide.Top;
-            return new Place(FirstGroup(sibling).Tabs[0], side, 0, null);
+            float total = parent.Weights.Sum();
+            float share = total > 0 ? Math.Clamp(parent.Weights[index] / total, .01f, .99f) : .5f;
+            return new Place(FirstGroup(sibling).Tabs[0], side, 0, null, SortedTabs(sibling), share);
         }
         return new Place(null, DockSide.Center, 0, null);
     }
@@ -1183,8 +1237,10 @@ public sealed class DockSpace
     {
         if (node is Group group)
         {
+            string? active = group.Active >= 0 && group.Active < group.Tabs.Count ? group.Tabs[group.Active] : null;
             group.Tabs.RemoveAll(tab => !panels.ContainsKey(tab) || !seen.Add(tab));
-            group.Active = Math.Clamp(group.Active, 0, Math.Max(0, group.Tabs.Count - 1));
+            int kept = active is null ? -1 : group.Tabs.IndexOf(active);
+            group.Active = kept >= 0 ? kept : Math.Clamp(group.Active, 0, Math.Max(0, group.Tabs.Count - 1));
             return group.Tabs.Count == 0 ? null : group;
         }
         if (node is not Branch branch) return null;

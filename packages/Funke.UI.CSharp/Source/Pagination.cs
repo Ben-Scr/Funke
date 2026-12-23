@@ -169,14 +169,17 @@ public sealed class Pagination
         Arrow(tree, Next, KitIcons.ChevronRight, UiStrings.Get("common.nextPage"), page >= count - 1);
         if (PageSizes.Count > 0)
         {
-            int chosen = Math.Max(0, PageSizes.IndexOf(pageSize));
+            var sizes = ShownSizes();
             tree.Add(new(SizeChoice, Kind.Dropdown, first)
             {
-                Width = 170, Height = ButtonSize, FontSize = FontSize * .9f, Value = chosen, Radius = Radius
-            }, string.Join('\n', PageSizes.Select(s => string.Format(CultureInfo.InvariantCulture, PageSizeFormat, s))), UiStrings.Get("pagination.perPage"))
+                Width = 170, Height = ButtonSize, FontSize = FontSize * .9f, Value = sizes.IndexOf(pageSize), Radius = Radius
+            }, string.Join('\n', sizes.Select(s => string.Format(CultureInfo.InvariantCulture, PageSizeFormat, s))), UiStrings.Get("pagination.perPage"))
                 .Part("pagination.pageSize");
         }
     }
+
+    // A size in use that is not among the choices is listed first, so the dropdown shows it.
+    private List<int> ShownSizes() => PageSizes.Contains(pageSize) ? PageSizes : [pageSize, .. PageSizes];
 
     private void Arrow(WidgetTree tree, ulong id, string icon, string name, bool disabled)
     {
@@ -222,10 +225,11 @@ public sealed class Pagination
         else if (e.Type == EventType.Change && e.Id == SizeChoice)
         {
             int index = (int)e.Value;
-            if (index < 0 || index >= PageSizes.Count || PageSizes[index] == pageSize) return true;
+            var sizes = ShownSizes();
+            if (index < 0 || index >= sizes.Count || sizes[index] == pageSize) return true;
             // The first item on screen stays on screen.
             int firstItem = page * pageSize;
-            pageSize = PageSizes[index];
+            pageSize = sizes[index];
             int next = Math.Clamp(firstItem / pageSize, 0, PageCount - 1);
             PageSizeChanged?.Invoke(pageSize);
             if (next != page) { page = next; PageChanged?.Invoke(page); }

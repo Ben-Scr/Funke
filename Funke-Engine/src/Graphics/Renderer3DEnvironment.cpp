@@ -59,18 +59,18 @@ namespace Funke {
 			return WebGPUBackend::ShaderModuleCompiled(module) ? module : nullptr;
 		}
 
-		wgpu::ComputePipeline CreateKernel(wgpu::Device device, wgpu::ShaderModule module, wgpu::BindGroupLayout layout,
-			const char* entry, const char* label) {
-			if (!module || !layout) return nullptr;
+		void AddKernel(PipelineBatch& batch, wgpu::Device device, wgpu::ShaderModule module, wgpu::BindGroupLayout layout,
+			const char* entry, const char* label, wgpu::ComputePipeline& out) {
+			if (!module || !layout) return;
 			wgpu::PipelineLayout pipelineLayout = CreatePipelineLayout(device, &layout, 1, label);
-			if (!pipelineLayout) return nullptr;
+			if (!pipelineLayout) return;
 			wgpu::ComputePipelineDescriptor desc{};
 			desc.label = label;
 			desc.layout = pipelineLayout;
 			desc.compute.module = module;
 			desc.compute.entryPoint = entry;
 			++g_PipelineCreations;
-			return device.CreateComputePipeline(&desc);
+			batch.Add(device, desc, out);
 		}
 
 		wgpu::BindGroupLayoutEntry ComputeTextureEntry(uint32_t binding, wgpu::TextureSampleType type, wgpu::TextureViewDimension dimension) {
@@ -266,10 +266,10 @@ namespace Funke {
 		const wgpu::ShaderModule panorama = CreateModule(device, BuiltInShaders::k_EnvironmentPanoramaWGSL, "renderer3d-environment-panorama");
 		const wgpu::ShaderModule downsample = CreateModule(device, BuiltInShaders::k_EnvironmentDownsampleWGSL, "renderer3d-environment-downsample");
 		const wgpu::ShaderModule convolve = CreateModule(device, BuiltInShaders::k_EnvironmentConvolveWGSL, "renderer3d-environment-convolve");
-		EnvironmentPanoramaPipeline = CreateKernel(device, panorama, EnvironmentPanoramaLayout, "cs_panorama", "renderer3d-environment-panorama");
-		EnvironmentDownsamplePipeline = CreateKernel(device, downsample, EnvironmentDownsampleLayout, "cs_downsample", "renderer3d-environment-downsample");
-		EnvironmentSpecularPipeline = CreateKernel(device, convolve, EnvironmentConvolveLayout, "cs_specular", "renderer3d-environment-specular");
-		EnvironmentIrradiancePipeline = CreateKernel(device, convolve, EnvironmentConvolveLayout, "cs_irradiance", "renderer3d-environment-irradiance");
+		AddKernel(EnvironmentPipelines, device, panorama, EnvironmentPanoramaLayout, "cs_panorama", "renderer3d-environment-panorama", EnvironmentPanoramaPipeline);
+		AddKernel(EnvironmentPipelines, device, downsample, EnvironmentDownsampleLayout, "cs_downsample", "renderer3d-environment-downsample", EnvironmentDownsamplePipeline);
+		AddKernel(EnvironmentPipelines, device, convolve, EnvironmentConvolveLayout, "cs_specular", "renderer3d-environment-specular", EnvironmentSpecularPipeline);
+		AddKernel(EnvironmentPipelines, device, convolve, EnvironmentConvolveLayout, "cs_irradiance", "renderer3d-environment-irradiance", EnvironmentIrradiancePipeline);
 
 		EnvironmentFilterBuffers.clear();
 		for (uint32_t mip = 1; mip < k_SpecularMips; ++mip) {
@@ -283,6 +283,13 @@ namespace Funke {
 		EnvironmentFilterBuffers.push_back(CreateBufferWithData(device, wgpu::BufferUsage::Uniform, &irradiance, sizeof(irradiance),
 			"renderer3d-environment-filter-ubo"));
 
+		return true;
+	}
+
+	bool Renderer3D::GpuState::EnsureEnvironmentFilters() {
+		if (EnvironmentFiltersChecked) return EnvironmentFiltersReady;
+		EnvironmentFiltersChecked = true;
+		EnvironmentPipelines.Finish();
 		EnvironmentFiltersReady = EnvironmentPanoramaPipeline && EnvironmentDownsamplePipeline && EnvironmentSpecularPipeline
 			&& EnvironmentIrradiancePipeline
 			&& std::all_of(EnvironmentFilterBuffers.begin(), EnvironmentFilterBuffers.end(), [](const wgpu::Buffer& b) { return static_cast<bool>(b); })
@@ -290,7 +297,7 @@ namespace Funke {
 		if (!EnvironmentFiltersReady) {
 			FNK_CORE_WARN_TAG("Renderer3D", "Environment lighting filters unavailable; cameras keep the sky gradient ambient");
 		}
-		return true;
+		return EnvironmentFiltersReady;
 	}
 
 	bool Renderer3D::GpuState::CreateEnvironmentProbe(wgpu::Device device, EnvironmentProbe& probe) {
@@ -497,7 +504,7 @@ namespace Funke {
 		const bool skySource = environment.Background == CameraBackground::Skybox && options.Skybox;
 		uint64_t map = environment.EnvironmentMap;
 		if (map == EnvironmentFailedMap) map = 0;
-		if (!environment.EnvironmentLighting || !EnvironmentFiltersReady || (map == 0 && !skySource)) return;
+		if (!environment.EnvironmentLighting || !EnsureEnvironmentFilters() || (map == 0 && !skySource)) return;
 		FUNKE_PROFILE_SCOPE("Renderer3D.Environment");
 		// Without a Directional Light the last sun stays, so nothing recaptures.
 		FindSun(lightScenes, EnvironmentSunDirection, EnvironmentSunColor);
@@ -553,10 +560,11 @@ namespace Funke {
 				probe->Captured = false;
 			}
 			// The six sky uniform buffers are written through the queue: a second capture in one submit needs a flush.
-			if (EnvironmentCaptureSerial == WebGPUBackend::GetFrameSubmitSerial()) WebGPUBackend::FlushCommands();
+			const bool customSky = map == 0 && environment.SkyboxMaterial != 0;
+			if (EnvironmentCaptureSerial == WebGPUBackend::GetFrameSubmitSerial()
+				|| (customSky && CustomBindings.AreGlobalsInUse())) WebGPUBackend::FlushCommands();
 			wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
 			if (!encoder) return;
-			const bool customSky = map == 0 && environment.SkyboxMaterial != 0;
 			bool captured = map != 0 || CaptureEnvironmentSky(device, encoder, *probe, environment, options);
 			captured = captured && FilterEnvironment(device, encoder, *probe, map);
 			if (!captured && map != 0) {

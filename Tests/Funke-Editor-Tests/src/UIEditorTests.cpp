@@ -1,4 +1,4 @@
-// Funke UI Editor (Funke-UIEditor): the gizmo math of its Editor View, the undo labels its Edit menu shows, and the
+// Funke Editor (Funke-Editor): the gizmo math of its Editor View, the undo labels its Edit menu shows, and the
 // Play snapshot it restores on Stop (a StructureEditRecorder over every root) with runtime entities left alone.
 
 #include "Gui/PostProcessingEditing.hpp"

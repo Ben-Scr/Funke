@@ -113,21 +113,61 @@ fn fogPhase(mu: f32) -> f32 {
 	return (1.0 - g * g) * 0.25 / pow(max(1.0 + g * g - 2.0 * g * mu, 1e-3), 1.5);
 }
 
-// Same cascade as shadowFactor, one filtered tap.
-fn fogSunVisibility(p: vec3<f32>) -> f32 {
-	let range = length(p - frame.relativeCameraPos.xyz);
-	if (range >= frame.shadowParams.w) { return 1.0; }
+// The share of the air's light along the ray that comes from the shadowed sun. Same cascades as shadowFactor, one filtered
+// tap; their distances are solved for the ray, so the steps in between need no choice.
+fn fogSunLight(eye: vec3<f32>, ray: vec3<f32>, len: f32, steps: i32, jitter: f32, transmitted: f32) -> f32 {
+	let dt = len / f32(steps);
+	var before = 1.0;
+	var sun = 0.0;
+	// Constant along the ray, so out of the loop: the fog's height profile and the way through each cascade.
+	let height = fog.shape.y;
+	let begin = eye.y - fog.shape.x;
+	let flat = height <= 0.0 || abs(ray.y) < 1e-3;
+	let flatDensity = select(fogDensity(eye.y), fog.ambient.w, height <= 0.0);
+	let firstColumn = fogColumn(begin);
+	let columnScale = fog.ambient.w / select(ray.y, 1.0, flat);
+	let toCamera = eye - frame.relativeCameraPos.xyz;
+	let along = dot(toCamera, ray);
+	let aside = dot(toCamera, toCamera) - along * along;
 	let last = max(i32(frame.shadowParams.z) - 1, 0);
-	var index = last;
-	for (var i = 0; i < last; i++) {
-		if (range < frame.cascadeParams[i].z) { index = i; break; }
+	let limit = frame.shadowParams.w;
+	let fadeFrom = sqrt(max(limit * limit * 0.7225 - aside, 0.0)) - along;
+	var i = 0;
+	for (var cascade = 0; cascade <= last && i < steps; cascade++) {
+		let range = select(frame.cascadeParams[cascade].z, limit, cascade == last);
+		let until = sqrt(max(range * range - aside, 0.0)) - along;
+		let toLight = frame.shadowMatrices[cascade];
+		let bias = frame.cascadeParams[cascade].x;
+		let e = (toLight * vec4<f32>(eye, 1.0)).xyz;
+		let r = (toLight * vec4<f32>(ray, 0.0)).xyz;
+		let lightEye = vec3<f32>(e.x * 0.5 + 0.5, 0.5 - e.y * 0.5, e.z - bias);
+		let lightRay = vec3<f32>(r.x * 0.5, -0.5 * r.y, r.z);
+		let rect = frame.cascadeRects[cascade];
+		let rectDepth = 1.0 - bias;
+		for (; i < steps; i++) {
+			let t = (f32(i) + jitter) * dt;
+			if (t >= until) { break; }
+			let end = f32(i + 1) * dt;
+			var after = 0.0;
+			if (flat) { after = exp(-flatDensity * end); }
+			else {
+				let y = begin + ray.y * end;
+				let column = select((1.0 - exp(-height * max(y, 0.0))) / height, y, y <= 0.0);
+				after = exp(-max((column - firstColumn) * columnScale, 0.0));
+			}
+			let lp = lightEye + lightRay * t;
+			var visible = 1.0;
+			if (all(lp.xy >= rect.xy) && all(lp.xy <= rect.zw) && lp.z <= rectDepth) {
+				visible = textureSampleCompareLevel(shadowMap, shadowSampler, lp.xy, lp.z);
+			}
+			if (t > fadeFrom) { visible = mix(visible, 1.0, smoothstep(limit * 0.85, limit, sqrt(max(aside + (along + t) * (along + t), 0.0)))); }
+			sun += (before - after) * visible;
+			before = after;
+		}
 	}
-	let rect = frame.cascadeRects[index];
-	let lp = frame.shadowMatrices[index] * vec4<f32>(p, 1.0);
-	let uv = vec2<f32>(lp.x * 0.5 + 0.5, 0.5 - lp.y * 0.5);
-	if (uv.x < rect.x || uv.x > rect.z || uv.y < rect.y || uv.y > rect.w || lp.z > 1.0) { return 1.0; }
-	let visible = textureSampleCompareLevel(shadowMap, shadowSampler, uv, lp.z - frame.cascadeParams[index].x);
-	return mix(visible, 1.0, smoothstep(frame.shadowParams.w * 0.85, frame.shadowParams.w, range));
+	// No shadows from here on.
+	sun += before - transmitted;
+	return sun;
 }
 
 fn fogLocalVisibility(light: Light, p: vec3<f32>) -> f32 {
@@ -158,18 +198,9 @@ fn fs_trace(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
 	let count = min(u32(frame.params.x), MAX_LIGHTS);
 	let shadowed = i32(frame.params.w);
-	let steps = i32(fog.quality.x);
 	let transmitted = fogTransmittance(eye.y, ray.y, len);
 	var sun = 0.0;
-	if (shadowed >= 0) {
-		let dt = len / f32(steps);
-		var before = 1.0;
-		for (var i = 0; i < steps; i++) {
-			let after = fogTransmittance(eye.y, ray.y, f32(i + 1) * dt);
-			sun += (before - after) * fogSunVisibility(eye + ray * ((f32(i) + jitter) * dt));
-			before = after;
-		}
-	}
+	if (shadowed >= 0) { sun = fogSunLight(eye, ray, len, i32(fog.quality.x), jitter, transmitted); }
 
 	var light = fog.ambient.rgb * (1.0 - transmitted);
 	let samples = i32(fog.quality.y);
@@ -241,6 +272,7 @@ fn fogEncode(radiance: vec3<f32>) -> vec3<f32> {
 	let white = postWhite(fog.output.x);
 	if (fog.output.y < 0.5 || (fog.output.x > 10.5 && fog.output.x < 11.5)) { return shown; }
 	// HDR scene: above display white, a multiple of it.
+	if (all(radiance <= vec3<f32>(white))) { return shown; }
 	let above = 1.055 * pow(max(radiance / white, vec3<f32>(1.0)), vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
 	return select(shown, above, radiance > vec3<f32>(white));
 }
@@ -269,16 +301,17 @@ fn fogInFront(position: vec2<f32>, raw: f32) -> vec4<f32> {
 	if (weight > 0.01) { return vec4<f32>(sum / weight, transmitted); }
 	// Nothing traced at this depth next to the pixel (a thin branch, a gap between leaves): the light of the closest depth
 	// around it, for the air in front of this one.
-	var light = vec3<f32>(0.0);
 	var smallest = 1e9;
 	var closest = depth;
+	var found = vec2<i32>(0);
 	for (var y = -2; y < 4; y++) {
 		for (var x = -2; x < 4; x++) {
-			let near = textureLoad(fogSource, clamp(base + vec2<i32>(x, y), vec2<i32>(0), limit), 0);
-			let gap = abs(near.a - depth);
-			if (gap < smallest) { smallest = gap; light = near.rgb; closest = near.a; }
+			let near = textureLoad(fogSource, clamp(base + vec2<i32>(x, y), vec2<i32>(0), limit), 0).a;
+			let gap = abs(near - depth);
+			if (gap < smallest) { smallest = gap; found = vec2<i32>(x, y); closest = near; }
 		}
 	}
+	let light = textureLoad(fogSource, clamp(base + found, vec2<i32>(0), limit), 0).rgb;
 	let other = fogTransmittance(through.eye.y, through.dir.y, through.len * closest / depth);
 	return vec4<f32>(light * clamp((1.0 - transmitted) / max(1.0 - other, 1e-4), 0.0, 4.0), transmitted);
 }
@@ -294,18 +327,22 @@ fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
 	let pixel = vec2<i32>(position.xy);
 	let scene = textureLoad(fogScene, pixel, 0);
 	let raw = fogLoadDepth(pixel);
-	var color = fogApply(scene.rgb, fogInFront(position.xy, raw));
+	// The resolved colour of an edge mixes near and far samples, so its fog does too: averaged as display colour,
+	// like the resolve, or the brighter side would take the whole pixel.
+	var raws = vec4<f32>(raw);
+	var samples = 1;
 	if (fog.output.w > 1.5) {
-		// The resolved colour of an edge mixes near and far samples, so its fog does too: averaged as display colour,
-		// like the resolve, or the brighter side would take the whole pixel.
 		let depth = fogViewDepth(raw);
 		let others = vec3<f32>(textureLoad(fogDepthMs, pixel, 1), textureLoad(fogDepthMs, pixel, 2), textureLoad(fogDepthMs, pixel, 3));
 		let gaps = abs(vec3<f32>(fogViewDepth(others.x), fogViewDepth(others.y), fogViewDepth(others.z)) - depth);
-		if (max(gaps.x, max(gaps.y, gaps.z)) > 0.05 * depth) {
-			for (var i = 0; i < 3; i++) { color += fogApply(scene.rgb, fogInFront(position.xy, others[i])); }
-			color *= 0.25;
-		}
+		if (max(gaps.x, max(gaps.y, gaps.z)) > 0.05 * depth) { raws = vec4<f32>(raw, others); samples = 4; }
 	}
+	var color = vec3<f32>(0.0);
+	for (var i = 0; i < samples; i++) {
+		color += fogApply(scene.rgb, fogInFront(position.xy, raws.x));
+		raws = raws.yzwx;
+	}
+	color /= f32(samples);
 	if (all(color == scene.rgb)) { return scene; }
 	// Half a display step of noise keeps dark gradients free of bands.
 	let noise = fract(52.9829189 * fract(dot(position.xy, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
@@ -347,7 +384,7 @@ fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
 		}
 	}
 
-	bool VolumetricFogState::Ensure(wgpu::Device device, const wgpu::BindGroupLayout& frameLayout) {
+	bool VolumetricFogState::Ensure(wgpu::Device device, const wgpu::BindGroupLayout& frameLayout, PipelineBatch* batch) {
 		if (Attempted) return Trace && Blur && Composite && Uniforms && DummyColor;
 		Attempted = true;
 		wgpu::BindGroupLayoutEntry entries[5]{};
@@ -393,7 +430,9 @@ fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
 		const wgpu::ShaderModule composite = compile(std::string(BuiltInShaders::k_PostToneCurveWGSL) + WithGroup("0") + k_FogCompositeWGSL,
 			"renderer3d-fog-composite");
 		if (!Layout || !trace || !composite) return false;
-		auto pipeline = [&](const wgpu::ShaderModule& module, const char* entry, bool withFrame) {
+		PipelineBatch own;
+		PipelineBatch& pipelines = batch ? *batch : own;
+		auto pipeline = [&](const wgpu::ShaderModule& module, const char* entry, bool withFrame, wgpu::RenderPipeline& out) {
 			const wgpu::BindGroupLayout layouts[2] = { withFrame ? frameLayout : Layout, Layout };
 			wgpu::ColorTargetState target{};
 			target.format = wgpu::TextureFormat::RGBA16Float;
@@ -412,11 +451,12 @@ fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
 			desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
 			desc.multisample.count = 1;
 			desc.multisample.mask = 0xFFFFFFFF;
-			return device.CreateRenderPipeline(&desc);
+			pipelines.Add(device, desc, out);
 		};
-		Trace = pipeline(trace, "fs_trace", true);
-		Blur = pipeline(composite, "fs_blur", false);
-		Composite = pipeline(composite, "fs_composite", false);
+		pipeline(trace, "fs_trace", true, Trace);
+		pipeline(composite, "fs_blur", false, Blur);
+		pipeline(composite, "fs_composite", false, Composite);
+		own.Finish();
 		return Trace && Blur && Composite && Uniforms && DummyColor;
 	}
 

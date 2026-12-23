@@ -107,7 +107,11 @@ public sealed class Navigator
     public bool PopTo(string key)
     {
         int index = stack.FindLastIndex(p => p.Key == key);
-        if (index < 0 || index == stack.Count - 1) return false;
+        return index >= 0 && index < stack.Count - 1 && PopToIndex(index);
+    }
+
+    private bool PopToIndex(int index)
+    {
         Finish();
         leaving = stack[^1];
         stack.RemoveRange(index + 1, stack.Count - index - 1);
@@ -115,7 +119,7 @@ public sealed class Navigator
         return true;
     }
 
-    public bool PopToRoot() => stack.Count > 1 && PopTo(stack[0].Key);
+    public bool PopToRoot() => stack.Count > 1 && PopToIndex(0);
 
     /// <summary>Swaps the top page for another without a transition back.</summary>
     public void Replace(string key, string title, ContentBuilder build, ContentBuilder? actions = null)
@@ -227,6 +231,13 @@ public sealed class Navigator
         ArgumentNullException.ThrowIfNull(canvas);
         float dt = Ui.Step(ref clock, seconds);
         if (canvas.TryGetBounds(Body, out var body) && body.Width > 0) width = body.Width;
+        if (swiping && (!AllowSwipeBack || !Ui.Exists(canvas, Edge)))
+        {
+            // The drag's edge left the screen, so its release never comes.
+            Finish();
+            if (stack.Count > 0 && Ui.Exists(canvas, PageId(stack.Count - 1))) Ui.Pose(canvas, PageId(stack.Count - 1), AnimationChannels.X, 0);
+            Changed?.Invoke();
+        }
         if (starting && stack.Count > 0 && Ui.Exists(canvas, PageId(pushing ? stack.Count - 1 : stack.Count)))
         {
             starting = false;
@@ -293,6 +304,7 @@ public sealed class Navigator
             case EventType.PointerUp when e.Id == Edge && swiping:
             {
                 swiping = false;
+                if (Ui.Now - lastTime > .1) swipeVelocity = 0; // held still before letting go
                 float share = swipeOffset / Math.Max(1, width);
                 bool back = share > .4f || (swipeVelocity > 600 && share > .05f);
                 int top = stack.Count - 1;

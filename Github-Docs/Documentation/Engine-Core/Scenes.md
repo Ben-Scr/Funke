@@ -109,6 +109,8 @@ The **Scene Manager** controls which scenes are loaded. There is at most **one a
 | `UnloadScene("X")` | Unloads a single scene. |
 | `ReloadScene("X")` | Saves the scene's current state, reloads it, and restores that state. |
 
+**From a fixed step:** C# and Bolt scripts may call these from `OnFixedUpdate` and from collision and trigger callbacks. A single load, `UnloadScene` and `ReloadScene` then run at the end of that fixed step, after physics and the remaining callbacks, so the entities of the current scene stay valid until then and `GetActiveScene` still returns it. Asking for the same scene several times in one step loads it once. An additive load runs at once, unless one of the others is already waiting. C++ callers of `SceneManager` still load immediately.
+
 ### What loaded scenes share
 
 Scenes loaded side by side form one 3D world:

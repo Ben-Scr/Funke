@@ -1,0 +1,1 @@
+- Rebuilding an edited C++ script in the editor takes about 3 s instead of 7 s: `Funke/Scripting.hpp` is precompiled by default, for about 400 MB in the project's build folder. Scripts that define macros or include library headers before it are compiled as before, and exports are unchanged. `FUNKE_NATIVE_USE_PCH` set to `OFF` turns it off.

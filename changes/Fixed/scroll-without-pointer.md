@@ -1,0 +1,1 @@
+- **Scroll rects and scrollbars keep working while the pointer is off their canvas.** With the mouse outside the Game view, or not pointing at a world-space canvas, inertia stopped, a `NormalizedPosition` set by a script was not applied, and `ValueChangedThisFrame` could stay true. Clicking an input field now also always removes the focus from fields on other canvases.

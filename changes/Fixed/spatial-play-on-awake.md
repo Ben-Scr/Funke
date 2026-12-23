@@ -1,0 +1,1 @@
+- **Spatial sounds with Play On Awake start at the right place** when their object is spawned, enabled or entered through Play in the editor. They began at the world origin or at the last known position.

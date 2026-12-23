@@ -171,6 +171,9 @@ namespace Funke {
 		std::string PrefsProfile;
 		static std::string SanitizePrefsProfileName(std::string_view name);
 		GraphicsSettings Graphics{};
+		// Unset: phones and tablets use MakeMobileGraphicsSettings(Graphics).
+		std::optional<GraphicsSettings> MobileGraphics;
+		GraphicsSettings ResolveMobileGraphics() const { return MobileGraphics.value_or(MakeMobileGraphicsSettings(Graphics)); }
 		ThreadingSettings Threading{};
 
 		// FixedUpdate frequency; bounds mirror Time::SetFixedDeltaTime's clamp.

@@ -8,6 +8,7 @@
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/NameComponent.hpp"
 #include "Components/General/RectTransform2DComponent.hpp"
+#include "Components/General/Transform3DComponent.hpp"
 #include "Inspector/PropertyDescriptor.hpp"
 #include "Scene/ComponentInfo.hpp"
 #include "Scene/ComponentRegistry.hpp"
@@ -45,7 +46,7 @@ namespace Funke {
 				value.FloatVec = { rotation.x, rotation.y, rotation.z, rotation.w };
 			}
 			else if (base.Type == PropertyType::Vec3) {
-				const glm::vec3 euler = glm::degrees(glm::eulerAngles(rotation));
+				const glm::vec3 euler = Transform3DComponent::ToEulerDegrees(rotation);
 				value.FloatVec = { euler.x, euler.y, euler.z, 0.0f };
 			}
 			else {

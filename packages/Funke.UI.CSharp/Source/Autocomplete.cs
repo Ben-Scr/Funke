@@ -32,9 +32,9 @@ public sealed class Autocomplete
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
     /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; if (!value) popup.Open = false; Changed?.Invoke(); } }
     /// <summary>The field shows its text but takes no typing. Code can still change it.</summary>
-    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Changed?.Invoke(); } }
+    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; if (value) popup.Open = false; Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
     public event Action<string>? TextChanged;
     /// <summary>A suggestion was picked, or the field was confirmed with Enter: the text.</summary>
@@ -88,11 +88,13 @@ public sealed class Autocomplete
         var typed = text.Trim();
         if (typed.Length >= MinLength)
         {
-            var source = Provider?.Invoke(typed) ?? Suggestions;
+            var source = (Provider?.Invoke(typed) ?? Suggestions).ToList();
             var hits = source.Where(s => s.Contains(typed, StringComparison.OrdinalIgnoreCase) && !s.Equals(typed, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(s => s.StartsWith(typed, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
                 .ThenBy(s => s.Length);
             shown.AddRange(hits.Take(Math.Clamp(MaxShown, 1, k_MaxShown)));
+            // Typed out in full there is nothing left to suggest, which is not the same as no match.
+            if (shown.Count == 0 && source.Exists(s => s.Equals(typed, StringComparison.OrdinalIgnoreCase))) popup.Open = false;
         }
         Changed?.Invoke();
     }
@@ -164,6 +166,7 @@ public sealed class Autocomplete
         ArgumentNullException.ThrowIfNull(canvas);
         if (!enabled) return false;
         if (e.Id < first || e.Id >= first + 256) return false;
+        if (readOnly) return true;
         switch (e.Type)
         {
             case EventType.Edited when e.Id == Field:

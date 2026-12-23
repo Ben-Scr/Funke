@@ -18,6 +18,11 @@ public class Counter : EntityScript
         if (contact.Self.ID == Entity.ID && contact.Other.ID != Entity.ID)
             Transform2D.Position = Transform2D.Position + contact.ContactPoint;
     }
+    public override void OnCollisionEnter3D(Collision3D contact)
+    {
+        Vector3 v = contact.RelativeVelocity;
+        Transform2D.Position = Transform2D.Position + Vector2(v.X * 100.0f + v.Y * 10.0f + v.Z, 0.0f);
+    }
     public override void OnStart()
     {
         Entity named = Create("Grüner Würfel");

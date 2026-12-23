@@ -107,7 +107,7 @@ internal unsafe struct ManagedCallbacksStruct
     public delegate* unmanaged<int, int, ulong, ulong, ulong, ulong, ulong, ulong, void> InvokeTrigger2D;
 
     // ── 3D contacts (appended for binary compat) ──
-    public delegate* unmanaged<int, int, int, ulong, ulong, float, float, float, float, float, float, void> InvokeCollision3D;
+    public delegate* unmanaged<int, int, int, ulong, ulong, float, float, float, float, float, float, float, float, float, void> InvokeCollision3D;
 
     // ── Editor windows from C# (appended for binary compat) ──
     public delegate* unmanaged<byte*, int, int> GetEditorWindowTypes;
@@ -141,7 +141,7 @@ internal unsafe struct ManagedCallbacksStruct
 internal static class InteropHandshake
 {
     // Bump together with k_ScriptInteropLayoutVersion (ScriptGlue.hpp) on any add/remove/reorder in either table.
-    internal const int LayoutVersion = 86;
+    internal const int LayoutVersion = 87;
 
     // Codes are mirrored in ScriptEngine::LoadCoreAssembly.
     internal const int Ok = 0;

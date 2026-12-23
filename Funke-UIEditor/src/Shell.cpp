@@ -1638,7 +1638,7 @@ namespace Funke::UIEditor {
 				Window* window = Application::GetWindow();
 				if (!window) return;
 				const FunkeProject* project = ProjectManager::GetCurrentProject();
-				std::string title = "Funke UI Editor - " + (project ? project->DisplayName() : std::string("No Project")) + " - ";
+				std::string title = "Funke Editor - " + (project ? project->DisplayName() : std::string("No Project")) + " - ";
 				title += Preview.Active() ? Preview.Name : Context().EditName();
 				if (Preview.Active()) title += Preview.Material ? " [Material]" : " [Mesh]";
 				else if (Context().IsEditingPrefab()) title += " [Prefab]";
@@ -2820,7 +2820,7 @@ namespace Funke::UIEditor {
 						return DevCommandResult::Ok(Context().LastPick);
 					});
 				DevConsole::Register("uied", "<parts|select <name>|layout|panel <key>|theme dark|light|...>",
-					"Funke UI Editor test hooks", [this](const std::vector<std::string>& args) {
+					"Funke Editor test hooks", [this](const std::vector<std::string>& args) {
 					if (args.empty()) return DevCommandResult::Error("uied: missing command");
 					if (PackageInspector::Active() && args[0] != "window.state") return DevCommandResult::Error("Close the package dialog first.");
 					std::string line;

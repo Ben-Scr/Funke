@@ -79,7 +79,8 @@ public sealed class PullToRefresh
         int start = tree.Count;
         BuildCore(tree, parent, scrollId, content);
         tree.ApplyStyles(start, styles);
-        tree.ApplyState(start, enabled, readOnly);
+        // Read-only is the container's alone: the controls inside are the app's.
+        tree.ApplyState(start, enabled, false);
     }
 
     private void BuildCore(WidgetTree tree, ulong parent, ulong scrollId, ContentBuilder content)
@@ -116,6 +117,12 @@ public sealed class PullToRefresh
     {
         ArgumentNullException.ThrowIfNull(canvas);
         float dt = Ui.Step(ref clock, seconds);
+        if (tracking && (!enabled || !Ui.Exists(canvas, Frame)))
+        {
+            // The release never comes: let the content spring back.
+            tracking = pulling = armed = false;
+            target = Refreshing ? IndicatorHeight : 0;
+        }
         if (pulling || pull == target) return;
         float next = pull + (target - pull) * Math.Min(1, dt * 12);
         if (MathF.Abs(next - target) < .5f) next = target;

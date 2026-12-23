@@ -48,7 +48,7 @@ namespace Funke {
 		static void UnloadAudio(const AudioHandle& audioHandle);
 		static void UnloadAllAudio();
 
-		/// Frees Audio entries not referenced by any Scene component. Returns the number of entries freed.
+		/// Frees Audio entries not referenced by any Scene component or unfinished one-shot. Returns the number of entries freed.
 		static size_t PurgeUnreferenced();
 
 		/// Re-decodes loaded clips whose file changed outside the engine, keeping their handles. Returns how many were reloaded.
@@ -93,6 +93,8 @@ namespace Funke {
 		// expired in the queue or its clip was unloaded.
 		static bool SetOneShotVolume(OneShotId id, float volume);
 		static bool StopOneShot(OneShotId id);
+		// Queued and playing ones, for the end of a play session.
+		static void StopAllOneShots();
 		// Queued or playing.
 		static bool IsOneShotActive(OneShotId id);
 
@@ -139,6 +141,8 @@ namespace Funke {
 			std::unique_ptr<AudioHrtf> Hrtf;
 			uint64_t HrtfEndFrame = 0;
 			OneShotId OneShot = 0;
+			// Stopped by PauseAudioSource; the play cursor can still be 0 then.
+			bool Paused = false;
 		};
 
 		static SoundInstance* GetSoundInstance(uint32_t instanceId);

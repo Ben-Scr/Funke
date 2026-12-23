@@ -47,6 +47,15 @@ namespace Funke {
 		};
 
 		// Cache key of a pipeline that draws into the scene target; variant tells apart pipelines of one kind.
+		// Matches a pass with a depth attachment without testing or writing it.
+		wgpu::DepthStencilState UntestedDepth() {
+			wgpu::DepthStencilState state{};
+			state.format = k_DepthFormat;
+			state.depthWriteEnabled = wgpu::OptionalBool::False;
+			state.depthCompare = wgpu::CompareFunction::Always;
+			return state;
+		}
+
 		uint64_t ScenePipelineKey(wgpu::TextureFormat colorFormat, uint32_t sampleCount, uint64_t variant = 0) {
 			return static_cast<uint64_t>(static_cast<uint32_t>(colorFormat)) | (static_cast<uint64_t>(sampleCount & 0xFFu) << 32)
 				| (variant << 40);
@@ -364,11 +373,12 @@ namespace Funke {
 		return pipeline;
 	}
 
-	void Renderer3D::GpuState::PrepareFramePipelines(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool prepass) {
+	void Renderer3D::GpuState::PrepareFramePipelines(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool prepass,
+		VolumetricFogState* fog, bool reflections) {
 		if (!PipelineBatch::IsSupported()) return;
 		PipelineBatch batch;
 		Batch = &batch;
-		for (const auto& [_, material] : FrameMaterials) {
+		for (const FrameMaterial& material : FrameMaterials) {
 			if (!material.ResourcesResolved) continue;
 			if (material.Program) {
 				const ShaderDescription& description = material.Program->Description;
@@ -381,6 +391,12 @@ namespace Funke {
 			if (material.WeightedBlended) GetMeshPipeline(device, colorFormat, sampleCount, true, doubleSided, MeshPass::WeightedBlended);
 			else GetMeshPipeline(device, colorFormat, sampleCount, material.Transparent, doubleSided,
 				material.Transparent ? MeshPass::Standard : material.Pass);
+		}
+		if (fog) fog->Ensure(device, FrameLayout, &batch);
+		if (reflections && SsrPipelines.empty()) {
+			const auto glossy = std::find_if(DrawItems.begin(), DrawItems.end(), [this](const DrawItem& item) {
+				return item.Custom == 0 && !item.Transparent && IsScreenSpaceReflectionCandidate(Instances[item.Instance]); });
+			if (glossy != DrawItems.end()) GetSsrPipeline(device, colorFormat, sampleCount, false);
 		}
 		batch.Finish();
 		Batch = nullptr;
@@ -516,8 +532,8 @@ namespace Funke {
 		return pipeline;
 	}
 
-	wgpu::RenderPipeline Renderer3D::GpuState::GetSkyPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount) {
-		const uint64_t key = ScenePipelineKey(colorFormat, sampleCount);
+	wgpu::RenderPipeline Renderer3D::GpuState::GetSkyPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool depthAttached) {
+		const uint64_t key = ScenePipelineKey(colorFormat, sampleCount, depthAttached ? 1u : 0u);
 		if (auto it = SkyPipelines.find(key); it != SkyPipelines.end()) {
 			return it->second;
 		}
@@ -542,14 +558,17 @@ namespace Funke {
 		desc.primitive.cullMode = wgpu::CullMode::None;
 		desc.multisample.count = sampleCount;
 		desc.multisample.mask = 0xFFFFFFFF;
+		const wgpu::DepthStencilState depthState = UntestedDepth();
+		if (depthAttached) desc.depthStencil = &depthState;
 
 		wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
 		if (pipeline) SkyPipelines.emplace(key, pipeline);
 		return pipeline;
 	}
 
-	wgpu::RenderPipeline Renderer3D::GpuState::GetCustomSkyPipeline(wgpu::TextureFormat colorFormat, uint32_t sampleCount, const CustomShaderProgram& program) {
-		const uint64_t key = ScenePipelineKey(colorFormat, sampleCount, program.Id);
+	wgpu::RenderPipeline Renderer3D::GpuState::GetCustomSkyPipeline(wgpu::TextureFormat colorFormat, uint32_t sampleCount, const CustomShaderProgram& program,
+		bool depthAttached) {
+		const uint64_t key = ScenePipelineKey(colorFormat, sampleCount, (program.Id << 1) | (depthAttached ? 1u : 0u));
 		if (auto it = CustomSkyPipelines.find(key); it != CustomSkyPipelines.end()) return it->second;
 		if (CustomSkyPipelines.size() > 64) CustomSkyPipelines.clear();
 
@@ -580,6 +599,8 @@ namespace Funke {
 		desc.primitive.cullMode = wgpu::CullMode::None;
 		desc.multisample.count = sampleCount;
 		desc.multisample.mask = 0xFFFFFFFF;
+		const wgpu::DepthStencilState depthState = UntestedDepth();
+		if (depthAttached) desc.depthStencil = &depthState;
 
 		wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
 		CustomSkyPipelines.emplace(key, pipeline);

@@ -1,10 +1,12 @@
 #include "pch.hpp"
 #include "Input.hpp"
 #include "Window.hpp"
+#include "DevTools/RunAutomation.hpp"
 #include "Core/Platform/SDLInputMapping.hpp"
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_sensor.h>
 #include <SDL3/SDL_video.h>
 
@@ -341,7 +343,8 @@ namespace Funke {
             auto& g = m_Gamepads[i];
             if (advanceEdges) g.PreviousButtons = g.CurrentButtons;
 
-            if (g.Handle && SDL_GamepadConnected(g.Handle)) {
+            const bool ignored = RunAutomation::IgnoresDeviceInput() && !SDL_IsJoystickVirtual(g.JoystickId);
+            if (g.Handle && !ignored && SDL_GamepadConnected(g.Handle)) {
                 g.Connected = true;
                 for (int b = 0; b < k_GamepadButtonCount; ++b) {
                     const int sdlButton = SDLInputMapping::SDLGamepadButtonFromIndex(b);

@@ -80,10 +80,14 @@ public sealed class Breadcrumbs
         Changed?.Invoke();
     }
 
+    private int countAtFold;
+
     // The segments shown, with -1 where "…" stands.
     private List<int> Shown()
     {
         int count = Math.Min(Segments.Count, k_MaxSegments);
+        // A shorter trail than the one that folded may fit again.
+        if (count < countAtFold) { fitLimit = int.MaxValue; countAtFold = 0; }
         int limit = Math.Max(2, Math.Min(MaxVisible, fitLimit));
         hidden.Clear();
         var shown = new List<int>();
@@ -198,6 +202,7 @@ public sealed class Breadcrumbs
         {
             fitLimit = shown - 1;
             widthAtFold = row.Width;
+            countAtFold = count;
             Changed?.Invoke();
         }
     }

@@ -86,7 +86,7 @@ namespace Funke::UI {
 				&& w.BorderDash >= 0 && w.BorderDash <= 1e6f && w.FilterBlur >= 0 && w.FilterBlur <= 1e4f
 				&& w.Grayscale >= 0 && w.Grayscale <= 1 && w.Sepia >= 0 && w.Sepia <= 1 && w.Invert >= 0 && w.Invert <= 1
 				&& w.Brightness >= -1 && w.Brightness <= 100 && w.Contrast >= -1 && w.Contrast <= 100 && w.Saturation >= -1 && w.Saturation <= 100
-				&& std::abs(w.HueRotate) <= 1e6f && std::abs(w.BorderSweep) <= 100
+				&& std::abs(w.HueRotate) <= 1e6f && std::abs(w.BorderSweep) <= 100 && w.TextOutline >= 0 && w.TextOutline <= 256
 				&& w.BackdropBlur >= 0 && w.BackdropBlur <= 1e4f && w.Refraction >= 0 && w.Refraction <= 1e4f
 				&& w.HintOffset <= bytes && w.HintLength <= bytes - w.HintOffset
 				&& w.MinWidth >= 0 && w.MinWidth <= 1e7f && w.MaxWidth >= 0 && w.MaxWidth <= 1e7f
@@ -225,6 +225,8 @@ namespace Funke::UI {
 		struct FieldLayout {
 			std::vector<Line> Lines;
 			float Wrap = -1, Scroll = 0;
+			// The wrap width the caret was last scrolled into view for.
+			float Revealed = -1;
 			int Row(int pos, bool trailing) const {
 				auto it = std::upper_bound(Lines.begin(), Lines.end(), pos,
 					[](int p, Line l) { return p < l.Start; });
@@ -1933,6 +1935,8 @@ namespace Funke::UI {
 				else high = mid;
 			}
 			if (low == start) return high;
+			// The space after a word that just fits hangs over the edge.
+			if (low < end && (text[low] == ' ' || text[low] == '\t')) return StepCaret(text, low, true);
 			const auto space = text.substr(start, low - start).find_last_of(" \t");
 			if (space != text.npos) return StepCaret(text, start + int(space), true);
 			// A word wider than the line breaks at its punctuation first: before a dot (file names keep ".scene"
@@ -2036,7 +2040,8 @@ namespace Funke::UI {
 				if (newline == text.npos) break;
 				start = end + 1;
 			}
-			if (Focus != k_None && &n == &Nodes[Focus]) Reveal = true;
+			if (field.Revealed != limit && Focus != k_None && &n == &Nodes[Focus]) Reveal = true;
+			field.Revealed = limit;
 		}
 		// Where a field's first line starts, before scrolling: fields and wrapped labels sit 4 units in, unwrapped
 		// rich labels are centered.
@@ -2284,15 +2289,22 @@ namespace Funke::UI {
 		}
 		void PlaceCaret(float x, float y, bool extend) {
 			auto& n = Nodes[Focus];
-			const std::string_view text = n.Label;
+			// The glyphs on screen are measured: a password shows its mask, which has a byte for every byte of the text.
+			const std::string_view text = DisplayText(n);
+			auto whole = [&](int at) {
+				while (at > 0 && size_t(at) < n.Label.size() && (uint8_t(n.Label[size_t(at)]) & 0xc0) == 0x80) --at;
+				return at;
+			};
 			ToLayout(Focus, x, y);
 			float target = n.Rtl ? n.Bounds.X + n.Bounds.Width - TextInset(n) - x : x - n.Bounds.X - TextInset(n);
 			if (!n.Field) {
 				UseFont(n);
-				target -= FieldShift(n, DisplayText(n));
-				SetCaret(Nearest(n, text, target + TextScroll), extend);
+				target -= FieldShift(n, text);
+				SetCaret(whole(Nearest(n, text, target + TextScroll)), extend);
 				return;
 			}
+			// Ending a composition changes the text before its next layout.
+			Wrap(n, n.Bounds.Width);
 			auto& f = *n.Field;
 			const Line line = f.Lines[f.RowAt(y - FieldTop(n) + f.Scroll)];
 			if (Visual(n)) {
@@ -2301,7 +2313,7 @@ namespace Funke::UI {
 				SetCaret(at, extend, at == line.End);
 				return;
 			}
-			const int at = line.Start + Nearest(n, text.substr(line.Start, line.End - line.Start), target);
+			const int at = whole(line.Start + Nearest(n, text.substr(line.Start, line.End - line.Start), target));
 			SetCaret(at, extend, at == line.End);
 		}
 		// The 1-based link of the character under (x, y) in a rich text, zero when there is none.
@@ -2458,8 +2470,9 @@ namespace Funke::UI {
 				auto& child = Nodes[c];
 				const auto& spec = child.Spec;
 				if (spec.Options & Hidden) continue;
-				const float width = spec.Width > 0 ? spec.Width : std::min(area.Width, child.NaturalWidth);
-				if (!first && x + gap + width > area.Width) {
+				const float width = spec.WidthPercent > 0 ? Limit(area.Width * spec.WidthPercent * .01f, spec.MinWidth, spec.MaxWidth)
+					: spec.Width > 0 ? spec.Width : std::min(area.Width, child.NaturalWidth);
+				if (!first && x + gap + width > area.Width + .01f) {
 					y += line + gap;
 					line = x = 0;
 				} else if (!first) x += gap;
@@ -2505,6 +2518,33 @@ namespace Funke::UI {
 			}
 			return y;
 		}
+		static const float* FrozenAt(const std::vector<std::pair<uint32_t, float>>& frozen, uint32_t c) {
+			for (const auto& [k, v] : frozen) if (k == c) return &v;
+			return nullptr;
+		}
+		// The room one unit of weight gets. Fill children keep their min and max sizes (listed in `frozen`); what a
+		// capped one cannot take goes to the others (as in flexbox).
+		template<class Fills, class Lower, class Upper>
+		float ShareRoom(const Node& n, float remaining, float weights, Fills fills, Lower lower, Upper upper,
+			std::vector<std::pair<uint32_t, float>>& frozen) const {
+			float share = weights ? std::max(0.f, remaining) / weights : 0;
+			for (int pass = 0; weights > 0 && pass < 8; ++pass) {
+				float freed = 0;
+				bool changed = false;
+				for (auto c = n.First; c != k_None; c = Nodes[c].Next) {
+					const auto& child = Nodes[c];
+					if ((child.Spec.Options & Hidden) || !fills(child) || FrozenAt(frozen, c)) continue;
+					const float want = share * child.Spec.Weight, limited = Limit(want, lower(child), upper(child));
+					if (limited != want) { frozen.emplace_back(c, limited); freed += child.Spec.Weight; changed = true; }
+				}
+				if (!changed) break;
+				weights -= freed;
+				float left = std::max(0.f, remaining);
+				for (const auto& f : frozen) left -= f.second;
+				share = weights > 0 ? std::max(0.f, left) / weights : 0;
+			}
+			return share;
+		}
 		// Widths are known after the intrinsic pass. Only revisit branches with wrapping content.
 		void MeasureHeight(Node& n, float width) {
 			const auto& w = n.Spec;
@@ -2535,6 +2575,12 @@ namespace Funke::UI {
 					else fixed += spec.Width > 0 ? Limit(spec.Width, spec.MinWidth, spec.MaxWidth) : child.NaturalWidth;
 				}
 			}
+			// The widths Arrange gives the children of a row; a split shares its room out on its own.
+			std::vector<std::pair<uint32_t, float>> frozen;
+			const float share = !row ? 0 : w.Type == Kind::Row
+				? ShareRoom(n, inner - fixed, weights, [](const Node& child) { return !child.Spec.Width && child.Spec.WidthPercent <= 0; },
+					[](const Node& child) { return child.Spec.MinWidth; }, [](const Node& child) { return child.Spec.MaxWidth; }, frozen)
+				: weights > 0 ? std::max(0.f, inner - fixed) / weights : 0;
 			float height = 0;
 			bool first = true;
 			for (auto c = n.First; c != k_None; c = Nodes[c].Next) {
@@ -2546,7 +2592,10 @@ namespace Funke::UI {
 					// A horizontal scroll gives children their natural width; a horizontal split shares it out.
 					if (spec.WidthPercent > 0) cw = inner * spec.WidthPercent * .01f;
 					else if (cw < 0 || (!cw && n.Across() && w.Type != Kind::Split)) cw = child.NaturalWidth;
-					else if (!cw) cw = row ? std::max(0.f, inner - fixed) / weights * spec.Weight : inner;
+					else if (!cw) {
+						const float* held = FrozenAt(frozen, c);
+						cw = held ? *held : row ? share * spec.Weight : inner;
+					}
 					MeasureHeight(child, cw);
 				}
 				const float ch = spec.Height > 0 ? spec.Height : child.NaturalHeight;
@@ -2751,7 +2800,9 @@ namespace Funke::UI {
 			n.Bounds.Width *= pose.Scale;
 			n.Bounds.Height *= pose.Scale;
 			// A line's stroke and round ends reach past its box, which may have no width or height at all.
-			const float stroke = n.Spec.Type == Kind::Line ? (n.Spec.BorderWidth > 0 ? n.Spec.BorderWidth : 2.f) : 0.f;
+			// So does the outline of letters.
+			const float stroke = n.Spec.Type == Kind::Line ? (n.Spec.BorderWidth > 0 ? n.Spec.BorderWidth : 2.f)
+				: n.Spec.TextOutline > 0 ? n.Spec.TextOutline * pose.Scale + 1 : 0.f;
 			n.Clip = Intersect(clip, { n.Bounds.X - stroke, n.Bounds.Y - stroke, n.Bounds.Width + 2 * stroke, n.Bounds.Height + 2 * stroke });
 			// Paths draw where their shape is, which may reach past their box; Cover crops to the box.
 			if (n.Spec.Type == Kind::Path && n.Spec.Fit != ImageFit::Cover) {
@@ -2820,7 +2871,7 @@ namespace Funke::UI {
 						if ((y >= n.Clip.Y + n.Clip.Height || y + spec.Height <= n.Clip.Y)
 							&& spec.Height > 0 && !spec.HeightPercent && !spec.MinHeight && !spec.Aspect
 							&& !spec.AlignY && !spec.Options && !child.Animated && !child.Transform.Y
-							&& child.Transform.Scale == 1 && spec.Type != Kind::Line && spec.Type != Kind::Path
+							&& child.Transform.Scale == 1 && !spec.TextOutline && spec.Type != Kind::Line && spec.Type != Kind::Path
 							&& c != Press && c != Drag) continue;
 					}
 					Arrange(c, inner, n.Clip);
@@ -2848,30 +2899,12 @@ namespace Funke::UI {
 				else fixed += extent(child);
 			}
 			const float remaining = (row ? inner.Width : inner.Height) - fixed;
-			float share = weights ? std::max(0.f, remaining) / weights : 0;
-			// Fill children keep their min and max sizes; what a capped one cannot take goes to the others (as in flexbox).
+			float share = 0;
 			auto lower = [&](const Node& child) { return row ? child.Spec.MinWidth : child.Spec.MinHeight; };
 			auto upper = [&](const Node& child) { return row ? child.Spec.MaxWidth : child.Spec.MaxHeight; };
 			std::vector<std::pair<uint32_t, float>> frozen;
-			auto frozenAt = [&](uint32_t c) -> const float* {
-				for (const auto& [k, v] : frozen) if (k == c) return &v;
-				return nullptr;
-			};
-			for (int pass = 0; weights > 0 && pass < 8; ++pass) {
-				float taken = 0, freed = 0;
-				bool changed = false;
-				for (auto c = n.First; c != k_None; c = Nodes[c].Next) {
-					const auto& child = Nodes[c];
-					if ((child.Spec.Options & Hidden) || !fills(child) || frozenAt(c)) continue;
-					const float want = share * child.Spec.Weight, limited = Limit(want, lower(child), upper(child));
-					if (limited != want) { frozen.emplace_back(c, limited); taken += limited; freed += child.Spec.Weight; changed = true; }
-				}
-				if (!changed) break;
-				weights -= freed;
-				float left = std::max(0.f, remaining);
-				for (const auto& f : frozen) left -= f.second;
-				share = weights > 0 ? std::max(0.f, left) / weights : 0;
-			}
+			share = ShareRoom(n, remaining, weights, fills, lower, upper, frozen);
+			auto frozenAt = [&](uint32_t c) { return FrozenAt(frozen, c); };
 			n.Limit = scroll ? std::max(0.f, -remaining) : 0;
 			if (ShowsBar(n)) {
 				const Rect content = ContentArea(n);
@@ -2911,7 +2944,7 @@ namespace Funke::UI {
 		static bool SimpleLeaf(const Widget& w) {
 			return (w.Type == Kind::Button || w.Type == Kind::Progress || w.Type == Kind::Text || w.Type == Kind::Box)
 				&& !(w.Options & ~uint32_t(Disabled)) && !w.Style && !w.Material && !w.ShadowColor && w.BorderWidth <= 0
-				&& !w.BorderSweep && !w.BackdropBlur && !w.Refraction && !Filtered(w) && w.Overflow == TextOverflow::Clip
+				&& !w.BorderSweep && !w.TextOutline && !w.BackdropBlur && !w.Refraction && !Filtered(w) && w.Overflow == TextOverflow::Clip
 				&& !w.Aspect;
 		}
 
@@ -3047,7 +3080,8 @@ namespace Funke::UI {
 				};
 				const auto& w = n.Spec;
 				if (old.Surface != theme.Surface && !w.Background && (w.Type == Kind::Button || w.Type == Kind::Progress)) {
-					Commands[n.CmdBegin].Color = color(theme.Surface);
+					auto& body = Commands[n.CmdBegin];
+					body.Color = body.Fade < 1 ? theme.Surface : color(theme.Surface);
 					++Counters.Patches;
 				}
 				if (old.Accent != theme.Accent && n.Fill != k_None) {
@@ -3097,6 +3131,8 @@ namespace Funke::UI {
 			if (type == Kind::Checkbox || type == Kind::Radio || Segments(type)) { PaintDirty = true; return; }
 			// Glass parts change shape and tint with the value; repaint them.
 			if (n.Spec.BackdropBlur > 0 || n.Spec.Refraction > 0) { PaintDirty = true; return; }
+			// A line's direction and a path's dash offset have no draw to patch; turned parts lie around the turn's center.
+			if (type == Kind::Line || type == Kind::Path || n.Turned()) { PaintDirty = true; return; }
 			if (LayoutDirty || PaintDirty || !n.Clip.Width || !n.Clip.Height || n.Fill == k_None) return;
 			auto& fill = Commands[n.Fill];
 			const float along = n.Rtl ? 1 - n.Current : n.Current;
@@ -3476,6 +3512,7 @@ namespace Funke::UI {
 			ClosePopup();
 			Select(i);
 			Press = Drag = Candidate = k_None;
+			ThumbEnd(true);
 			Fingers.clear();
 			Popup = i;
 			FirstChoice = 0;
@@ -3767,7 +3804,7 @@ namespace Funke::UI {
 			if (Hit != k_None && Nodes[Hit].Field && input.Wheel != 0) {
 				auto& n = Nodes[Hit];
 				auto& f = *n.Field;
-				const float limit = std::max(0.f, f.Total() + 8 - n.Bounds.Height);
+				const float limit = Unwrapped(n) ? 0.f : std::max(0.f, f.Total() + 8 - n.Bounds.Height);
 				const float offset = std::clamp(f.Scroll - input.Wheel * 3 * n.LineHeight(), 0.f, limit);
 				if (offset != f.Scroll) { f.Scroll = offset; consumed = PaintDirty = true; }
 			}
@@ -4252,6 +4289,7 @@ namespace Funke::UI {
 				auto color = [&](uint32_t rgba) {
 					return (rgba & ~255u) | uint32_t((rgba & 255) * n.Alpha * (n.Disabled ? .5f : 1.f));
 				};
+				const float opacity = n.Alpha * (n.Disabled ? .5f : 1.f);
 				const bool control = Control(w.Type) || (w.Options & (Draggable | DropTarget | PointerEvents));
 				// Theme shape defaults cover controls; other widgets opt in with positive values.
 				const bool themed = Boxed(w.Type) || w.Type == Kind::Progress;
@@ -4278,10 +4316,14 @@ namespace Funke::UI {
 					Commands.back().Radius = radius;
 					Commands.back().Ring = width;
 					applyCorners(Commands.back());
+					if (cornered || (rgba != Palette.Focus && (w.BorderColorEnd || w.BorderDash > 0))) {
+						Commands.back().Color = rgba;
+						Commands.back().Fade = opacity;
+					}
 					// Gradient and dashed borders; the focus ring stays plain.
 					if (rgba != Palette.Focus) {
 						if (w.BorderColorEnd) {
-							Commands.back().StrokeEnd = color(w.BorderColorEnd);
+							Commands.back().StrokeEnd = w.BorderColorEnd;
 							Commands.back().Angle = w.GradientAngle;
 							Commands.back().Radial = (w.Style & RadialGradient) != 0;
 							Commands.back().Conic = (w.Style & ConicGradient) != 0;
@@ -4302,7 +4344,7 @@ namespace Funke::UI {
 				uint32_t bg = w.Background;
 				if (w.Type == Kind::Line) {
 					const float thick = w.BorderWidth > 0 ? w.BorderWidth : 2.f;
-					const bool rising = w.Value >= .5f;
+					const bool rising = n.Target >= .5f;
 					const float ax = b.X, ay = rising ? b.Y + b.Height : b.Y, bx = b.X + b.Width, by = rising ? b.Y : b.Y + b.Height;
 					// Round ends reach half the thickness past each end point; a negative radius cuts them square.
 					const bool square = w.Radius < 0;
@@ -4360,10 +4402,11 @@ namespace Funke::UI {
 					d.StrokeWidth = n.PathStroke();
 					d.Dash = w.Gap;
 					if (!shadow && stroke && w.BorderColorEnd) {
-						d.StrokeEnd = color(w.BorderColorEnd);
+						d.StrokeEnd = w.BorderColorEnd;
 						d.Angle = w.GradientAngle;
 						d.Radial = (w.Style & RadialGradient) != 0;
 						d.Conic = (w.Style & ConicGradient) != 0;
+						d.Slice = w.Slice;
 					}
 					d.DashOffset = n.Current * 2 * w.Gap;
 					d.EvenOdd = (w.Style & EvenOdd) != 0;
@@ -4381,16 +4424,19 @@ namespace Funke::UI {
 						d.Stroke = stroke ? color(w.ShadowColor) : 0;
 						d.Blur = std::max(w.ShadowBlur, .01f);
 					} else {
-						d.Color = bg ? color(bg) : 0;
-						d.Stroke = stroke ? color(stroke) : 0;
+						d.Color = bg;
+						d.Stroke = stroke;
+						d.Fade = opacity;
 						if (bg && w.BackgroundEnd) {
-							d.ColorEnd = color(tint(w.BackgroundEnd));
+							d.ColorEnd = tint(w.BackgroundEnd);
 							d.Angle = w.GradientAngle;
 							d.Radial = (w.Style & RadialGradient) != 0;
 							d.Conic = (w.Style & ConicGradient) != 0;
 							d.Slice = w.Slice;
 							d.Stops = n.Hint;
 						}
+						// Glass takes its tint directly, not through a texture.
+						if (d.Backdrop > 0 || d.Refraction > 0) d.ApplyFade();
 					}
 					Commands.push_back(d);
 				};
@@ -4469,8 +4515,13 @@ namespace Funke::UI {
 				else if (bg || w.Material || (preview && w.BackgroundEnd)) {
 					quad(b, bg || preview ? bg : 0xffffffff, 0, radius);
 					applyCorners(Commands.back());
-					if (w.BackgroundEnd && (w.Background || preview)) {
-						Commands.back().ColorEnd = color(preview ? w.BackgroundEnd : tint(w.BackgroundEnd));
+					const bool graded = w.BackgroundEnd && (w.Background || preview);
+					if (graded || cornered) {
+						Commands.back().Color = bg || preview ? bg : 0xffffffff;
+						Commands.back().Fade = opacity;
+					}
+					if (graded) {
+						Commands.back().ColorEnd = preview ? w.BackgroundEnd : tint(w.BackgroundEnd);
 						Commands.back().Angle = w.GradientAngle;
 						Commands.back().Radial = (w.Style & RadialGradient) != 0;
 						if (w.Type != Kind::TextField) Commands.back().Stops = n.Hint;
@@ -4484,7 +4535,8 @@ namespace Funke::UI {
 					if (w.Type == Kind::Path && Commands.size() > partsFrom && Commands.back().Path) {
 						d = Commands.back();
 						d.Color = color(w.ShadowColor);
-						d.Stroke = d.ColorEnd = 0;
+						d.Stroke = d.ColorEnd = d.StrokeEnd = 0;
+						d.Fade = 1;
 						d.Stops = {};
 						d.Backdrop = d.Refraction = 0;
 					}
@@ -4663,13 +4715,13 @@ namespace Funke::UI {
 				if (glassControl) {
 					// Remaining plain parts become glass tinted by their color. Text, outlines and thin marks (check
 					// strokes, carets, underlines) stay as they are.
-					const float opacity = n.Alpha * (n.Disabled ? .5f : 1.f);
 					for (uint32_t k = partsFrom; k < Commands.size(); ++k) {
 						auto& d = Commands[k];
 						d.Merge = false;
 						if (w.Type == Kind::Checkbox) continue; // Its lens is complete. Keep even large tick strokes opaque.
 						if (d.Backdrop > 0 || d.Refraction > 0 || !d.Text.empty() || d.Texture || d.Path || d.Ring > 0 || d.Blur > 0
 							|| std::min(d.Bounds.Width, d.Bounds.Height) < 6) continue;
+						d.ApplyFade();
 						const float alpha = float(d.Color & 255);
 						// A toggle's fill fades its glass in with the value instead of popping.
 						const float fade = k == n.Fill && w.Type == Kind::Toggle ? std::min(1.f, alpha / std::max(1.f, float(n.FillColor & 255))) : 1.f;
@@ -4884,6 +4936,10 @@ namespace Funke::UI {
 						draw.Style = w.Style;
 						// Rich text pieces are bidi runs that already carry their own direction.
 						if (!draw.Rich || !n.Rich) draw.Rtl = n.Rtl;
+						if (w.TextOutline > 0 && (w.TextOutlineColor & 255) && !draw.Path && draw.Backdrop <= 0 && draw.Refraction <= 0) {
+							draw.Stroke = color(w.TextOutlineColor);
+							draw.StrokeWidth = w.TextOutline * n.Transform.Scale;
+						}
 						// Gradient text runs from the text color to ForegroundEnd.
 						if (w.ForegroundEnd && !draw.Path && draw.Backdrop <= 0 && draw.Refraction <= 0) {
 							draw.ColorEnd = (w.ForegroundEnd & ~255u) | uint32_t((w.ForegroundEnd & 255) * n.Alpha * (n.Disabled ? .5f : 1.f));
@@ -4936,12 +4992,9 @@ namespace Funke::UI {
 				const float t = Palette.Transition > 0 ? EaseOut(ghost.Time / Palette.Transition) : 1.f;
 				const float drift = 12 * t;
 				// Everything of a removed widget fades together: colors, gradient ends, strokes and glass.
-				auto fade = [&](uint32_t& rgba) { rgba = (rgba & ~255u) | uint32_t((rgba & 255) * (1 - t)); };
 				for (Draw draw : ghost.Draws) {
-					fade(draw.Color);
-					fade(draw.ColorEnd);
-					fade(draw.Stroke);
-					fade(draw.StrokeEnd);
+					draw.Fade *= 1 - t;
+					if (!draw.Baked()) draw.ApplyFade();
 					draw.Opacity *= 1 - t;
 					draw.Bounds.Y += drift;
 					draw.Clip.Y += drift;
@@ -5147,6 +5200,7 @@ namespace Funke::UI {
 				old.BorderColorEnd = w.BorderColorEnd;
 				old.Foreground = w.Foreground;
 				old.ForegroundEnd = w.ForegroundEnd;
+				old.TextOutlineColor = w.TextOutlineColor;
 				old.Accent = w.Accent;
 				if (old != w || !Valid(w, utf8.size())) { same = false; break; }
 			} else if (uint64_t(w.TextOffset) + w.TextLength > utf8.size() ||
@@ -5168,7 +5222,8 @@ namespace Funke::UI {
 				const auto& old = n.Spec;
 				const bool inherited = old.Accent != w.Accent || old.Foreground != w.Foreground;
 				const bool repaint = inherited || old.Background != w.Background || old.BackgroundEnd != w.BackgroundEnd
-					|| old.BorderColor != w.BorderColor || old.BorderColorEnd != w.BorderColorEnd || old.ForegroundEnd != w.ForegroundEnd;
+					|| old.BorderColor != w.BorderColor || old.BorderColorEnd != w.BorderColorEnd || old.ForegroundEnd != w.ForegroundEnd
+					|| old.TextOutlineColor != w.TextOutlineColor;
 				n.Spec = w;
 				if (!repaint) continue;
 				if (inherited && n.First != k_None) d.MeasureDirty = d.LayoutDirty = true;
@@ -5297,7 +5352,10 @@ namespace Funke::UI {
 			if (n.IsDropdown() && old.IsDropdown() && n.Label == old.Label && !old.Choices->Icons.empty())
 				n.Choices->Icons = old.Choices->Icons;
 			n.BarAge = old.BarAge;
-			if (n.Field && old.Field) n.Field->Scroll = old.Field->Scroll;
+			if (n.Field && old.Field) {
+				n.Field->Scroll = old.Field->Scroll;
+				n.Field->Revealed = old.Field->Revealed;
+			}
 			n.Transform = old.Transform;
 			if (!n.IsDropdown() && n.ValueDuration(d.Palette.Transition) > 0 && old.Current != n.Target) {
 				n.Current = n.Start = old.Current;
@@ -5351,7 +5409,12 @@ namespace Funke::UI {
 			const auto previous = d.Find(n.Spec.Id);
 			if (previous == k_None) continue;
 			auto& old = d.Nodes[previous];
-			const bool sameStyles = !n.Rich == !old.Rich && (!n.Rich || n.Rich->Styles == old.Rich->Styles);
+			// Styles refer to links and images by index, so those have to be the same as well.
+			auto begins = [](const auto& all, const auto& first) {
+				return first.size() <= all.size() && std::equal(first.begin(), first.end(), all.begin());
+			};
+			const bool sameStyles = !n.Rich == !old.Rich && (!n.Rich || (n.Rich->Styles == old.Rich->Styles
+				&& begins(old.Rich->Links, n.Rich->Links) && begins(old.Rich->Images, n.Rich->Images)));
 			if (old.History && old.Label == n.Label && sameStyles && !((old.Spec.Options ^ n.Spec.Options) & Multiline))
 				n.History = std::move(old.History);
 			if (n.Rich && old.Rich && old.Label == n.Label && sameStyles) {
@@ -5366,6 +5429,16 @@ namespace Funke::UI {
 		}
 		if (focus != k_None && d.Nodes[d.Focus].Label != nodes[focus].Label) d.Caret = d.Anchor = int(nodes[focus].Label.size());
 		d.Focus = focus;
+		if (d.ThumbNode != k_None) {
+			// The knob stays where the pointer holds it.
+			const float held = d.Nodes[d.ThumbNode].Current;
+			d.ThumbNode = remap(d.ThumbNode);
+			if (d.ThumbNode == k_None) d.ThumbMoved = false;
+			else if (d.ThumbMoved) {
+				nodes[d.ThumbNode].Current = held;
+				nodes[d.ThumbNode].Animating = false;
+			}
+		}
 		d.Press = remap(d.Press);
 		d.Drag = remap(d.Drag);
 		d.Hover = remap(d.Hover);
@@ -5498,7 +5571,9 @@ namespace Funke::UI {
 			if (!d.ArrangeLeaf(i, true)) d.MeasureDirty = d.LayoutDirty = true;
 		}
 		else if (!n.Clip.Width || !n.Clip.Height) return true;
-		else if (!d.PaintDirty && !d.LayoutDirty && n.LabelDraw != k_None && !text.empty()) {
+		else if (!d.PaintDirty && !d.LayoutDirty && n.LabelDraw != k_None && !text.empty()
+			// An ellipsis is cut by the paint pass, and a drag's ghost shows a second copy of the label.
+			&& n.Spec.Overflow != TextOverflow::Ellipsis && !d.Transfer.Source) {
 			d.Commands[n.LabelDraw].Text = n.Label;
 			++d.Counters.Patches;
 		} else d.PaintDirty = true;
@@ -5703,7 +5778,7 @@ namespace Funke::UI {
 					if (size_t(lo) == start + prefix.size() && (size_t(lo) == label.size() || label[lo] == '\n')) {
 						lo = int(start);
 						text = {};
-					} else {
+					} else if (size_t(lo) >= start + prefix.size()) {
 						continued = "\n";
 						// The number is counted again after the edit.
 						continued += number ? std::string_view("1. ") : prefix;
@@ -6377,6 +6452,7 @@ namespace Funke::UI {
 		d.ClosePopup();
 		d.HideTip();
 		d.Press = d.Drag = d.Candidate = k_None;
+		d.ThumbEnd(true);
 		d.Fingers.clear();
 		d.MenuText = items;
 		d.MenuLines = std::move(lines);

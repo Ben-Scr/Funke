@@ -736,7 +736,7 @@ namespace Funke::UI::Kit {
 		bool Destination(TreeNode& target, TreeDrop position, TreeNode*& parent, int& index);
 		bool Allowed(TreeNode& node, TreeNode& target, TreeDrop position);
 		void ClickRow(int row, bool ctrl, bool shift);
-		void CommitRename(Document& document);
+		void CommitRename(Document& document, bool focusRow = false);
 		void SetSelection(std::vector<TreeNode*> nodes, TreeNode* last);
 		void AppendSelected(TreeNode* node);
 		void PublishSelection(TreeNode* last);

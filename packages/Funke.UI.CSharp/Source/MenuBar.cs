@@ -66,7 +66,7 @@ public sealed class MenuBar
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
     /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; if (!value) Close(); Changed?.Invoke(); } }
     /// <summary>Menus open but their commands do not run and check items do not flip. Code can still change it.</summary>
     public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
@@ -125,17 +125,17 @@ public sealed class MenuBar
     public void BindShortcuts(Shortcuts shortcuts)
     {
         ArgumentNullException.ThrowIfNull(shortcuts);
-        void Walk(List<MenuItem> items)
+        void Walk(List<MenuItem> items, Func<bool> open)
         {
             foreach (var item in items)
             {
-                if (item.Items.Count > 0) { Walk(item.Items); continue; }
+                if (item.Items.Count > 0) { var menu = item; Walk(item.Items, () => menu.Enabled && open()); continue; }
                 if (item.IsSeparator || item.Shortcut.Length == 0 || !KeyChord.TryParse(item.Shortcut, out var chord)) continue;
                 var target = item;
-                shortcuts.Add(chord, () => { if (enabled && target.Enabled) Run(target); }, item.Text);
+                shortcuts.Add(chord, () => { if (enabled && target.Enabled && open()) Run(target); }, item.Text);
             }
         }
-        foreach (var menu in Menus) Walk(menu.Items);
+        foreach (var top in Menus) Walk(top.Items, () => top.Enabled);
     }
 
     // Runs a command or flips a check item, as a click on it does.

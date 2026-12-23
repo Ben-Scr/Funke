@@ -171,4 +171,16 @@ public unsafe class TransformQuaternionTests
             s_Rotations.Clear(); s_Parents.Clear();
         }
     }
+
+    [Theory]
+    [InlineData(90f)]
+    [InlineData(-90f)]
+    public void EulerAnglesKeepTheRotationAtSidewaysYaw(float yaw)
+    {
+        for (float pitch = -175f; pitch <= 175f; pitch += 5f)
+        {
+            Quaternion rotation = Quaternion.AngleAxis(yaw, Vector3.Up) * Quaternion.AngleAxis(pitch, Vector3.Right);
+            Assert.True(Quaternion.Angle(rotation, Quaternion.Euler(rotation.EulerAngles)) < 0.15f, $"yaw {yaw}, pitch {pitch}");
+        }
+    }
 }

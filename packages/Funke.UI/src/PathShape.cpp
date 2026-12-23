@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <charconv>
 #include <thread>
 
 namespace Funke::UI::PathShape {
@@ -510,24 +511,98 @@ namespace Funke::UI::PathShape {
 		}
 	}
 
+	bool ParseArc(std::string_view data, ArcLine& arc) {
+		const char* at = data.data();
+		const char* const end = at + data.size();
+		auto skip = [&] { while (at < end && (*at == ' ' || *at == ',')) ++at; };
+		auto number = [&](float& v) {
+			skip();
+			const auto [next, error] = std::from_chars(at, end, v);
+			at = next;
+			return error == std::errc{};
+		};
+		constexpr double k_Turn = 6.283185307179586;
+		float x = 0, y = 0, firstX = 0, firstY = 0, minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
+		double centerX = 0, centerY = 0, total = 0, begin = 0;
+		float radius = 0;
+		int pieces = 0, turning = 0;
+		bool closed = false;
+		auto reach = [&](float px, float py) {
+			minX = std::min(minX, px); maxX = std::max(maxX, px);
+			minY = std::min(minY, py); maxY = std::max(maxY, py);
+		};
+		for (skip(); at < end; skip()) {
+			const char command = *at++;
+			if (closed) return false;
+			if (command == 'M') {
+				if (pieces || !number(x) || !number(y)) return false;
+				firstX = x; firstY = y;
+				reach(x, y);
+			} else if (command == 'A') {
+				float rx = 0, ry = 0, turn = 0, large = 0, sweep = 0, tx = 0, ty = 0;
+				if (!number(rx) || !number(ry) || !number(turn) || !number(large) || !number(sweep) || !number(tx) || !number(ty)) return false;
+				if (!(rx > 0) || rx != ry || large != 0 || minX > maxX || (pieces && (rx != radius || (sweep != 0 ? 1 : -1) != turning))) return false;
+				radius = rx;
+				turning = sweep != 0 ? 1 : -1;
+				const double dx = double(tx) - x, dy = double(ty) - y, chord = std::sqrt(dx * dx + dy * dy);
+				if (!(chord > 0) || chord > 2.0 * rx + .02) return false;
+				const double lift = std::sqrt(std::max(0.0, double(rx) * rx - chord * chord * .25)) / chord * turning;
+				const double cx = (double(x) + tx) * .5 - dy * lift, cy = (double(y) + ty) * .5 + dx * lift;
+				// Path data is rounded, so the pieces of one arc only nearly share their center.
+				if (pieces && (std::abs(cx - centerX / pieces) > .05 || std::abs(cy - centerY / pieces) > .05)) return false;
+				if (!pieces) begin = std::atan2(y - cy, x - cx);
+				centerX += cx; centerY += cy;
+				++pieces;
+				total += 2 * std::asin(std::min(1.0, chord / (2.0 * rx)));
+				x = tx; y = ty;
+				reach(x, y);
+			} else if (command == 'Z') closed = true;
+			else return false;
+		}
+		if (!pieces || total > k_Turn + .01) return false;
+		const bool full = total > k_Turn - .002 && std::abs(x - firstX) < .02f && std::abs(y - firstY) < .02f;
+		// Closing part of a circle adds a straight line.
+		if (closed && !full) return false;
+		arc.X = float(centerX / pieces);
+		arc.Y = float(centerY / pieces);
+		arc.Radius = radius;
+		arc.Sweep = full ? 360.f : float(std::min(total, k_Turn) / k_Turn * 360);
+		double start = (turning > 0 ? begin : begin - total) / k_Turn * 360;
+		arc.Start = float(start - std::floor(start / 360) * 360);
+		if (arc.Start > 359.99f) arc.Start = 0;
+		// The bounds also reach each side the arc passes.
+		for (int side = 0; side < 4; ++side) {
+			double along = side * 90.0 - arc.Start;
+			if (along < 0) along += 360;
+			if (along > arc.Sweep) continue;
+			reach(arc.X + (side == 0 ? radius : side == 2 ? -radius : 0), arc.Y + (side == 1 ? radius : side == 3 ? -radius : 0));
+		}
+		arc.Centered = std::abs((minX + maxX) * .5f - arc.X) < .1f && std::abs((minY + maxY) * .5f - arc.Y) < .1f;
+		return true;
+	}
+
 	void InnerShadow(const std::vector<uint8_t>& coverage, int width, int height, float dx, float dy, float blur, std::vector<uint8_t>& rgba) {
 		const size_t area = size_t(std::max(width, 0)) * std::max(height, 0);
 		rgba.assign(area * 4, 0);
 		if (!area || coverage.size() < area) return;
 		// Light falls where the shape, moved by the offset, does not cover; blurred and kept inside the shape.
-		std::vector<uint8_t> outside(area * 4, 255);
+		// A margin as wide as the blur reaches: a shape that touches the edge of the image has its outside there.
+		const int margin = blur > 0 ? int(std::ceil(blur)) + 2 : 0, wide = width + 2 * margin, tall = height + 2 * margin;
+		std::vector<uint8_t> outside(size_t(wide) * tall * 4, 255);
 		const int ox = int(std::lround(dx)), oy = int(std::lround(dy));
+		for (int y = 0; y < tall; ++y)
+			for (int x = 0; x < wide; ++x) {
+				const int sx = x - margin - ox, sy = y - margin - oy;
+				const uint8_t c = sx >= 0 && sy >= 0 && sx < width && sy < height ? coverage[size_t(sy) * width + sx] : 0;
+				outside[(size_t(y) * wide + x) * 4 + 3] = uint8_t(255 - c);
+			}
+		if (blur > 0) BlurAlpha(outside, wide, tall, blur);
 		for (int y = 0; y < height; ++y)
 			for (int x = 0; x < width; ++x) {
-				const int sx = x - ox, sy = y - oy;
-				const uint8_t c = sx >= 0 && sy >= 0 && sx < width && sy < height ? coverage[size_t(sy) * width + sx] : 0;
-				outside[(size_t(y) * width + x) * 4 + 3] = uint8_t(255 - c);
+				const size_t i = size_t(y) * width + x;
+				rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255;
+				rgba[i * 4 + 3] = uint8_t(outside[(size_t(y + margin) * wide + x + margin) * 4 + 3] * coverage[i] / 255);
 			}
-		if (blur > 0) BlurAlpha(outside, width, height, blur);
-		for (size_t i = 0; i < area; ++i) {
-			rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255;
-			rgba[i * 4 + 3] = uint8_t(outside[i * 4 + 3] * coverage[i] / 255);
-		}
 	}
 
 	namespace {

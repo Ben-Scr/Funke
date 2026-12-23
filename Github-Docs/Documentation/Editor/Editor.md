@@ -1,6 +1,6 @@
 # Editor
 
-The **Funke Editor** is the visual tool where you build your game: arrange entities, edit their components, design scenes, test in Play mode, and build a finished game. This page is a tour of the editor and its core workflows; [Funke UI Editor](UI-Editor.md) describes every panel and setting.
+The **Funke Editor** is the visual tool where you build your game: arrange entities, edit their components, design scenes, test in Play mode, and build a finished game. This page is a tour of the editor and its core workflows; [Funke Editor](UI-Editor.md) describes every panel and setting.
 
 If you just want the short version: the editor is a separate app that opens your project. You build scenes in **Entities** and the **Editor View**, edit selected objects in the **Inspector**, manage files in **Project**, and press **Play** to test.
 
@@ -12,7 +12,7 @@ Progress windows display **Elapsed: MM:SS** (or **HH:MM:SS** after an hour) bene
 
 It helps to know how the pieces relate:
 
-- The **Editor** (`Funke-UIEditor`) is an authoring tool. It embeds the engine and adds visual tools on top. It does *not* ship with your game.
+- The **Editor** (`Funke-Editor`) is an authoring tool. It embeds the engine and adds visual tools on top. It does *not* ship with your game.
 - The **Runtime** (`Funke-Runtime`) is the slim executable that *runs* your finished game using the scenes and assets you authored. See [Startup Processes](../Engine-Core/Startup-Processes.md).
 - The **Launcher** (`Funke-Launcher`) is the small app you use to **create** and **open** projects.
 
@@ -168,7 +168,7 @@ A color window has a pipette button. Activate it, then click a pixel in that win
 | Play or stop | Ctrl+P |
 | Toggle Profiler | Ctrl+F6 |
 
-On macOS, press **Cmd** where the table says Ctrl. Selection shortcuts apply to the panel you used last. The full list is in [Funke UI Editor](UI-Editor.md#panels). For shortcuts in a built game, see [Test Builds and Debug Tools](Testing.md#runtime-keyboard-shortcuts).
+On macOS, press **Cmd** where the table says Ctrl. Selection shortcuts apply to the panel you used last. The full list is in [Funke Editor](UI-Editor.md#panels). For shortcuts in a built game, see [Test Builds and Debug Tools](Testing.md#runtime-keyboard-shortcuts).
 
 While the game runs in the Game View and has the focus, keys go to the game; Ctrl+P, Ctrl+K and Ctrl+F6 still reach the editor.
 

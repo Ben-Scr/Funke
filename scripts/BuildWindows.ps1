@@ -112,7 +112,7 @@ function Invoke-NativeBuild {
     $msbuild = Get-MSBuild
     $projectMap = @{
         Engine = "Funke-Engine\Funke-Engine.vcxproj"
-        Editor = "Funke-UIEditor\Funke-UIEditor.vcxproj"
+        Editor = "Funke-UIEditor\Funke-Editor.vcxproj"
         Runtime = "Funke-Runtime\Funke-Runtime.vcxproj"
         LegacyLauncher = "Funke-Launcher\Funke-Launcher-Legacy.vcxproj"
         Launcher = "Funke-Launcher\Funke-Launcher.vcxproj"
@@ -404,7 +404,7 @@ function Invoke-AuthenticodeSigning {
 function Get-RequiredPrivateSymbolPaths {
     return @(
         "bin\Release-windows-x86_64\Funke-Engine\Funke-Engine.pdb",
-        "bin\Release-windows-x86_64\Funke-UIEditor\Funke-UIEditor.pdb",
+        "bin\Release-windows-x86_64\Funke-Editor\Funke-Editor.pdb",
         "bin\Release-windows-x86_64\Funke-Launcher\Funke-Launcher.pdb",
         "bin\Release-windows-x86_64\Funke-Launcher\Funke-Launcher-Legacy.pdb",
         "bin\Release-windows-x86_64\Pkg.Funke.UI.Native\Pkg.Funke.UI.Native.pdb",

@@ -11,6 +11,7 @@
 #include "Scripting/NativeCoroutine.hpp"
 #include "Scripting/NativeReloadState.hpp"
 #include "Scripting/NativeScriptRegistry.hpp"
+#include "Scripting/ScriptInstance.hpp"
 #include "Scripting/ScriptLanguageHost.hpp"
 #include "Scripting/NativeScriptField.hpp"
 #include <Utils/StringHelper.hpp>
@@ -260,8 +261,39 @@ namespace Funke {
 		}
 
 		friend class NativeScriptHost;
+		friend struct NativeScriptFactory;
 		EntityHandle m_Entity = entt::null;
+		// ScriptCallback bits; a class registered by hand keeps "wants everything".
+		uint32_t m_CallbackMask = ScriptInstance::k_CallbackMaskUnknown;
 		Scene* m_Scene = nullptr;
+
+	public:
+		uint32_t GetCallbackMask() const { return m_CallbackMask; }
+	};
+
+	// Creates registered classes and notes which per-frame callbacks they override, so the scheduler can leave
+	// out scripts that have nothing to do in a frame or physics step.
+	struct NativeScriptFactory {
+		template <typename T>
+		static constexpr uint32_t CallbackMask() {
+			// An override that cannot be named here (private, overloaded) counts as present.
+			uint32_t mask = ScriptInstance::k_CallbackMaskUnknown >> 1;
+			using Inherited = void (NativeScript::*)();
+			if constexpr (requires { &T::Update; }) {
+				if constexpr (std::is_same_v<decltype(&T::Update), Inherited>) mask &= ~uint32_t(ScriptCallback_Update);
+			}
+			if constexpr (requires { &T::FixedUpdate; }) {
+				if constexpr (std::is_same_v<decltype(&T::FixedUpdate), Inherited>) mask &= ~uint32_t(ScriptCallback_FixedUpdate);
+			}
+			return mask;
+		}
+
+		template <typename T>
+		static NativeScript* Create() {
+			NativeScript* script = new T();
+			script->m_CallbackMask = CallbackMask<T>();
+			return script;
+		}
 	};
 
 } // namespace Funke
@@ -275,7 +307,7 @@ namespace Funke {
 #define FNK_REGISTER_SCRIPT_IMPL(ClassName, Id, Prefix) \
 	namespace { struct FNK_NATIVE_JOIN(NativeAutoReg_, Id) { \
 		FNK_NATIVE_JOIN(NativeAutoReg_, Id)() { \
-			Funke::NativeScriptRegistry::Register(Prefix #ClassName, []() -> Funke::NativeScript* { return new ClassName(); }); \
+			Funke::NativeScriptRegistry::Register(Prefix #ClassName, &Funke::NativeScriptFactory::Create<ClassName>); \
 			Funke::NativeScriptRegistry::RegisterType(typeid(ClassName), Prefix #ClassName, &Funke::NativeFields::Automatic<ClassName>); \
 		} \
 	} FNK_NATIVE_JOIN(s_NativeAutoReg_, Id); }

@@ -94,10 +94,26 @@ namespace Funke {
 			g_Frame.HasActivePass = false;
 		}
 
+		std::function<void(bool)> g_EncodeQueuedPass;
+		WGPUTextureView g_QueuedPassTarget = nullptr;
+
+		void EncodeQueuedPass(bool targetUsed) {
+			static bool s_Encoding = false;
+			if (!g_EncodeQueuedPass || s_Encoding) return;
+			s_Encoding = true;
+			g_EncodeQueuedPass(targetUsed);
+			s_Encoding = false;
+		}
+
+		void EncodeQueuedPassFor(const wgpu::TextureView& colorView) {
+			if (colorView && colorView.Get() == g_QueuedPassTarget) EncodeQueuedPass(true);
+		}
+
 		// MUST submit between target switches: Dawn flushes ALL WriteBuffer calls before ANY pass executes,
 		// so a second WriteBuffer(uniform) on the same buffer overwrites the first before the first pass runs.
 		// Separate submissions give each FBO its own atomic WriteBuffer+pass unit.
 		void FlushFrameCommands() {
+			EncodeQueuedPass(false);
 			EndActivePassIfAny();
 			if (!g_Frame.HasEncoder) return;
 
@@ -360,7 +376,12 @@ namespace Funke {
 			return true;
 		}
 
-		CurrentTargetInfo BeginRenderToCurrentTarget() {
+		void SetQueuedPass(const wgpu::TextureView& colorView, std::function<void(bool)> encode) {
+			g_QueuedPassTarget = colorView.Get();
+			g_EncodeQueuedPass = colorView ? std::move(encode) : nullptr;
+		}
+
+		CurrentTargetInfo BeginRenderToCurrentTarget(bool keepQueued) {
 			CurrentTargetInfo out;
 			if (!g_Initialized) return out;
 
@@ -378,6 +399,7 @@ namespace Funke {
 				if (g_SurfaceCopySrc) out.CopySource = g_Frame.SurfaceTexture;
 			} else {
 				if (!g_CurrentTarget.ColorView) return out;
+				if (!keepQueued) EncodeQueuedPassFor(g_CurrentTarget.ColorView);
 				out.ColorView   = g_CurrentTarget.ColorView;
 				out.DepthView   = g_CurrentTarget.DepthView;
 				out.ColorFormat = g_CurrentTarget.ColorFormat;

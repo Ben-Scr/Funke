@@ -75,36 +75,26 @@ namespace Funke {
 
 		template<typename TComponent>
 		static TComponent& GetComponent(entt::registry& registry, EntityHandle entity) {
-			if (!registry.valid(entity)) {
-				FNK_THROW(FunkeErrorCode::InvalidHandle, "Cannot get component from invalid entity.");
-			}
-			if (!registry.all_of<TComponent>(entity)) {
-				FNK_THROW(FunkeErrorCode::Undefined, "Component of type '" + std::string(typeid(TComponent).name()) + "' not found on entity.");
-			}
-			return registry.get<TComponent>(entity);
+			// A pool contains only live entities, so one lookup answers all three questions.
+			if (auto* component = registry.try_get<TComponent>(entity)) return *component;
+			ThrowMissing(registry, entity, typeid(TComponent));
 		}
 
 		template<typename TComponent>
 		static const TComponent& GetComponent(const entt::registry& registry, EntityHandle entity) {
-			if (!registry.valid(entity)) {
-				FNK_THROW(FunkeErrorCode::InvalidHandle, "Cannot get component from invalid entity.");
-			}
-			if (!registry.all_of<TComponent>(entity)) {
-				FNK_THROW(FunkeErrorCode::Undefined, "Component of type '" + std::string(typeid(TComponent).name()) + "' not found on entity.");
-			}
-			return registry.get<TComponent>(entity);
+			// A pool contains only live entities, so one lookup answers all three questions.
+			if (auto* component = registry.try_get<TComponent>(entity)) return *component;
+			ThrowMissing(registry, entity, typeid(TComponent));
 		}
 
 
 		template<typename TComponent>
 		static TComponent* TryGetComponent(entt::registry& registry, EntityHandle entity) {
-			if (!registry.valid(entity)) return nullptr;
 			return registry.try_get<TComponent>(entity);
 		}
 
 		template<typename TComponent>
 		static const TComponent* TryGetComponent(const entt::registry& registry, EntityHandle entity) {
-			if (!registry.valid(entity)) return nullptr;
 			return registry.try_get<TComponent>(entity);
 		}
 
@@ -122,6 +112,7 @@ namespace Funke {
 			registry.remove<TComponent>(entity);
 		}
 	private:
+		[[noreturn]] static FUNKE_API void ThrowMissing(const entt::registry& registry, EntityHandle entity, const std::type_info& type);
 		static FUNKE_API void ValidateAddition(const entt::registry& registry, EntityHandle entity, const std::type_info& type);
 	};
 }

@@ -151,7 +151,7 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 
 	bool Renderer3D::GpuState::EnsureReflectionProbeSource(wgpu::Device device) {
 		if (ReflectionProbeSource) return true;
-		if (!EnvironmentFiltersReady) return false;
+		if (!EnsureEnvironmentFilters()) return false;
 		if (!ReflectionProbeFacePipeline) {
 			wgpu::ShaderSourceWGSL source{};
 			source.code = k_ProbeFaceWGSL;
@@ -306,7 +306,7 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 		gpu.EnvironmentFrame.Params.w = 0.0f;
 		const entt::registry& registry = scene.GetRegistry();
 		const auto probes = registry.view<const ReflectionProbeComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
-		if (probes.begin() == probes.end() || !m_ViewOptions.Lighting || !gpu.EnvironmentFiltersReady
+		if (probes.begin() == probes.end() || !m_ViewOptions.Lighting || !gpu.EnsureEnvironmentFilters()
 			|| RenderApi::GetPolygonMode() == PolygonMode::Wireframe) return;
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		if (!device) return;
@@ -404,7 +404,7 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 		if (capture) {
 			const uint32_t slot = static_cast<uint32_t>(capture->Slot);
 			auto& entry = gpu.ReflectionProbes[slot];
-			const auto caller = WebGPUBackend::BeginRenderToCurrentTarget();
+			const auto caller = WebGPUBackend::BeginRenderToCurrentTarget(true);
 			if (caller.Valid && gpu.EnsureReflectionProbeCubes(device, slot + 1) && gpu.EnsureReflectionProbeSource(device)) {
 				uint32_t vx = 0, vy = 0, vw = caller.Width, vh = caller.Height;
 				if (!WebGPUBackend::GetCachedViewport(vx, vy, vw, vh)) {

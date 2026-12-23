@@ -1,0 +1,1 @@
+- **Text outlines are equally wide on every side.** Outlines of `TextRenderer` and UI text were eight shifted copies of the text, which looked scalloped when wide and too dark when translucent. They are now the letters themselves grown by the outline width.

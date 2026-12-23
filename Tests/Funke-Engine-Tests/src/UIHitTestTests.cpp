@@ -524,6 +524,44 @@ TEST_CASE("UI focus uses pointer stacking and hierarchy navigation rather than c
 	CHECK(UIFocusSystem::PickFocusable(*scene, { 0, 0 }) == entt::null);
 }
 
+TEST_CASE("UI controls without their own graphic are picked at the sort order of their parts") {
+	const auto scene = Scene::CreateDetachedScene("Graphicless controls");
+	auto& registry = scene->GetRegistry();
+	const EntityHandle root = MakeRect(registry, entt::null, {}, { 640, 360 });
+	// The control comes first, so only its sort order can put it above the panel.
+	const EntityHandle control = MakeRect(registry, root, {}, { 200, 20 });
+	const EntityHandle track = MakeRect(registry, control, {}, { 200, 6 });
+	const EntityHandle thumb = MakeRect(registry, control, {}, { 20, 20 });
+	const EntityHandle panel = MakeRect(registry, root, {}, { 400, 300 });
+	registry.emplace<InteractableComponent>(control);
+	registry.emplace<InteractableComponent>(panel);
+	registry.emplace<ImageComponent>(track).SortingOrder = 21;
+	registry.emplace<ImageComponent>(thumb).SortingOrder = 23;
+	registry.emplace<ImageComponent>(panel).SortingOrder = 20;
+
+	SUBCASE("a slider in front of a panel") {
+		registry.emplace<SliderComponent>(control).HandleEntity = thumb;
+		CHECK(UIEventSystem::PickInteractable(*scene, { 60, 0 }) == control);
+		CHECK(UIEventSystem::PickInteractable(*scene, { 60, 80 }) == panel);
+		registry.get<ImageComponent>(panel).SortingOrder = 24;
+		CHECK(UIEventSystem::PickInteractable(*scene, { 60, 0 }) == panel);
+	}
+	SUBCASE("any other control") {
+		CHECK(UIEventSystem::PickInteractable(*scene, { 60, 0 }) == control);
+	}
+	SUBCASE("hidden parts do not count") {
+		registry.emplace<DisabledTag>(track);
+		registry.emplace<DisabledTag>(thumb);
+		CHECK(UIEventSystem::PickInteractable(*scene, { 60, 0 }) == panel);
+	}
+	SUBCASE("a container leaves clicks to the controls inside") {
+		const EntityHandle button = MakeRect(registry, control, {}, { 40, 20 });
+		registry.emplace<InteractableComponent>(button);
+		registry.emplace<ImageComponent>(button).SortingOrder = 22;
+		CHECK(UIEventSystem::PickInteractable(*scene, { 0, 0 }) == button);
+	}
+}
+
 TEST_CASE("UI touch release rechecks the real layout after a captured control moves") {
 	auto scene = Scene::CreateDetachedScene("Moving captured UI");
 	auto& registry = scene->GetRegistry();

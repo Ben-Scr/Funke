@@ -249,7 +249,8 @@ namespace Funke {
 				callbacks.SetScriptField(gcHandle, fieldName.c_str(), value.c_str());
 			}
 			if (!toApply.empty()) {
-				FNK_CORE_INFO_TAG("ScriptSystem",
+				// Once per spawned script: at info level this wrote thousands of lines in games that spawn a lot.
+				FNK_CORE_TRACE_TAG("ScriptSystem",
 					"Applied {} pending field value(s) for {}", toApply.size(), className);
 			}
 		}
@@ -536,7 +537,8 @@ namespace Funke {
 					isTrigger ? ScriptCallback_TriggerStay3D : ScriptCallback_CollisionStay3D);
 				if (instance->HasManagedInstance() && instance->HasEnabled() && !skipStay) {
 					ScriptEngine::InvokeCollision3D(instance->GetGCHandle(), static_cast<int32_t>(phase), isTrigger,
-						contact.Self, contact.Other, Vec3{ contact.X, contact.Y, contact.Z }, Vec3{ contact.NormalX, contact.NormalY, contact.NormalZ });
+						contact.Self, contact.Other, Vec3{ contact.X, contact.Y, contact.Z }, Vec3{ contact.NormalX, contact.NormalY, contact.NormalZ },
+						Vec3{ contact.RelativeVelocityX, contact.RelativeVelocityY, contact.RelativeVelocityZ });
 				}
 				return;
 			}
@@ -970,8 +972,10 @@ namespace Funke {
 			if (IsTaskRunning(ScriptSystem::m_NativeRebuildTask) || !ScriptSystem::m_NativeHost.IsLoaded()) return false;
 			if (ScriptSystem::GetNativeScriptFault(instance)) return false;
 			NativeScript* native = ScriptSystem::m_NativeHost.CreateInstance(instance.GetClassName(), entity, &scene);
-			if (native)
+			if (native) {
 				instance.SetNativePtr(native);
+				instance.SetCallbackMask(native->GetCallbackMask());
+			}
 			return instance.HasAnyInstance();
 		}
 
@@ -1001,6 +1005,8 @@ namespace Funke {
 				}
 				if (!instance->HasEnabled()) return;
 			}
+			if (event == ScriptHostEvent::Update && !(instance->GetCallbackMask() & ScriptCallback_Update)) return;
+			if (event == ScriptHostEvent::FixedUpdate && !(instance->GetCallbackMask() & ScriptCallback_FixedUpdate)) return;
 			// A successful frame callback needs no second lookup in the entity's script list.
 			auto* native = instance->GetNativePtr();
 			std::string error;

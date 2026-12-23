@@ -276,3 +276,107 @@ TEST_CASE("Native reload state rejects missing keys and changed types") {
 	CHECK(text == "abc");
 	CHECK(state.GetUnreadKeys().empty());
 }
+
+namespace NativeScheduleTests {
+	static inline int Updates = 0, Steps = 0, Starts = 0;
+	static inline std::string Order;
+
+	class Idle final : public NativeScript {
+	public:
+		void Start() override { ++Starts; }
+	};
+	class Physics final : public NativeScript {
+	public:
+		void FixedUpdate() override { ++Steps; }
+	};
+	class HiddenBase : public NativeScript {
+	private:
+		void Update() override { ++Updates; }
+	};
+	class Hidden final : public HiddenBase {};
+
+	struct Trace {
+		char Name;
+		~Trace() { Order += Name; }
+	};
+	class Routines final : public NativeScript {
+	public:
+		Coroutine Hold(char name) { Trace trace{ name }; for (;;) co_await WaitForNextFrame{}; }
+		Coroutine Once(char name) { co_await WaitForNextFrame{}; Order += name; }
+		Coroutine StopSelf() { co_await WaitForNextFrame{}; StopAllCoroutines(); Order += '!'; co_await WaitForNextFrame{}; Order += '?'; }
+		Coroutine Spawn() { co_await WaitForNextFrame{}; RunCoroutine(Once('n')); Order += 's'; }
+	};
+}
+REGISTER_SCRIPT(NativeScheduleTests::Idle)
+REGISTER_SCRIPT(NativeScheduleTests::Physics)
+REGISTER_SCRIPT(NativeScheduleTests::Hidden)
+REGISTER_SCRIPT(NativeScheduleTests::Routines)
+
+TEST_CASE("Native scripts get exactly the frame callbacks they override, private ones included")
+{
+	using namespace NativeScheduleTests;
+	NativeFaultRun run;
+	Scene& scene = run.GetScene();
+	Updates = Steps = Starts = 0;
+	scene.CreateEntity("Idle").AddComponent<ScriptComponent>().AddScript("NativeScheduleTests::Idle", ScriptType::Native);
+	scene.CreateEntity("Physics").AddComponent<ScriptComponent>().AddScript("NativeScheduleTests::Physics", ScriptType::Native);
+	scene.CreateEntity("Hidden").AddComponent<ScriptComponent>().AddScript("NativeScheduleTests::Hidden", ScriptType::Native);
+	CHECK((NativeScriptFactory::CallbackMask<Idle>() & (ScriptCallback_Update | ScriptCallback_FixedUpdate)) == 0u);
+	CHECK((NativeScriptFactory::CallbackMask<Physics>() & ScriptCallback_Update) == 0u);
+	CHECK((NativeScriptFactory::CallbackMask<Hidden>() & ScriptCallback_Update) != 0u);
+
+	ScriptSystem system;
+	for (int i = 0; i < 3; ++i) {
+		system.Update(scene);
+		system.FixedUpdate(scene);
+	}
+	CHECK(Starts == 1);
+	CHECK(Updates == 3);
+	CHECK(Steps == 3);
+
+	// Added after the lists were built.
+	scene.CreateEntity("Late").AddComponent<ScriptComponent>().AddScript("NativeScheduleTests::Physics", ScriptType::Native);
+	system.Update(scene);
+	system.FixedUpdate(scene);
+	CHECK(Steps == 5);
+}
+
+TEST_CASE("Native coroutines run in start order and can stop themselves and start others while running")
+{
+	using namespace NativeScheduleTests;
+	NativeFaultRun run;
+	Order.clear();
+	NativeScriptHost& host = ScriptSystem::GetNativeHost();
+	Entity entity = run.GetScene().CreateEntity("Routines");
+	auto* first = entity.AddComponent<Routines>();
+	auto* other = run.GetScene().CreateEntity("Other").AddComponent<Routines>();
+	REQUIRE(first);
+	REQUIRE(other);
+
+	first->RunCoroutine(first->Hold('a'));
+	const uint64_t middle = first->RunCoroutine(first->Hold('b'));
+	first->RunCoroutine(first->Hold('c'));
+	other->RunCoroutine(other->Once('1'));
+	other->RunCoroutine(other->Spawn());
+	other->RunCoroutine(other->Once('2'));
+	host.CancelCoroutines(other, middle);
+	CHECK(Order.empty());
+	first->StopCoroutine(middle);
+	CHECK(Order == "b");
+	host.PumpCoroutines(false, 0.1f);
+	CHECK(Order == "b1s2");
+	host.PumpCoroutines(false, 0.1f);
+	CHECK(Order == "b1s2n");
+
+	Order.clear();
+	first->RunCoroutine(first->StopSelf());
+	host.PumpCoroutines(false, 0.1f);
+	CHECK(Order == "ac!");
+	host.PumpCoroutines(false, 0.1f);
+	CHECK(Order == "ac!");
+
+	Order.clear();
+	first->RunCoroutine(first->Hold('d'));
+	entity.RemoveComponent<Routines>();
+	CHECK(Order == "d");
+}

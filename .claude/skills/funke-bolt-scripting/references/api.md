@@ -73,7 +73,7 @@ A file can hold several types and free functions. A namespace is declared as `na
 
 Subscribe and unsubscribe static events with a method group: `Window.Resized += OnResize;` and `-=` in `OnDestroy`. The host raises each `Application` event once per loaded script module.
 
-`Collision2D`: `Self`, `Other`, `EntityA`, `EntityB`, `ContactPoint`, `IsTrigger`. `Collision3D`: `Self`, `Other`, `ContactPoint`, `Normal`, `IsTrigger`.
+`Collision2D`: `Self`, `Other`, `EntityA`, `EntityB`, `ContactPoint`, `IsTrigger`. `Collision3D`: `Self`, `Other`, `ContactPoint`, `Normal`, `RelativeVelocity` (`Other` minus `Self`, before the impact), `IsTrigger`.
 
 Casts to text are explicit or by concatenation: `(string)value`, `"n=" + count`. `Color(vector4)` converts a `Vector4`; `SpriteRenderer.Color` is a `Vector4`.
 

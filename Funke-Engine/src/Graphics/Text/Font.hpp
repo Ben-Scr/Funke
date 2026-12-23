@@ -39,6 +39,10 @@ namespace Funke {
         unsigned AtlasTexture = 0;
         // A color glyph (emoji): its atlas page is RGBA with premultiplied colors, drawn as-is instead of tinted.
         bool Color = false;
+        // What the entry was rasterized from, for its outline (Font::GetOutline). No bytes: the browser's glyphs.
+        const std::vector<uint8_t>* FontBytes = nullptr;
+        uint32_t GlyphIndex = 0;
+        float RasterSize = 0.0f;
     };
 
     // CPU timings for lazy glyph misses; upload submission is not GPU execution time.
@@ -133,9 +137,12 @@ namespace Funke {
         // this font lacks come from the fallback font shaping picked. `slant` leans the glyphs (x moves by slant per
         // pixel above the baseline) for synthetic italics. Main thread only; false without font data or for empty text.
         bool RasterizeText(std::string_view text, float pixelSize, int padding, std::vector<uint8_t>& alpha,
-            int& width, int& height, float& baseline, float slant = 0) const;
+            int& width, int& height, float& baseline, float slant = 0, float spacing = 0.0f) const;
         // Atlas entry of a glyph by its index in this font (what shaping produces); rasterized on first use.
         const GlyphMetrics* GetGlyphByIndex(uint32_t glyphIndex) const;
+        // Atlas entry of the glyph grown by radius (in the glyph's own units, at this font's size) on all sides, with its
+        // offsets from the same origin; rasterized on first use. Null when it can't be made. Main thread only.
+        const GlyphMetrics* GetOutline(const GlyphMetrics& glyph, float radius) const;
         // 0 when the font has no glyph for the codepoint.
         uint32_t GetGlyphIndex(uint32_t codepoint) const;
         // The glyph's name in the font (post/CFF table), for diagnostics and tests; empty when it has none.
@@ -187,6 +194,7 @@ namespace Funke {
 
         std::unique_ptr<FontAsyncBakeState> m_AsyncBake;
         mutable std::unique_ptr<FontUnicodeCache> m_UnicodeCache;
+        mutable std::unique_ptr<FontUnicodeCache> m_OutlineCache;
         mutable std::unique_ptr<FontShaping> m_Shaping;
         FontShaping& GetShaping() const;
         void ShapeText(std::string_view text, TextDirection direction, ShapedText& out) const;

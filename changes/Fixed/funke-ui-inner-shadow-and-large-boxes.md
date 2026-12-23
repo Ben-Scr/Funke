@@ -1,0 +1,1 @@
+- Funke.UI inner shadows show along every edge of a box, not only in its rounded corners. Boxes over 4096 pixels wide or tall with separate corner radii, gradient stops, inner shadows, or dashed or gradient borders are drawn instead of vanishing.

@@ -6,7 +6,7 @@ public readonly struct Ray
     public Ray(Vector3 origin, Vector3 direction)
     {
         Origin = origin;
-        Direction = direction.LengthSquared() > 0f ? direction.Normalized() : new Vector3(0f, 0f, -1f);
+        Direction = Vector3.TryNormalize(direction, out Vector3 unit) ? unit : new Vector3(0f, 0f, -1f);
     }
 
     public Vector3 Origin { get; }

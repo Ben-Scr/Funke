@@ -50,6 +50,8 @@ namespace Funke {
 		// 2D: the entities whose colliders touched, on Self's side and on Other's (a child collider of a compound
 		// body, else Self/Other themselves).
 		uint64_t SelfCollider = 0, OtherCollider = 0;
+		// 3D: velocity of Other relative to Self when the contact began, before the impact.
+		float RelativeVelocityX = 0, RelativeVelocityY = 0, RelativeVelocityZ = 0;
 	};
 
 	// Reads one field of a managed component for a host that mirrors C# components (schema from ScriptCore).

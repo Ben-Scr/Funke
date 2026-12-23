@@ -56,8 +56,8 @@ public sealed class TableColumn<T>
 
 /// <summary>
 /// A table with a header row: columns sort with a click on their header and resize at its right edge; rows are chosen
-/// with a click (MultiSelect toggles them) and opened with a double click. Only the visible rows are built, so tables of
-/// any length scroll smoothly; wide tables scroll sideways with the header. Build it inside a WidgetView's Build, pass
+/// with a click (MultiSelect toggles them) and opened with a double click. Only the visible rows are built, so long
+/// tables scroll smoothly (up to 10 million units high, 250,000 rows of 40); wide tables scroll sideways with the header. Build it inside a WidgetView's Build, pass
 /// every event to HandleEvent, call Update every frame and rebuild when Changed fires. It uses the widget keys from
 /// <c>firstId</c> up to <c>firstId + 2^32</c>.
 /// </summary>
@@ -195,29 +195,61 @@ public sealed class DataTable<T>
         var column = sortKey is null ? null : columns.Find(c => c.Key == sortKey);
         if (column is not null)
         {
-            var compare = column.Compare ?? ((a, b) => CompareText(column.Text(a), column.Text(b)));
+            var compare = column.Compare;
+            var cells = compare is null ? SortCells(rows.Select(column.Text).ToList()) : null;
             // A stable sort keeps equal rows in their original order.
             var ordered = rows.Select((row, index) => (row, index)).ToList();
             ordered.Sort((a, b) =>
             {
-                int order = compare(a.row, b.row);
+                int order = compare is null ? CompareCells(cells![a.index], cells[b.index]) : compare(a.row, b.row);
                 if (descending) order = -order;
                 return order != 0 ? order : a.index.CompareTo(b.index);
             });
             rows.Clear();
             rows.AddRange(ordered.Select(o => o.row));
         }
-        selected.RemoveWhere(row => !rows.Contains(row));
-        if (Selected is not null && !selected.Contains(Selected)) Selected = selected.LastOrDefault();
+        // A press or drag of a row does not carry over to whichever row is at its place now.
+        pressRow = -1;
+        dragLost = dragRow >= 0;
+        bool chosen = Selected is not null;
+        Deselect(row => !rows.Contains(row));
+        if (chosen && !selected.Contains(Selected!))
+        {
+            Selected = selected.LastOrDefault();
+            SelectionChanged?.Invoke(Selected);
+        }
         Changed?.Invoke();
     }
 
-    private static int CompareText(string a, string b)
+    // A set that only grows since it was cleared lists its items in the order they were added, so the last one is the
+    // last chosen; removing in place would lose that.
+    private void Deselect(Predicate<T> gone)
     {
-        if (double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double x) &&
-            double.TryParse(b, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double y))
-            return x.CompareTo(y);
-        return string.Compare(a, b, StringComparison.CurrentCultureIgnoreCase);
+        var kept = selected.Where(row => !gone(row)).ToList();
+        if (kept.Count == selected.Count) return;
+        selected.Clear();
+        selected.UnionWith(kept);
+    }
+
+    // A column's cells as numbers where they are numbers, read the way that suits more of them: with a point, or as the
+    // user's language writes them ("1.234,5").
+    private static List<(string Text, double? Number)> SortCells(List<string> texts)
+    {
+        double? Read(string text, bool invariant) => double.TryParse(text,
+            invariant ? System.Globalization.NumberStyles.Float : System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands,
+            invariant ? System.Globalization.CultureInfo.InvariantCulture : System.Globalization.CultureInfo.CurrentCulture, out double number) ? number : null;
+        bool point = texts.Count(t => Read(t, true) is not null) >= texts.Count(t => Read(t, false) is not null);
+        return texts.ConvertAll(t => (t, Read(t, point)));
+    }
+
+    // Numbers by value; texts around them, on the side of the digits where they sort.
+    private static int CompareCells((string Text, double? Number) a, (string Text, double? Number) b)
+    {
+        static int Side((string Text, double? Number) cell) =>
+            cell.Number is not null ? 0 : string.Compare(cell.Text, "0", StringComparison.CurrentCultureIgnoreCase) < 0 ? -1 : 1;
+        int left = Side(a), right = Side(b);
+        if (left != right) return left.CompareTo(right);
+        return left == 0 ? a.Number!.Value.CompareTo(b.Number!.Value) : string.Compare(a.Text, b.Text, StringComparison.CurrentCultureIgnoreCase);
     }
 
     private ulong Root => first;
@@ -235,7 +267,7 @@ public sealed class DataTable<T>
     private float Layout()
     {
         var shown = columns.Where(c => !c.Hidden).ToList();
-        float fixedWidth = shown.Where(c => c.Width > 0).Sum(c => c.Width);
+        float fixedWidth = shown.Where(c => c.Width > 0).Sum(c => Math.Max(c.MinWidth, c.Width));
         int fills = shown.Count(c => c.Width <= 0);
         float share = fills == 0 ? 0 : Math.Max(0, viewportWidth - fixedWidth) / fills;
         float total = 0;
@@ -375,7 +407,27 @@ public sealed class DataTable<T>
             (viewportWidth, viewportHeight) = (area.Width, area.Height);
             Changed?.Invoke();
         }
+        // The release of a row or grip that is gone, or of a disabled table, never comes.
+        if (dragRow >= 0 && (dragLost || !enabled || readOnly || !Ui.Exists(canvas, Row(dragRow)))) EndDrag(canvas, false);
+        if (resizing is { } held && (!enabled || readOnly || !Ui.Exists(canvas, Grip(held.Column))))
+        {
+            resizing = null;
+            Changed?.Invoke();
+        }
+        if (!Ui.Exists(canvas, Body)) bodyGone = true;
+        else if (canvas.TryGetBounds(Body, out _) && canvas.TryGetScroll(Body, out var scroll))
+        {
+            // A body that left the tree (an empty table, a hidden tab) starts over at the top: back to its place.
+            if (bodyGone && scroll.Offset != offset) canvas.SetScroll(Body, offset);
+            else if (scroll.Offset != offset)
+            {
+                offset = scroll.Offset;
+                if ((int)(offset / RowHeight) != firstShown) Changed?.Invoke();
+            }
+            bodyGone = false;
+        }
     }
+    private bool bodyGone = true;
 
     private int RowOf(ulong id) => id >= Row(0) && id < Row(0) + (ulong)rows.Count ? (int)(id - Row(0)) : -1;
 
@@ -384,6 +436,14 @@ public sealed class DataTable<T>
         if (id < first + k_Cells || id >= first + k_Range) return -1;
         int index = (int)((id - first - k_Cells) / (k_MaxColumns * k_KeysPerCell));
         return index < rows.Count ? index : -1;
+    }
+
+    // The row a point lies on, whichever of its parts is in front there.
+    private int RowAt(ulong id)
+    {
+        if (RowOf(id) is >= 0 and var row) return row;
+        if (id >= Line(0, 0) && id < Line(rows.Count, 0)) return (int)((id - Line(0, 0)) / 2);
+        return RowOfCell(id);
     }
 
     private int ColumnOf(ulong id, ulong part)
@@ -395,6 +455,7 @@ public sealed class DataTable<T>
 
     private int pressRow = -1, dragRow = -1, dragTarget = -1;
     private float pressY;
+    private bool dragLost;
 
     // Rows between the dragged row's place and its target move one row toward the gap; the others go back.
     private void ShiftRows(WidgetCanvas canvas)
@@ -411,15 +472,16 @@ public sealed class DataTable<T>
     {
         int from = dragRow, to = dragTarget;
         dragRow = dragTarget = pressRow = -1;
+        dragLost = false;
         for (int j = firstShown; j < Math.Min(rows.Count, firstShown + 64); ++j)
             if (Ui.Exists(canvas, Row(j)))
                 canvas.Animate(Row(j), new WidgetAnimation { To = new WidgetPose(), Duration = 0, Channels = AnimationChannels.Y });
-        if (drop && from >= 0 && to >= 0 && from != to)
+        if (drop && from >= 0 && to >= 0 && from != to && from < rows.Count && to < rows.Count)
         {
             var item = rows[from];
-            if (source is IList<T> { IsReadOnly: false } list && sortKey is null)
+            if (source is IList<T> { IsReadOnly: false } list && sortKey is null && from < list.Count)
             {
-                list.RemoveAt(list.IndexOf(item));
+                list.RemoveAt(from);
                 list.Insert(Math.Min(to, list.Count), item);
                 Refresh();
             }
@@ -443,6 +505,7 @@ public sealed class DataTable<T>
         switch (e.Type)
         {
             case EventType.PointerDown when row >= 0 && Reorderable && sortKey is null && !readOnly:
+                if (dragRow >= 0) EndDrag(canvas, false);
                 pressRow = row;
                 pressY = e.Y;
                 return true;
@@ -515,7 +578,7 @@ public sealed class DataTable<T>
                 }
                 if (MultiSelect && selected.Contains(item))
                 {
-                    selected.Remove(item);
+                    Deselect(r => selected.Comparer.Equals(r, item));
                     Selected = selected.LastOrDefault();
                     SelectionChanged?.Invoke(Selected);
                     Changed?.Invoke();
@@ -523,9 +586,9 @@ public sealed class DataTable<T>
                 else Select(item, MultiSelect);
                 return true;
             }
-            case EventType.ContextMenu when row >= 0 || RowOfCell(e.Id) >= 0:
+            case EventType.ContextMenu when RowAt(e.Id) >= 0:
             {
-                var item = rows[row >= 0 ? row : RowOfCell(e.Id)];
+                var item = rows[RowAt(e.Id)];
                 if (!selected.Contains(item)) Select(item);
                 RowContextMenu?.Invoke(item, e.X, e.Y);
                 return true;

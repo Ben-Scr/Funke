@@ -25,6 +25,7 @@
 #include "Scene/ComponentInfo.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include "Serialization/SceneSerializer.hpp"
+#include "Systems/AudioUpdateSystem.hpp"
 
 #include <memory>
 #include <string>
@@ -164,7 +165,7 @@ namespace Funke {
 #if FUNKE_WITH_3D
 				if (auto* particles = registry.try_get<ParticleSystem3DComponent>(entity)) particles->PlayOnAwakeIfEnabled();
 #endif
-				if (auto* audio = registry.try_get<AudioSourceComponent>(entity)) audio->PlayOnAwakeIfEnabled();
+				if (auto* audio = registry.try_get<AudioSourceComponent>(entity)) AudioUpdateSystem::PlayOnAwake(registry, entity, *audio);
 			}
 
 			if (auto* hierarchy = registry.try_get<HierarchyComponent>(entity)) {

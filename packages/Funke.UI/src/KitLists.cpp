@@ -303,7 +303,13 @@ namespace Funke::UI::Kit {
 			row.Radius = -1;
 			row.Background = chosen ? SelectionColor : (i % 2) && !EditorLayout ? AltRowColor : k_Clear;
 			row.Options = chosen ? uint32_t(Selected) : 0u;
-			ui.Add(row, {}, e.Message, EditorLayout ? std::string_view(e.Message).substr(0, 2048) : std::string_view{});
+			std::string_view hint = EditorLayout ? std::string_view(e.Message) : std::string_view{};
+			if (hint.size() > 2048) {
+				size_t end = 2048;
+				while (end > 0 && (uint8_t(hint[end]) & 0xc0) == 0x80) --end;
+				hint = hint.substr(0, end);
+			}
+			ui.Add(row, {}, e.Message, hint);
 			const Key line = PartKey(i, 0);
 			Widget content = Make(line, Kind::Row, row.Id);
 			content.WidthPercent = content.HeightPercent = 100;

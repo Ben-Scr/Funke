@@ -90,7 +90,7 @@ A manually assembled host folder also needs the normal postbuild `FunkeAssets` a
 
 ## Optional PCH measurements
 
-The default remains **OFF**. The following Windows Release measurements used Visual Studio 17 2022, the same machine and SDK, and four translation units (three scripts plus bootstrap). Each scenario ran once. Initial build excludes CMake configuration and includes PCH creation when enabled. The final column invalidated `NativeScript.hpp`.
+Since December 2026 the default is **ON** for editor builds and **OFF** for exports; sources where it could change the result are skipped (see [Scripting](Scripting.md)). The following Windows Release measurements used Visual Studio 17 2022, the same machine and SDK, and four translation units (three scripts plus bootstrap). Each scenario ran once. Initial build excludes CMake configuration and includes PCH creation when enabled. The final column invalidated `NativeScript.hpp`.
 
 | Include strategy | Initial build | One script edited | Public header changed |
 |---|---:|---:|---:|
@@ -98,7 +98,7 @@ The default remains **OFF**. The following Windows Release measurements used Vis
 | Umbrella, PCH off | 4.927 s | 4.299 s | 4.477 s |
 | Umbrella, PCH on | 4.825 s | 1.147 s | 4.550 s |
 
-PCH substantially reduced the single-script rebuild in this sample, with no benefit after header invalidation. Single runs and concurrent machine activity do not establish a general speedup. These are compilation measurements, not gameplay-performance measurements. Keeping PCH opt-in preserves per-source macro and PCH-exception behavior. Use the driver's `--benchmark` option and fresh output directories to repeat the comparison.
+PCH substantially reduced the single-script rebuild in this sample, with no benefit after header invalidation. Single runs and concurrent machine activity do not establish a general speedup. These are compilation measurements, not gameplay-performance measurements. Skipping sources that define macros before the SDK include preserves their behavior. Use the driver's `--benchmark` option and fresh output directories to repeat the comparison.
 
 ## Recorded local verification: 9 November 2026
 

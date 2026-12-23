@@ -445,6 +445,16 @@ namespace Funke::WebGPUSpriteResources {
 		// Negative: 1 marks a UI arc. A float holds every 24-bit tag exactly.
 		dst.Rot[3] = -static_cast<float>(src.SurfaceTag & SceneSurface2D::k_MaxTag);
 		std::memcpy(dst.Uv, &src.UvRect, sizeof(dst.Uv));
+		if (src.Arc.HalfWidth > 0.0f) {
+			// Arcs have no texture: the UV and shear slots carry their shape. A float holds 24 bits exactly.
+			dst.Rot[1] = static_cast<float>(src.Arc.EndColor >> 8);
+			dst.Rot[2] = std::round(static_cast<float>(src.Arc.EndColor & 255u) * src.Arc.EndAlpha) + std::clamp(src.Arc.Lead, 0.0f, 0.999f);
+			dst.Rot[3] = 1.0f;
+			dst.Uv[0] = src.Arc.Radius;
+			dst.Uv[1] = src.Arc.HalfWidth;
+			dst.Uv[2] = src.Arc.Sweep;
+			dst.Uv[3] = src.Arc.Span;
+		}
 		if (src.HasTextureMask) {
 			const float maskWidth = src.MaskRectMax.x - src.MaskRectMin.x;
 			const float maskHeight = src.MaskRectMax.y - src.MaskRectMin.y;

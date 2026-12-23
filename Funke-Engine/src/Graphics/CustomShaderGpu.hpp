@@ -57,6 +57,9 @@ namespace Funke {
 			uint32_t targetWidth, uint32_t targetHeight);
 		// Dawn applies every WriteBuffer of a submit before its passes: flush between passes that need different globals.
 		void WriteGlobals(const ShaderGlobals& globals);
+		// Submits first when passes of this submit use other globals. Call before taking the frame encoder.
+		void FlushForGlobals(const ShaderGlobals& globals);
+		bool AreGlobalsInUse() const;
 
 		wgpu::BindGroupLayout GetLayout(const ShaderDescription& description);
 		// material may be null (defaults only). Writes the property block when its bytes changed.
@@ -82,6 +85,8 @@ namespace Funke {
 		TextureHandle GetDefaultTexture(ShaderDefaultTexture type);
 
 		wgpu::Buffer m_GlobalsBuffer;
+		ShaderGlobals m_Globals;
+		uint64_t m_GlobalsSerial = UINT64_MAX;
 		std::unordered_map<uint32_t, wgpu::BindGroupLayout> m_Layouts;
 		std::unordered_map<uint64_t, GroupEntry> m_Groups;
 		std::chrono::steady_clock::time_point m_NextGroupPurge{};

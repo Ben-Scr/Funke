@@ -5,6 +5,7 @@
 #include "Components/Graphics/LightProbeVolumeComponent.hpp"
 #include "Components/Tags.hpp"
 #include "Core/Time.hpp"
+#include "Graphics/Frustum.hpp"
 #include "Graphics/RenderApi.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Scene/EditorVisibility.hpp"
@@ -137,64 +138,81 @@ fn blocker(layer: i32, d: vec3<i32>) -> u32 {
 	return u32(nearest * 254.0 / 1.5 + 0.5);
 }
 
-@compute @workgroup_size(1)
-fn cs_probe(@builtin(workgroup_id) id: vec3<u32>) {
+// Every invocation gathers its share of the 6 * SIZE * SIZE texels, then the shares are added up.
+const LANES: u32 = 64u;
+const TEXELS: u32 = 1536u;
+struct ProbeShare { light: array<vec4<f32>, 6>, weights: array<f32, 6>, solid: f32, all: f32 };
+var<workgroup> shares: array<ProbeShare, 64>;
+var<workgroup> skies: array<u32, 6>;
+
+@compute @workgroup_size(64)
+fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
 	let layer = i32(id.x) * 6;
-	var light: array<vec3<f32>, 6>;
-	var sky: array<f32, 6>;
+	var light: array<vec4<f32>, 6>;  // a = visible sky
 	var weights: array<f32, 6>;
 	var solid = 0.0;
 	var all = 0.0;
-	for (var face = 0; face < 6; face++) {
+	for (var texel = lane; texel < TEXELS; texel += LANES) {
+		let face = i32(texel >> 8u);
+		let x = i32(texel & 15u);
+		let y = i32((texel >> 4u) & 15u);
 		let forward = faceForward(face);
 		let up = faceUp(face);
 		let right = cross(forward, up);
-		for (var y = 0; y < SIZE; y++) {
-			for (var x = 0; x < SIZE; x++) {
-				let p = (vec2<f32>(f32(x), f32(y)) + vec2<f32>(0.5)) * 2.0 / f32(SIZE) - vec2<f32>(1.0);
-				let lengthSq = 1.0 + dot(p, p);
-				let angle = 1.0 / (lengthSq * sqrt(lengthSq));
-				let d = (forward + right * p.x - up * p.y) * inverseSqrt(lengthSq);
-				let distance = textureLoad(faceDistance, vec2<i32>(x, y), layer + face, 0).r;
-				var radiance = vec3<f32>(0.0);
-				var open = 0.0;
-				if (distance == 0.0) {
-					radiance = skyLight(d);
-					open = 1.0;
-				}
-				else if (distance > 0.0) {
-					radiance = clamp(textureLoad(faceColor, vec2<i32>(x, y), layer + face, 0).rgb, vec3<f32>(0.0), vec3<f32>(200.0));
-				}
-				else { solid += angle; }
-				all += angle;
-				for (var axis = 0; axis < 6; axis++) {
-					let share = angle * max(dot(d, faceForward(axis)), 0.0);
-					light[axis] += radiance * share;
-					sky[axis] += open * share;
-					weights[axis] += share;
-				}
-			}
+		let p = (vec2<f32>(f32(x), f32(y)) + vec2<f32>(0.5)) * 2.0 / f32(SIZE) - vec2<f32>(1.0);
+		let lengthSq = 1.0 + dot(p, p);
+		let angle = 1.0 / (lengthSq * sqrt(lengthSq));
+		let d = (forward + right * p.x - up * p.y) * inverseSqrt(lengthSq);
+		let distance = textureLoad(faceDistance, vec2<i32>(x, y), layer + face, 0).r;
+		var radiance = vec4<f32>(0.0);
+		if (distance == 0.0) {
+			radiance = vec4<f32>(skyLight(d), 1.0);
+		}
+		else if (distance > 0.0) {
+			radiance = vec4<f32>(clamp(textureLoad(faceColor, vec2<i32>(x, y), layer + face, 0).rgb, vec3<f32>(0.0), vec3<f32>(200.0)), 0.0);
+		}
+		else { solid += angle; }
+		all += angle;
+		for (var axis = 0; axis < 6; axis++) {
+			let share = angle * max(dot(d, faceForward(axis)), 0.0);
+			light[axis] += radiance * share;
+			weights[axis] += share;
 		}
 	}
+	shares[lane] = ProbeShare(light, weights, solid, all);
 	let base = HEADER + filterParams.probes[id.x].x * 16u;
 	let known = (volume[base + 14u] >> 16u) & 255u;
-	let share = select(1.0, filterParams.cell.w, known == 255u);
-	var states: array<u32, 2>;
-	for (var axis = 0u; axis < 6u; axis++) {
-		volume[base + axis] = packLight(mix(unpackLight(volume[base + axis]), light[axis] / weights[axis], share));
-		states[axis >> 2u] |= u32(clamp(sky[axis] / weights[axis], 0.0, 1.0) * 255.0 + 0.5) << ((axis & 3u) * 8u);
+	workgroupBarrier();
+
+	let blend = select(1.0, filterParams.cell.w, known == 255u);
+	if (lane < 6u) {
+		var sum = vec4<f32>(0.0);
+		var weight = 0.0;
+		for (var i = 0u; i < LANES; i++) {
+			sum += shares[i].light[lane];
+			weight += shares[i].weights[lane];
+		}
+		volume[base + lane] = packLight(mix(unpackLight(volume[base + lane]), sum.rgb / weight, blend));
+		skies[lane] = u32(clamp(sum.a / weight, 0.0, 1.0) * 255.0 + 0.5);
 	}
-	var distances: array<u32, 7>;
-	for (var i = 0; i < 27; i++) {
-		if (i == 13) { continue; }
-		let d = vec3<i32>(i % 3 - 1, (i / 3) % 3 - 1, i / 9 - 1);
-		distances[i >> 2u] |= blocker(layer, d) << (u32(i & 3) * 8u);
+	if (lane < 7u) {
+		var packed = 0u;
+		for (var i = lane * 4u; i < min(lane * 4u + 4u, 27u); i++) {
+			if (i == 13u) { continue; }
+			let n = i32(i);
+			packed |= blocker(layer, vec3<i32>(n % 3 - 1, (n / 3) % 3 - 1, n / 9 - 1)) << ((i & 3u) * 8u);
+		}
+		volume[base + 6u + lane] = packed;
 	}
-	for (var i = 0u; i < 7u; i++) { volume[base + 6u + i] = distances[i]; }
+	workgroupBarrier();
+	if (lane != 0u) { return; }
+	for (var i = 1u; i < LANES; i++) {
+		solid += shares[i].solid;
+		all += shares[i].all;
+	}
+	volume[base + 13u] = skies[0] | (skies[1] << 8u) | (skies[2] << 16u) | (skies[3] << 24u);
 	// Inside a solid object: its light must not reach the surfaces around it.
-	states[1] |= select(255u, 128u, solid > all * 0.25) << 16u;
-	volume[base + 13u] = states[0];
-	volume[base + 14u] = states[1];
+	volume[base + 14u] = skies[4] | (skies[5] << 8u) | (select(255u, 128u, solid > all * 0.25) << 16u);
 }
 )WGSL";
 
@@ -247,7 +265,7 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>) {
 
 	bool Renderer3D::GpuState::EnsureLightProbeCapture(wgpu::Device device) {
 		if (!LightProbePipeline) {
-			if (LightVolumesAttempted || !AoModule || !AoViewLayout || !EnvironmentFiltersReady) return false;
+			if (LightVolumesAttempted || !AoModule || !AoViewLayout || !EnsureEnvironmentFilters()) return false;
 			LightVolumesAttempted = true;
 			wgpu::ShaderSourceWGSL source{};
 			source.code = k_FilterWGSL;
@@ -326,8 +344,6 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>) {
 		LightProbeDistanceFaces.clear();
 		LightProbeGroup = nullptr;
 		LightProbeGroupEnvironment = nullptr;
-		LightProbeColorPass = {};
-		LightProbeDistancePass = {};
 		LightVolumeTargets.Clear();
 	}
 
@@ -371,28 +387,6 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>) {
 		}
 		CollectPrepassDraws(device, batches, frameGroup, LightProbeViewGroup, true, distance);
 
-		// Every face replays the same draws: record them once, and keep the recording while the scene stays the same.
-		auto record = [&](RecordedPass& pass, std::vector<BundleDraw>& draws, std::initializer_list<wgpu::TextureFormat> formats,
-			wgpu::TextureFormat depthFormat) {
-			if (pass.Bundle && pass.Instances == InstanceBuffer.Get() && pass.Signature == draws) return;
-			pass = {};
-			wgpu::RenderBundleEncoderDescriptor desc{};
-			desc.label = "renderer3d-light-probe-draws";
-			desc.colorFormatCount = formats.size();
-			desc.colorFormats = formats.begin();
-			desc.depthStencilFormat = depthFormat;
-			desc.sampleCount = 1;
-			wgpu::RenderBundleEncoder recorder = device.CreateRenderBundleEncoder(&desc);
-			if (!recorder) return;
-			EncodeBundleDraws(RecordedDrawEncoder{ recorder.Get() }, { InstanceBuffer.Get(), *formats.begin(), depthFormat, 1 }, draws);
-			pass.Bundle = recorder.Finish();
-			pass.Instances = InstanceBuffer.Get();
-			pass.Signature = std::move(draws);
-		};
-		const uint32_t draws = static_cast<uint32_t>(color.size() + distance.size());
-		record(LightProbeColorPass, color, { k_ColorFormat }, k_DepthFormat);
-		record(LightProbeDistancePass, distance, { k_DistanceFormat, k_NormalFormat }, k_DistanceDepthFormat);
-
 		const uint32_t faces = static_cast<uint32_t>(capture.Positions.size()) * 6;
 		std::vector<std::byte> upload(faces * k_FaceStride);
 		const glm::mat4 projection = glm::perspectiveRH_ZO(glm::radians(90.0f), 1.0f, 0.05f, capture.FarPlane);
@@ -413,7 +407,42 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>) {
 		}
 		device.GetQueue().WriteBuffer(LightProbeFaceBuffer, 0, upload.data(), upload.size());
 
+		// The faces of a probe share the scene, so each draws only the instances its own quarter of the view can hold.
+		const size_t itemCount = std::min(opaqueEnd, DrawItems.size());
+		std::vector<uint8_t> seenBy(itemCount);
+		std::vector<BundleDraw> visible;
+		const glm::mat3 toBox = glm::transpose(glm::mat3(capture.Axes));
+		const glm::mat3 toBoxSize(glm::abs(toBox[0]), glm::abs(toBox[1]), glm::abs(toBox[2]));
+		uint32_t issued = 0;
+		auto drawFace = [&](const wgpu::RenderPassEncoder& pass, const std::vector<BundleDraw>& draws, uint32_t side,
+			wgpu::TextureFormat colorFormat, wgpu::TextureFormat depthFormat) {
+			visible.clear();
+			for (const BundleDraw& draw : draws) {
+				const uint32_t end = draw.FirstInstance + draw.InstanceCount;
+				for (uint32_t i = draw.FirstInstance; i < end;) {
+					if (!(seenBy[i] >> side & 1)) { ++i; continue; }
+					BundleDraw run = draw;
+					run.FirstInstance = i;
+					// A few unseen instances cost less than another draw.
+					uint32_t last = i;
+					for (uint32_t next = i + 1; next < end && next - last <= 4; ++next) if (seenBy[next] >> side & 1) last = next;
+					run.InstanceCount = last - i + 1;
+					visible.push_back(run);
+					i = last + 1;
+				}
+			}
+			EncodeBundleDraws(DirectDrawEncoder{ pass.Get() }, { InstanceBuffer.Get(), colorFormat, depthFormat, 1 }, visible);
+			issued += static_cast<uint32_t>(visible.size());
+		};
 		for (uint32_t face = 0; face < faces; ++face) {
+			const uint32_t side = face % 6;
+			if (side == 0) {
+				const glm::vec3 eye = glm::vec3(capture.Positions[face / 6] - glm::dvec3(frame.WorldOrigin));
+				for (size_t i = 0; i < itemCount; ++i) {
+					const LightProbeBox& box = LightProbeBounds[DrawItems[i].Instance];
+					seenBy[i] = std::isinf(box.Extent.x) ? 0x3F : GetCubeFacesSeeingBox(toBox * (box.Center - eye), toBoxSize * box.Extent, capture.FarPlane);
+				}
+			}
 			encoder.CopyBufferToBuffer(LightProbeFaceBuffer, face * k_FaceStride, FrameUniformBuffer, 0, sizeof(FrameUniforms));
 			encoder.CopyBufferToBuffer(LightProbeFaceBuffer, face * k_FaceStride + sizeof(FrameUniforms), LightProbeViewBuffer, 0, sizeof(ProbeViewUniforms));
 			wgpu::RenderPassColorAttachment colors[2] = {};
@@ -438,7 +467,7 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>) {
 			desc.label = "renderer3d-light-probe-distance";
 			GpuPassTrace distanceTrace(encoder, desc);
 			wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&desc);
-			if (LightProbeDistancePass.Bundle) pass.ExecuteBundles(1, &LightProbeDistancePass.Bundle);
+			drawFace(pass, distance, side, k_DistanceFormat, k_DistanceDepthFormat);
 			pass.End();
 			distanceTrace.Resolve();
 
@@ -451,12 +480,12 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>) {
 			desc.timestampWrites = nullptr;
 			GpuPassTrace colorTrace(encoder, desc);
 			pass = encoder.BeginRenderPass(&desc);
-			if (LightProbeColorPass.Bundle) pass.ExecuteBundles(1, &LightProbeColorPass.Bundle);
+			drawFace(pass, color, side, k_ColorFormat, k_DepthFormat);
 			pass.End();
 			colorTrace.Resolve();
 		}
 		capture.Drawn = true;
-		return draws * faces;
+		return issued;
 	}
 
 	bool Renderer3D::GpuState::FilterLightProbes(wgpu::Device device, const LightProbeCapture& capture, const Camera3DEnvironment& environment) {
@@ -721,7 +750,7 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>) {
 		auto& entry = gpu.LightVolumes[due->Slot];
 		if (gpu.LightVolumeStepFrame == frame && entry.Settled) return;
 		if (!gpu.EnsureLightProbeCapture(device)) return;
-		const auto caller = WebGPUBackend::BeginRenderToCurrentTarget();
+		const auto caller = WebGPUBackend::BeginRenderToCurrentTarget(true);
 		Framebuffer* target = caller.Valid
 			? gpu.LightVolumeTargets.Acquire({ static_cast<int>(k_FaceSize), static_cast<int>(k_FaceSize), TextureFormat::RGBA16F, 1, true }) : nullptr;
 		if (!target) return;

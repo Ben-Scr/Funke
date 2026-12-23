@@ -37,6 +37,34 @@ namespace Funke {
 			});
 	}
 
+	void PipelineBatch::Add(const wgpu::Device& device, const wgpu::RenderPipelineDescriptor& descriptor, wgpu::RenderPipeline& out) {
+		if (!IsSupported()) {
+			out = device.CreateRenderPipeline(&descriptor);
+			return;
+		}
+		Add(device, descriptor, [&out, label = ToString(descriptor.label)](wgpu::RenderPipeline pipeline, const std::string& error) {
+			if (!pipeline) FNK_CORE_ERROR_TAG("WebGPUApi", "Pipeline '{}' could not be created: {}", label, error);
+			out = std::move(pipeline);
+		});
+	}
+
+	void PipelineBatch::Add(const wgpu::Device& device, const wgpu::ComputePipelineDescriptor& descriptor, wgpu::ComputePipeline& out) {
+		if (!IsSupported()) {
+			out = device.CreateComputePipeline(&descriptor);
+			return;
+		}
+		Entry& entry = m_Entries.emplace_back();
+		entry.ComputeOut = &out;
+		entry.Done = [label = ToString(descriptor.label)](wgpu::RenderPipeline, const std::string& error) {
+			if (!error.empty()) FNK_CORE_ERROR_TAG("WebGPUApi", "Pipeline '{}' could not be created: {}", label, error);
+		};
+		entry.Future = device.CreateComputePipelineAsync(&descriptor, wgpu::CallbackMode::WaitAnyOnly,
+			[&entry](wgpu::CreatePipelineAsyncStatus status, wgpu::ComputePipeline pipeline, wgpu::StringView message) {
+				if (status == wgpu::CreatePipelineAsyncStatus::Success) entry.Compute = std::move(pipeline);
+				else if (entry.Error = ToString(message); entry.Error.empty()) entry.Error = "unknown error";
+			});
+	}
+
 	void PipelineBatch::Finish() {
 		if (m_Entries.empty()) return;
 		FUNKE_PROFILE_SCOPE("PipelineBatch.Finish");
@@ -44,6 +72,7 @@ namespace Funke {
 		for (Entry& entry : m_Entries) {
 			wgpu::FutureWaitInfo wait{ entry.Future };
 			instance.WaitAny(1, &wait, UINT64_MAX);
+			if (entry.ComputeOut) *entry.ComputeOut = std::move(entry.Compute);
 			entry.Done(std::move(entry.Pipeline), entry.Error);
 		}
 		m_Entries.clear();

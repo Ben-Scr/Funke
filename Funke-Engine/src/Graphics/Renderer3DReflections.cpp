@@ -199,7 +199,7 @@ namespace Funke {
 		Camera3DView mirror;
 		if (!MakePlanarReflectionView(view, glm::dvec3(world[3]), glm::vec3(world[1]), settings.ClipOffset, mirror)) return;
 
-		const auto caller = WebGPUBackend::BeginRenderToCurrentTarget();
+		const auto caller = WebGPUBackend::BeginRenderToCurrentTarget(true);
 		if (!caller.Valid) return;
 		uint32_t vx = 0, vy = 0, vw = caller.Width, vh = caller.Height;
 		const bool hadViewport = WebGPUBackend::GetCachedViewport(vx, vy, vw, vh);

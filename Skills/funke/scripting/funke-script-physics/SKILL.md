@@ -118,7 +118,7 @@ public class Walker : EntityScript
 - Colliders: `BoxCollider3D` (`Size`), `SphereCollider3D`, `CapsuleCollider3D`, `MeshCollider3D` (`Convex` for dynamic bodies); shared `Center`, `IsTrigger`, `Friction`, `Bounciness`.
 - `CharacterController3D`: `Move(velocity)`, `Jump(speed)`, `IsGrounded`, `IsOnSteepGround`, `Velocity`, `GroundNormal`, `MaxSlope`, `StepHeight`, `HasBody` (raycasts, triggers and other controllers meet it; ignore its entity in its own queries), `PushStrength` (newtons against dynamic bodies). Use it for characters instead of a dynamic body.
 - Queries: `Raycast(origin, direction, out hit, maxDistance)` and overloads with `PhysicsLayer` or `QueryFilter3D`; `SphereCast`, `CapsuleCast`, `BoxCast`; `CheckSphere`, `CheckBox`, `CheckCapsule`; `OverlapSphere/Box/Capsule(…, Span<OverlapHit3D> results)` and the `…All` casts fill a span you supply and return a `QueryResult3D` with `Count` and `Overflowed`.
-- `Collision3D`: `Self`, `Other`, `ContactPoint`, `Normal`, `IsTrigger`.
+- `Collision3D`: `Self`, `Other`, `ContactPoint`, `Normal`, `RelativeVelocity` (linear velocity of `Other` minus `Self` before the impact), `IsTrigger`.
 
 ## Joints
 
@@ -128,6 +128,7 @@ public class Walker : EntityScript
 
 - Physics code runs in `OnFixedUpdate` with `Time.FixedDeltaTime`. Input edges are latched in `OnUpdate`.
 - Gravity: `Physics2D.Gravity`, `Physics3D.Gravity`.
+- Collision callbacks run after the step, so `LinearVelocity` is already the speed after the impact: a light body hit by a heavy one moves about as fast as it. For impact speed in 3D use `Vector3.Dot(collision.RelativeVelocity, collision.Normal)` (positive when they collide); in 2D store the velocity in `OnFixedUpdate` and compare the stored values.
 - Do not destroy the other entity's body inside a `Stay` callback loop you still iterate; destroying in `Enter` is fine.
 - There is no `OnMouseDown` on colliders. Pick with a query (`funke-script-input`).
 - Thousands of bodies: use the batch calls (`funke-script-queries-and-jobs`), or a native system.

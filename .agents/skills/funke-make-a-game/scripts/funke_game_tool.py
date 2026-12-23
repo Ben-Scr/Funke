@@ -12,7 +12,7 @@ Subcommands:
             (rules: funke-game-structure)
   smoke     run Funke-Runtime on the project in the background with an isolated prefs profile (--ci-smoke-test,
             --quit-after or an input script; optional --scene/--screenshot-at/--exec) and check the log
-  build     run Funke-UIEditor --build (the real Build-panel pipeline) and report the result
+  build     run Funke-Editor --build (the real Build-panel pipeline) and report the result
 
 Mirrors the loader rules in Funke-Engine/src/Serialization/SceneSerializerDeserialize.cpp and
 Funke-Engine/src/Assets/AssetRegistry.hpp. Standard library only.
@@ -289,7 +289,7 @@ def funke_assets_dirs(project: Path | None) -> list[Path]:
         cands = [eng / "Funke-Runtime" / "FunkeAssets"]
         # built binaries carry the full shipped set even when the source folder is mid-change
         for cfg in ("Release", "Debug", "Dist"):
-            for app in ("Funke-Runtime", "Funke-UIEditor"):
+            for app in ("Funke-Runtime", "Funke-Editor"):
                 cands.append(eng / "bin" / f"{cfg}-windows-x86_64" / app / "FunkeAssets")
         dirs += [c for c in cands if c.is_dir()]
     return dirs
@@ -1025,7 +1025,7 @@ def find_editor(arg: str | None) -> Path | None:
     eng = engine_root_from_skill()
     if eng:
         for cfg in ("Dist", "Release", "Debug"):
-            exe = eng / "bin" / f"{cfg}-windows-x86_64" / "Funke-UIEditor" / "Funke-UIEditor.exe"
+            exe = eng / "bin" / f"{cfg}-windows-x86_64" / "Funke-Editor" / "Funke-Editor.exe"
             if exe.is_file():
                 return exe
     return None
@@ -1057,7 +1057,7 @@ def run_and_read_log(exe: Path, args: list[str], timeout: int) -> tuple[int, str
 def build(project: Path, editor_arg: str | None, profile: str | None, output: str | None, timeout: int) -> int:
     editor = find_editor(editor_arg)
     if not editor:
-        print("ERROR editor not found - pass --editor <path to Funke-UIEditor.exe> or set FUNKE_EDITOR_EXE")
+        print("ERROR editor not found - pass --editor <path to Funke-Editor.exe> or set FUNKE_EDITOR_EXE")
         return 2
     args = [f"--project={project}", "--build"]
     if profile:
@@ -1193,9 +1193,9 @@ def main() -> int:
     s.add_argument("--screenshot-at", help="game-time screenshots, e.g. 2s,5s (saved to %%LOCALAPPDATA%%/Funke/Screenshots)")
     s.add_argument("--exec", dest="exec_line", help="console/[DevCommand] line run on the first frame")
     s.add_argument("--timeout", type=int, default=120)
-    bd = sub.add_parser("build", help="Funke-UIEditor --build: real editor build of the project, no clicks")
+    bd = sub.add_parser("build", help="Funke-Editor --build: real editor build of the project, no clicks")
     bd.add_argument("project", nargs="?", default=".")
-    bd.add_argument("--editor", help="path to Funke-UIEditor.exe (default: FUNKE_EDITOR_EXE or the engine's bin/)")
+    bd.add_argument("--editor", help="path to Funke-Editor.exe (default: FUNKE_EDITOR_EXE or the engine's bin/)")
     bd.add_argument("--profile", help="BuildProfiles/<name>.build (default: active, else first Windows)")
     bd.add_argument("--output", help="output folder (default: <project>/Builds/<profile>)")
     bd.add_argument("--timeout", type=int, default=900)

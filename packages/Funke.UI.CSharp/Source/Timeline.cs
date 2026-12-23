@@ -72,10 +72,12 @@ public sealed class Timeline
     public StyleSheet? Styles { get => styles; set { if (styles == value) return; styles = value; Changed?.Invoke(); } }
     private StyleSheet? styles;
     /// <summary>False dims the control and it takes no input.</summary>
-    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; Changed?.Invoke(); } }
+    public bool Enabled { get => enabled; set { if (enabled == value) return; enabled = value; EndInput(); Changed?.Invoke(); } }
     /// <summary>The playhead can be scrubbed and played, clips chosen and the view scrolled and zoomed, but clips stay put.</summary>
-    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; Changed?.Invoke(); } }
+    public bool ReadOnly { get => readOnly; set { if (readOnly == value) return; readOnly = value; EndInput(); Changed?.Invoke(); } }
     private bool enabled = true, readOnly;
+    // A press that is cut off (disabled, or gone from the screen) gets no release.
+    private void EndInput() { fingers = 0; mode = 0; }
     public event Action<double>? PlayheadChanged;
     /// <summary>A clip moved or was trimmed, also while dragged.</summary>
     public event Action<TimelineClip>? ClipChanged;
@@ -211,15 +213,21 @@ public sealed class Timeline
     private uint KeyOf(TimelineClip clip)
     {
         if (clip.Key != 0) return clip.Key;
-        clip.Key = nextKey;
-        nextKey = nextKey >= k_MaxClipKey ? 1 : nextKey + 1;
+        // The clips may come from another timeline and bring their keys along.
+        uint key;
+        do
+        {
+            key = nextKey;
+            nextKey = nextKey >= k_MaxClipKey ? 1 : nextKey + 1;
+        } while (Tracks.Exists(t => t.Clips.Exists(c => c.Key == key)));
+        clip.Key = key;
         return clip.Key;
     }
 
     public string Text(double t)
     {
         if (Format is { } format) return format(t);
-        t = Math.Max(0, t);
+        t = Math.Round(Math.Max(0, t), 2);
         int minutes = (int)(t / 60);
         return $"{minutes}:{(t - minutes * 60).ToString("00.00", CultureInfo.InvariantCulture)}";
     }
@@ -344,7 +352,7 @@ public sealed class Timeline
         // Arrow keys move the playhead, and the chosen clip, through native sliders that draw only their focus ring.
         tree.Add(new(PlayheadInput, Kind.Slider, Area) { Height = RulerHeight, Value = (float)(Duration > 0 ? playhead / Duration : 0), Options = Options.Headless },
             "", UiStrings.Format("timeline.playhead", Text(playhead)));
-        if (selected is not null && !readOnly && TrackOf(selected) is { } owner)
+        if (selected is { Locked: false } && !readOnly && TrackOf(selected) is { Locked: false } owner)
         {
             int t = Tracks.IndexOf(owner);
             tree.Add(new(ClipInput, Kind.Slider, Area)
@@ -400,7 +408,7 @@ public sealed class Timeline
         IconButton(tree, SnapButton, KitIcons.Magnet, UiStrings.Get(Snapping ? "timeline.snapOn" : "timeline.snapOff"), false, false, Snapping);
         IconButton(tree, RippleButton, "M0 0M24 24M3 7H11V17H3ZM14 7H21V17H14ZM8 20.5H16M14 18.5L16 20.5L14 22.5", UiStrings.Get(Ripple ? "timeline.rippleOn" : "timeline.rippleOff"),
             readOnly, false, Ripple);
-        IconButton(tree, DeleteButton, KitIcons.Trash, UiStrings.Get("timeline.deleteClip"), readOnly || selected is null || selected.Locked);
+        IconButton(tree, DeleteButton, KitIcons.Trash, UiStrings.Get("timeline.deleteClip"), readOnly || !CanEdit(selected));
         IconButton(tree, ZoomOut, "M0 0M24 24M10.5 4A6.5 6.5 0 1 1 10.49 4ZM15.5 15.5L20.5 20.5M7.5 10.5H13.5", UiStrings.Get("common.zoomOut"), false);
         IconButton(tree, ZoomIn, "M0 0M24 24M10.5 4A6.5 6.5 0 1 1 10.49 4ZM15.5 15.5L20.5 20.5M10.5 7.5V13.5M7.5 10.5H13.5", UiStrings.Get("common.zoomIn"), false);
         IconButton(tree, FitButton, KitIcons.Fit, UiStrings.Get("timeline.fit"), false);
@@ -426,6 +434,7 @@ public sealed class Timeline
     {
         ArgumentNullException.ThrowIfNull(canvas);
         float dt = Ui.Step(ref lastFrame, seconds);
+        if (!Ui.Exists(canvas, Area)) EndInput();
         if (canvas.TryGetBounds(Area, out var area) && area.Width > 0 && MathF.Abs(area.Width - areaW) > .5f)
         {
             areaW = area.Width;
@@ -454,6 +463,8 @@ public sealed class Timeline
 
     private double lastFrame;
 
+    private bool CanEdit(TimelineClip? clip) => clip is { Locked: false } && TrackOf(clip) is not { Locked: true };
+
     // Where a time snaps to: the ruler's steps, other clips' ends and the playhead, within 8 canvas units.
     private double Snap(double t, TimelineClip? moving)
     {
@@ -469,7 +480,8 @@ public sealed class Timeline
         Try(Duration);
         foreach (var track in Tracks)
             foreach (var c in track.Clips)
-                if (c != moving) { Try(c.Start); Try(c.End); }
+                // Clips that a ripple trim pushes along are no fixed place to snap to.
+                if (c != moving && !(Ripple && mode is 3 or 4 && followers.Exists(f => f.Clip == c))) { Try(c.Start); Try(c.End); }
         if (best != t) return best;
         double step = SnapStep > 0 ? SnapStep : RulerStep / 2;
         double grid = Math.Round(t / step) * step;
@@ -479,8 +491,9 @@ public sealed class Timeline
     // Moves a clip's start so that either end snaps.
     private double SnapMove(double start, double length, TimelineClip clip)
     {
-        double a = Snap(start, clip), b = Snap(start + length, clip) - length;
-        return Math.Abs(a - start) <= Math.Abs(b - start) || b == start ? a : b;
+        double end = start + length, a = Snap(start, clip), b = Snap(end, clip);
+        if (b == end) return a;
+        return a != start && Math.Abs(a - start) <= Math.Abs(b - end) ? a : b - length;
     }
 
     /// <summary>Moves a clip, to another track too; kept within the timeline.</summary>
@@ -578,7 +591,7 @@ public sealed class Timeline
             if (e.Id == PlayButton) Playing = !playing;
             else if (e.Id == SnapButton) { Snapping = !Snapping; Changed?.Invoke(); }
             else if (e.Id == RippleButton && !readOnly) { Ripple = !Ripple; Changed?.Invoke(); }
-            else if (e.Id == DeleteButton && !readOnly && selected is { Locked: false } clip) RemoveClip(clip, Ripple);
+            else if (e.Id == DeleteButton && !readOnly && selected is { } clip && CanEdit(clip)) RemoveClip(clip, Ripple);
             else if (e.Id == ZoomIn) ZoomAt(1.5, areaW / 2);
             else if (e.Id == ZoomOut) ZoomAt(1 / 1.5, areaW / 2);
             else if (e.Id == FitButton) Fit();
@@ -599,7 +612,7 @@ public sealed class Timeline
             Changed?.Invoke();
             return true;
         }
-        if (e.Type == EventType.Change && e.Id == ClipInput && selected is { } moved && !readOnly && !moved.Locked)
+        if (e.Type == EventType.Change && e.Id == ClipInput && selected is { } moved && !readOnly && CanEdit(moved))
         {
             double room = Math.Max(1e-6, Duration - moved.Length), next = e.Value * room, step = SnapStep > 0 ? SnapStep : RulerStep / 2;
             if (Math.Abs(next - moved.Start) < step) next = moved.Start + Math.Sign(next - moved.Start) * step;
@@ -662,7 +675,7 @@ public sealed class Timeline
                 }
                 else if (mode == 4)
                 {
-                    double end = Math.Clamp(Snap(grabStart + grabLength + delta, clip), clip.Start + MinClipLength, Duration);
+                    double end = Math.Clamp(Snap(grabStart + grabLength + delta, clip), clip.Start + MinClipLength, Math.Max(Duration, clip.Start + MinClipLength));
                     // Without overlaps (and without ripple, which moves the later clips) the end stops at the next clip.
                     if (!AllowOverlap && !Ripple && TrackOf(clip) is { } own && Gap(own, clip, clip.Start + MinClipLength / 2) is { } room) end = Math.Min(end, room.Hi);
                     TrimTo(clip, clip.Start, end);

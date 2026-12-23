@@ -85,6 +85,8 @@
 				case 4: return Encode(c.Z);
 				case 5: return Pack(c.NormalX, c.NormalY);
 				case 6: return Encode(c.NormalZ);
+				case 7: return Pack(c.RelativeVelocityX, c.RelativeVelocityY);
+				case 8: return Encode(c.RelativeVelocityZ);
 				default: return 0;
 			}
 		}

@@ -425,6 +425,12 @@ namespace Funke::UI::Kit {
 			case KeyCode::Comma: text += ','; break;
 			case KeyCode::Period: text += '.'; break;
 			case KeyCode::Slash: text += '/'; break;
+			case KeyCode::Semicolon: text += ';'; break;
+			case KeyCode::LeftBracket: text += '['; break;
+			case KeyCode::RightBracket: text += ']'; break;
+			case KeyCode::Backslash: text += '\\'; break;
+			case KeyCode::GraveAccent: text += '`'; break;
+			case KeyCode::Apostrophe: text += '\''; break;
 			case KeyCode::Escape: text += "Esc"; break;
 			case KeyCode::Delete: text += "Delete"; break;
 			case KeyCode::Insert: text += "Insert"; break;
@@ -896,6 +902,7 @@ namespace Funke::UI::Kit {
 	void TabBar::Update(Document& document, float) {
 		Rect bar;
 		const int count = int(std::min<size_t>(Tabs.size(), 200));
+		if (count == 0 && !m_Hidden.empty()) { m_Hidden.clear(); Notify(); }
 		if (!document.GetBounds(m_First, bar) || count == 0) return;
 		m_Widths.resize(size_t(count), 0);
 		for (int i = 0; i < count; ++i) {
@@ -1001,7 +1008,7 @@ namespace Funke::UI::Kit {
 		field.Options = m_ReadOnly ? uint32_t(UI::ReadOnly) : 0u;
 		const std::string_view hint = Placeholder.empty() ? Kit::Text("search.hint", "Search...") : std::string_view(Placeholder);
 		tree.Add(field, Text, hint, hint);
-		if (!Text.empty()) {
+		if (!Text.empty() && !m_ReadOnly) {
 			Widget clear = Make(ClearKey(), Kind::Button, m_First);
 			clear.Width = clear.Height = Height - 10;
 			clear.AlignY = .5f;
@@ -1044,7 +1051,7 @@ namespace Funke::UI::Kit {
 				// The clear button comes and goes.
 				if (shown != showing) Notify();
 			} else if (e.Type == EventType::Submitted && Submitted) Submitted(Text);
-		} else if (e.Id == ClearKey() && e.Type == EventType::Click) {
+		} else if (e.Id == ClearKey() && e.Type == EventType::Click && !m_ReadOnly) {
 			document.SetText(FieldKey(), {});
 			SetText({});
 		}

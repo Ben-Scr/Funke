@@ -135,13 +135,21 @@ fn giTrace(center: vec3<f32>, n: vec3<f32>, bias: f32, direction: vec3<f32>, jit
 	let origin = center + n * bias;
 	let steps = max(u32(gi.counts.y), 1u);
 	var previous = 0.0;
+	// The way across the screen, before the division by depth.
+	let toPixel = vec2<f32>(0.5, -0.5) * gi.size.xy;
+	let flat = gi.params.z > 0.5;
+	let scale = toPixel / gi.projection.xy;
+	let screenOrigin = origin.xy * scale;
+	let screenStep = direction.xy * scale;
+	let middle = 0.5 * gi.size.xy + toPixel * select(-gi.projection.zw, gi.projection.zw, flat);
 	for (var i = 1u; i <= steps; i++) {
 		// Quadratic spacing: fine steps near the surface, where the nearby walls of creases and pits are.
 		let f = (f32(i) - jitter) / f32(steps);
 		let t = gi.params.x * f * f;
 		let p = origin + direction * t;
-		let projected = giProject(p);
-		if (projected.z < 0.5 || any(projected.xy < vec2<f32>(0.0)) || any(projected.xy >= gi.size.xy)) { break; }
+		if (!flat && p.z <= 1e-3) { break; }
+		let projected = (screenOrigin + screenStep * t) * select(1.0 / p.z, 1.0, flat) + middle;
+		if (any(projected.xy < vec2<f32>(0.0)) || any(projected.xy >= gi.size.xy)) { break; }
 		let texel = vec2<i32>(projected.xy);
 		let sceneDepth = textureLoad(giDepth, texel, 0).r;
 		let behind = p.z - sceneDepth;
@@ -369,7 +377,7 @@ fn fs_capture(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> 
 		if (!IndirectLayout) return false;
 		IndirectPipelineLayout = CreatePipelineLayout(device, &IndirectLayout, 1, "renderer3d-indirect-layout");
 		if (!IndirectPipelineLayout) return false;
-		auto pipeline = [&](const char* entry, const char* label) {
+		auto pipeline = [&](const char* entry, const char* label, wgpu::RenderPipeline& out) {
 			wgpu::ColorTargetState colorTarget{};
 			colorTarget.format = k_IndirectFormat;
 			colorTarget.writeMask = wgpu::ColorWriteMask::All;
@@ -388,13 +396,13 @@ fn fs_capture(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> 
 			desc.multisample.count = 1;
 			desc.multisample.mask = 0xFFFFFFFF;
 			++g_PipelineCreations;
-			return device.CreateRenderPipeline(&desc);
+			ScreenEffectPipelines.Add(device, desc, out);
 		};
-		IndirectTracePipeline = pipeline("fs_trace", "renderer3d-indirect-trace-pipeline");
-		IndirectBlurPipeline = pipeline("fs_blur", "renderer3d-indirect-blur-pipeline");
-		IndirectWidePipeline = pipeline("fs_blur_wide", "renderer3d-indirect-wide-blur-pipeline");
-		IndirectCapturePipeline = pipeline("fs_capture", "renderer3d-indirect-capture-pipeline");
-		return IndirectTracePipeline && IndirectBlurPipeline && IndirectWidePipeline && IndirectCapturePipeline;
+		pipeline("fs_trace", "renderer3d-indirect-trace-pipeline", IndirectTracePipeline);
+		pipeline("fs_blur", "renderer3d-indirect-blur-pipeline", IndirectBlurPipeline);
+		pipeline("fs_blur_wide", "renderer3d-indirect-wide-blur-pipeline", IndirectWidePipeline);
+		pipeline("fs_capture", "renderer3d-indirect-capture-pipeline", IndirectCapturePipeline);
+		return true;
 	}
 
 	void Renderer3D::GpuState::ReleaseIndirectTargets() {

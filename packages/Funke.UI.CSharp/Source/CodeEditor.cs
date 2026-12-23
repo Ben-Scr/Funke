@@ -122,7 +122,15 @@ public sealed class CodeEditor
     public string Text
     {
         get => text;
-        set { SetAll(value ?? ""); Changed?.Invoke(); }
+        set
+        {
+            SetAll(value ?? "");
+            // The old text's widest line and caret say nothing about this one.
+            measuredWidth = hOffset = 0;
+            caretLine = Math.Min(caretLine, lines.Count - 1);
+            caretColumn = Math.Min(caretColumn, lines[caretLine].Length + 1);
+            Changed?.Invoke();
+        }
     }
     public CodeLanguage Language
     {
@@ -353,9 +361,12 @@ public sealed class CodeEditor
                 i = close + 2;
                 continue;
             }
-            if (language == CodeLanguage.CSharp && c == '"' && i + 2 < n && line[i + 1] == '"' && line[i + 2] == '"')
+            // Raw strings, also interpolated ones ($""", $$""").
+            int quotes = i;
+            while (language == CodeLanguage.CSharp && quotes < n && line[quotes] == '$') ++quotes;
+            if (language == CodeLanguage.CSharp && string.CompareOrdinal(line, quotes, "\"\"\"", 0, 3) == 0)
             {
-                int close = line.IndexOf("\"\"\"", i + 3, StringComparison.Ordinal);
+                int close = line.IndexOf("\"\"\"", quotes + 3, StringComparison.Ordinal);
                 if (close < 0) { Run(i, n, CodeToken.String); endState = 3; break; }
                 Run(i, close + 3, CodeToken.String);
                 i = close + 3;
@@ -404,7 +415,7 @@ public sealed class CodeEditor
                 Run(start, i, WordToken(word, line, i));
                 continue;
             }
-            ++i;
+            i += char.IsSurrogatePair(line, i) ? 2 : 1;
             Run(start, i, CodeToken.Plain);
         }
         return Finish(out bold);
@@ -695,6 +706,8 @@ public sealed class CodeEditor
     private void AfterTyping(WidgetCanvas canvas, int linesBefore)
     {
         if (canvas.FocusedField != Field || !canvas.TryGetSelection(out var sel) || sel.Anchor != sel.Caret) return;
+        // An undo can also bring back one character; typing leaves nothing to redo.
+        if (sel.CanRedo) return;
         int line = LineAt(sel.Caret), column = ColumnAt(line, sel.Caret);
         if (column == 0 && line > 0 && lines.Count == linesBefore + 1)
         {
@@ -763,6 +776,7 @@ public sealed class CodeEditor
         // Whole lines, from the last up, so the offsets of the lines above stay right; one undo step for them all, and
         // the selection then covers them.
         canvas.BeginEditGroup(Field);
+        int removed = 0;
         try
         {
             for (int line = to; line >= from; --line)
@@ -773,6 +787,7 @@ public sealed class CodeEditor
                     int spaces = 0;
                     while (spaces < unit.Length && spaces < lines[line].Length && lines[line][spaces] == ' ') ++spaces;
                     if (spaces == 0 && lines[line].StartsWith('\t')) spaces = 1;
+                    removed = spaces;
                     if (spaces == 0) continue;
                     canvas.SetSelection(start, start + spaces);
                     canvas.Edit(EditAction.Backspace);
@@ -785,7 +800,9 @@ public sealed class CodeEditor
                 }
             }
             Take(canvas, canvas.GetText(Field));
-            canvas.SetSelection(lineBytes[from], ByteAt(to, lines[to].Length));
+            // A lone caret stays where it was in its line.
+            if (a == b) canvas.SetSelection(Math.Max(lineBytes[from], a - removed), Math.Max(lineBytes[from], a - removed));
+            else canvas.SetSelection(lineBytes[from], ByteAt(to, lines[to].Length));
         }
         finally { canvas.EndEditGroup(Field); }
         TextChanged?.Invoke(text);

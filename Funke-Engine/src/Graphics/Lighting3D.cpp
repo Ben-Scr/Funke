@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace Funke::Lighting3D {
 
@@ -189,6 +190,72 @@ namespace Funke::Lighting3D {
 			cascade.ViewProjection = glm::orthoRH_ZO(-radius, radius, -radius, radius, 0.0f, cascade.DepthRange) * lightView;
 		}
 		return set;
+	}
+
+	ShadowCasterRegion ComputeShadowCasterRegion(const glm::mat4& cameraView, const glm::mat4& cameraProjection,
+		const glm::vec3& lightDirection, const ShadowCascadeSet& cascades, int cascade, float filterRadius) {
+		ShadowCasterRegion region;
+		if (cascade < 0 || cascade >= cascades.Count || glm::length(lightDirection) <= 1e-6f) return region;
+		const FrustumSlices slices(cameraProjection);
+		const glm::mat4 toWorld = glm::inverse(cameraView);
+		const float depthSpan = std::max(slices.FarDepth - slices.NearDepth, 1e-4f);
+		const float end = cascades.Cascades[static_cast<size_t>(cascade)].FarDistance;
+		// Shaded points are picked by their distance from the camera, which is never less than their depth.
+		const float farBlend = std::clamp((end - slices.NearDepth) / depthSpan, 0.0f, 1.0f);
+		// Near corners first, then far ones.
+		glm::vec3 corners[8];
+		for (int i = 0; i < 4; ++i) {
+			corners[i] = glm::vec3(toWorld * glm::vec4(slices.Near[i], 1.0f));
+			corners[i + 4] = glm::vec3(toWorld * glm::vec4(glm::mix(slices.Near[i], slices.Far[i], farBlend), 1.0f));
+		}
+		glm::vec3 center(0.0f);
+		for (const glm::vec3& corner : corners) center += corner / 8.0f;
+		if (!std::isfinite(center.x + center.y + center.z)) return region;
+
+		const glm::vec3 direction = glm::normalize(lightDirection);
+		auto add = [&](const glm::vec3& normal, float margin) {
+			float limit = -std::numeric_limits<float>::max();
+			for (const glm::vec3& corner : corners) limit = std::max(limit, glm::dot(normal, corner));
+			region.Planes[static_cast<size_t>(region.Count++)] = glm::vec4(normal, limit + margin);
+		};
+		// Sides of the view that the way to the light does not cross. On a slope the filter follows the surface, so
+		// blockers up to 7 times its radius beyond the receiver count (softShadow clamps the slope to 0.15).
+		static constexpr int k_Faces[6][3] = { { 0, 1, 2 }, { 4, 5, 6 }, { 0, 1, 4 }, { 2, 3, 6 }, { 0, 2, 4 }, { 1, 3, 5 } };
+		for (const auto& face : k_Faces) {
+			glm::vec3 normal = glm::cross(corners[face[1]] - corners[face[0]], corners[face[2]] - corners[face[0]]);
+			const float length = glm::length(normal);
+			if (length <= 1e-6f) continue;
+			normal /= length;
+			if (glm::dot(normal, corners[face[0]] - center) < 0.0f) normal = -normal;
+			const float along = glm::dot(normal, direction);
+			if (along >= 0.0f) add(normal, filterRadius * (1.0f + 7.0f * along));
+		}
+		// The outline of the view as the light sees it: the convex hull of the corners on a plane across the light.
+		const glm::vec3 side = glm::normalize(glm::cross(direction, std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0)));
+		const glm::vec3 up = glm::cross(side, direction);
+		std::array<glm::vec2, 8> points;
+		for (size_t i = 0; i < 8; ++i) points[i] = { glm::dot(corners[i] - center, side), glm::dot(corners[i] - center, up) };
+		std::sort(points.begin(), points.end(), [](const glm::vec2& a, const glm::vec2& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+		std::array<glm::vec2, 17> hull;
+		size_t count = 0;
+		auto chain = [&](const glm::vec2& point, size_t floor) {
+			while (count >= floor + 2) {
+				const glm::vec2 a = hull[count - 1] - hull[count - 2], b = point - hull[count - 1];
+				if (a.x * b.y - a.y * b.x > 0.0f) break;
+				--count;
+			}
+			hull[count++] = point;
+		};
+		for (size_t i = 0; i < 8; ++i) chain(points[i], 0);
+		const size_t upper = count - 1;
+		for (size_t i = 7; i-- > 0;) chain(points[i], upper);
+		for (size_t i = 0; i + 1 < count; ++i) {
+			const glm::vec2 edge = hull[i + 1] - hull[i];
+			const float length = glm::length(edge);
+			if (length <= 1e-5f || region.Count == static_cast<int>(region.Planes.size())) continue;
+			add((side * edge.y - up * edge.x) / length, filterRadius);
+		}
+		return region;
 	}
 
 	glm::mat4 ComputeDirectionalShadowMatrix(const glm::mat4& cameraView, const glm::mat4& cameraProjection,
