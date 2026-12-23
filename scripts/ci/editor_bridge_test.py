@@ -48,7 +48,8 @@ def verify(cli: Path, editor_exe: Path, root: Path, timeout: int, ui_editor: boo
         result = None
         if step["exitCode"] not in (expected if isinstance(expected, tuple) else (expected,)):
             step["status"] = "failed"
-            raise RuntimeError(f"{label}: expected exit {expected}, observed {step['exitCode']}; see {err_file}")
+            detail = (err_file.read_bytes() or out_file.read_bytes())[-1000:].decode("utf-8", "replace").strip()
+            raise RuntimeError(f"{label}: expected exit {expected}, observed {step['exitCode']}; see {err_file}: {detail}")
         if json_output:
             result = json.loads(out_file.read_text(encoding="utf-8-sig"))
         step["status"] = "passed"

@@ -285,6 +285,24 @@ jobs:
         shell: pwsh
         run: scripts/RunTests.bat --release
 
+      - name: UIEditor smoke and CLI integration tests
+        # Early, so an editor failure shows before the long module builds.
+        shell: pwsh
+        run: |
+          .\scripts\dev\Build.ps1 UIEditor,CLI,ScriptCompiler -Config Release -NoRegenCheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $editor = 'bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe'
+          python scripts/ci/editor_bridge_test.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor $editor --ui-editor --output "$env:RUNNER_TEMP/agent-evidence"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows Agent Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Agent-Windows
+          path: ${{ runner.temp }}/agent-evidence
+          if-no-files-found: ignore
+
       - name: Windows Debug Engine + Editor Tests
         id: native_debug
         shell: pwsh
@@ -389,15 +407,6 @@ jobs:
         shell: pwsh
         timeout-minutes: 45
         run: scripts/benchmarks/MeasureLeanExports.ps1 -ProbeScript
-
-      - name: UIEditor smoke and CLI integration tests
-        shell: pwsh
-        run: |
-          .\scripts\dev\Build.ps1 UIEditor -Config Release -NoRegenCheck -NoDeploy
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $editor = 'bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe'
-          python scripts/ci/editor_bridge_test.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor $editor --ui-editor --output "$env:RUNNER_TEMP/agent-evidence"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Packaged Launcher + Editor Smoke Tests
         id: installed_apps
