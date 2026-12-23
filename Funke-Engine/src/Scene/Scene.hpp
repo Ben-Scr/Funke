@@ -263,7 +263,11 @@ namespace Funke {
 			static_assert(std::is_base_of<SceneSystem, T>::value, "T must derive from SceneSystem");
 
 			for (auto& sysPtr : m_Systems) {
-				if (auto ptr = dynamic_cast<T*>(sysPtr.get())) {
+				// A final type needs no walk over the class hierarchy; bindings look systems up per call.
+				if constexpr (std::is_final_v<T>) {
+					if (sysPtr && typeid(*sysPtr) == typeid(T)) return static_cast<T*>(sysPtr.get());
+				}
+				else if (auto ptr = dynamic_cast<T*>(sysPtr.get())) {
 					return ptr;
 				}
 			}

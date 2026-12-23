@@ -3,19 +3,15 @@
 
 #include "Core/Log.hpp"
 #include "Core/PackageHost.hpp"
-#include "Core/Platform.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/PackageAutoRebuild.hpp"
-#include "Serialization/Path.hpp"
 #include "Utils/Process.hpp"
-
-#include <imgui.h>
 
 #include <algorithm>
 #include <atomic>
-#include <cstdio>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -36,16 +32,7 @@ namespace Funke::PackageAutoRebuildTask {
 		// Static: the editor layer is rebuilt by an in-process reload, the startup build is not.
 		State s_State;
 
-		struct Failure {
-			bool Visible = false;
-			bool Focus = false;
-			std::string Names;
-			std::string LogPath;
-			std::string ProjectRoot;
-			std::vector<std::string> Errors;
-			bool Repeated = false; // not retried: the same engine and sources failed before
-		};
-		Failure s_Failure;
+		std::optional<Failure> s_Failure;
 
 		std::string JoinNames(const std::vector<std::string>& names) {
 			std::string joined;
@@ -54,7 +41,7 @@ namespace Funke::PackageAutoRebuildTask {
 		}
 
 		void ShowFailure(std::string names, std::string logPath, std::string projectRoot, std::vector<std::string> errors, bool repeated) {
-			s_Failure = { true, true, std::move(names), std::move(logPath), std::move(projectRoot), std::move(errors), repeated };
+			s_Failure = Failure{ std::move(names), std::move(logPath), std::move(projectRoot), std::move(errors), repeated };
 		}
 
 		void Finish() {
@@ -142,7 +129,6 @@ namespace Funke::PackageAutoRebuildTask {
 	}
 
 	bool Pending() { return s_State.Worker.joinable(); }
-	bool HasFailure() { return s_Failure.Visible; }
 
 	bool HoldsStartup() {
 		if (s_State.Running.load(std::memory_order_acquire)) return true;
@@ -166,43 +152,11 @@ namespace Funke::PackageAutoRebuildTask {
 		return s_State.Progress;
 	}
 
-	void DrawFailureWindow() {
-		if (!s_Failure.Visible) return;
-		if (s_Failure.Focus) {
-			ImGui::SetNextWindowFocus();
-			ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-			s_Failure.Focus = false;
-		}
-		ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f, 0.0f), ImVec2(900.0f, 600.0f));
-		bool open = true;
-		if (ImGui::Begin("Package rebuild failed", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings
-			| ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse)) {
-			ImGui::TextWrapped(s_Failure.Repeated
-				? "%s could not be rebuilt for this engine the last time, and nothing changed since. The project is open without them."
-				: "%s could not be rebuilt for this engine. The project is open without them.", s_Failure.Names.c_str());
-			if (!s_Failure.Errors.empty()) {
-				ImGui::Spacing();
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
-				for (const std::string& line : s_Failure.Errors) ImGui::TextWrapped("%s", line.c_str());
-				ImGui::PopStyleColor();
-			}
-			ImGui::Spacing();
-			ImGui::TextDisabled("Log: %s", s_Failure.LogPath.c_str());
-			const std::string command = "funke package build --project \"" + s_Failure.ProjectRoot + "\"";
-			ImGui::TextDisabled("Fix the error, then reopen the project or run: %s", command.c_str());
-			ImGui::Spacing();
-			if (!s_Failure.LogPath.empty() && ImGui::Button("Open Log")) Platform::OpenPath(Path::FromUtf8(s_Failure.LogPath));
-			ImGui::SameLine();
-			if (ImGui::Button("Copy Command")) ImGui::SetClipboardText(command.c_str());
-			ImGui::SameLine();
-			if (ImGui::Button("Close")) open = false;
-		}
-		ImGui::End();
-		if (!open) s_Failure.Visible = false;
-	}
+	const Failure* GetFailure() { return s_Failure ? &*s_Failure : nullptr; }
+	void DismissFailure() { s_Failure.reset(); }
 
 	void Shutdown() {
-		s_Failure = {};
+		s_Failure.reset();
 		if (!s_State.Worker.joinable()) return;
 		if (s_State.Running.load(std::memory_order_acquire)) Process::CancelAll();
 		s_State.Worker.join();

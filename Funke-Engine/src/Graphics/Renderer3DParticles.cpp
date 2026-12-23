@@ -10,6 +10,7 @@
 #include "Graphics/GizmoRenderer.hpp"
 #include "Graphics/RenderApi.hpp"
 #include "Graphics/TextureManager.hpp"
+#include "Jobs/ParallelFor.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Profiling/GpuTimer.hpp"
 #include "Scene/Scene.hpp"
@@ -18,6 +19,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <cstring>
 #include <limits>
+#include <span>
 
 namespace Funke {
 	using namespace Renderer3DDetail;
@@ -50,8 +52,15 @@ namespace Funke {
 		const glm::vec3 unitExtent = BillboardBoundsExtent(cameraRight, cameraUp);
 		const auto device = WebGPUBackend::GetDevice();
 		if (!device) return;
-		gpu.ParticleInstances.clear();
 		gpu.ParticleBatches.clear();
+		const auto resolveLook = [&](const ParticleSystem3DComponent& system, ParticleBatch& batch) {
+			batch.Texture = system.Texture != 0 ? gpu.ResolveMaterialTexture(system.Texture) : TextureHandle{};
+			// The editor's unlit view shows lit particles unlit, like meshes.
+			batch.Lit = system.Lit && m_ViewOptions.Lighting && gpu.ParticleFxPipelineLayout;
+			batch.Soft = gpu.ParticleFxPipelineLayout && system.SoftFadeDistance > 0.0f;
+			batch.Fx = batch.Lit || batch.Soft;
+		};
+		size_t jobCount = 0, cpuParticles = 0;
 		if (gpu.ParticleCompute) gpu.ParticleCompute->Begin();
 		for (EntityHandle entity : systems) {
 			const auto& system = systems.get<const ParticleSystem3DComponent>(entity);
@@ -77,53 +86,24 @@ namespace Funke {
 				if (!mesh) continue;
 				meshRadius = glm::length(glm::max(glm::abs(asset->BoundsMin), glm::abs(asset->BoundsMax)));
 			}
-			const auto projectedVelocity = [&](glm::vec3 velocity) {
-				if (local) velocity = glm::mat3(emitterWorld) * velocity;
-				return glm::vec2(glm::dot(velocity, cameraRight), glm::dot(velocity, cameraUp));
-			};
-			const float seconds = std::clamp(system.StretchSeconds, 0.0f, 10.0f);
-			// Alpha blending needs back-to-front order inside the system; additive output is order independent.
-			gpu.ParticleOrder.clear();
-			if (!simulatedOnGpu) for (uint32_t i = 0; i < particles.size(); ++i) {
-				const auto& particle = particles[i];
-				if (particle.Size <= 0.0f || particle.Color.a <= 0.0f) continue;
-				const glm::vec3 position = local ? glm::vec3(emitterWorld * glm::vec4(particle.Position, 1.0f)) : particle.Position - origin;
-				glm::vec3 extent = mesh ? glm::vec3(meshRadius * particle.Size) : unitExtent * particle.Size;
-				if (stretch) extent += glm::vec3(0.5f * seconds * glm::length(projectedVelocity(particle.Velocity)));
-				if (!IntersectsFrustum(frustum, position, extent)) continue;
-				const glm::vec3 toCamera = position - cameraPosition;
-				gpu.ParticleOrder.emplace_back(glm::dot(toCamera, toCamera), i);
-			}
-			if (gpu.ParticleOrder.empty() && !simulatedOnGpu) continue;
-			if (system.BlendMode == ParticleBlendMode3D::Alpha) {
-				std::sort(gpu.ParticleOrder.begin(), gpu.ParticleOrder.end(),
-					[](const auto& a, const auto& b) { return a.first > b.first; });
-			}
-
-			const TextureHandle texture = system.Texture != 0 ? gpu.ResolveMaterialTexture(system.Texture) : TextureHandle{};
-			const float softDot = mesh || TextureManager::IsValid(texture) ? 0.0f : 1.0f;
-			// The editor's unlit view shows lit particles unlit, like meshes.
-			const bool lit = system.Lit && m_ViewOptions.Lighting && gpu.ParticleFxPipelineLayout;
-			const float softFade = gpu.ParticleFxPipelineLayout ? std::max(system.SoftFadeDistance, 0.0f) : 0.0f;
-			ParticleBatch batch{ static_cast<uint32_t>(gpu.ParticleInstances.size()), 0, texture, system.BlendMode, 0.0f,
-				lit || softFade > 0.0f, softFade > 0.0f };
+			ParticleBatch batch{ 0, 0, {}, system.BlendMode, 0.0f };
 			if (mesh) {
 				batch.Vertices = mesh->Vertices;
 				batch.Indices = mesh->Indices;
 				batch.IndexCount = mesh->IndexCount;
 				batch.VertexCount = mesh->VertexCount;
 			}
-			batch.Lit = lit;
 			if (simulatedOnGpu) {
+				resolveLook(system, batch);
 				GpuParticles::View gpuView;
 				gpuView.Emitter = emitterWorld;
-				gpuView.Origin = glm::vec4(origin, seconds);
+				gpuView.Origin = glm::vec4(origin, std::clamp(system.StretchSeconds, 0.0f, 10.0f));
 				gpuView.Camera = glm::vec4(cameraPosition, 0.0f);
 				gpuView.Right = glm::vec4(cameraRight, 0.0f);
 				gpuView.Up = glm::vec4(cameraUp, 0.0f);
 				gpuView.Extent = glm::vec4(mesh ? glm::vec3(meshRadius) : unitExtent, 0.0f);
 				std::copy(std::begin(frustum.Planes), std::end(frustum.Planes), gpuView.Planes.begin());
-				gpuView.Look = { softDot, softFade, lit ? 1.0f : 0.0f, 0.0f };
+				gpuView.Look = { mesh || TextureManager::IsValid(batch.Texture) ? 0.0f : 1.0f, batch.Soft ? system.SoftFadeDistance : 0.0f, batch.Lit ? 1.0f : 0.0f, 0.0f };
 				gpuView.Flags.x = (local ? GpuParticles::View::Local : 0u) | (stretch ? GpuParticles::View::Stretch : 0u);
 				if (!gpu.ParticleCompute->Show(system, gpuView, batch.IndexCount, batch.Gpu)) continue;
 				batch.Count = static_cast<uint32_t>(system.GetParticleCount());
@@ -133,26 +113,91 @@ namespace Funke {
 				gpu.ParticleBatches.push_back(batch);
 				continue;
 			}
-			for (const auto& [distanceSq, index] : gpu.ParticleOrder) {
+			if (jobCount == gpu.ParticleJobs.size()) gpu.ParticleJobs.emplace_back();
+			GpuState::ParticleJob& job = gpu.ParticleJobs[jobCount++];
+			job.System = &system;
+			job.EmitterWorld = emitterWorld;
+			job.MeshRadius = meshRadius;
+			job.Batch = gpu.ParticleBatches.size();
+			gpu.ParticleBatches.push_back(batch);
+			cpuParticles += particles.size();
+		}
+
+		const std::span<GpuState::ParticleJob> jobs(gpu.ParticleJobs.data(), jobCount);
+		constexpr size_t k_ParallelParticles = 2048;
+		const bool parallel = jobCount > 1 && cpuParticles >= k_ParallelParticles && JobSystem::CanParallelize(ParallelWorkload::Particles);
+		const auto forEachJob = [&](const auto& body) {
+			if (parallel) ParallelFor(0, jobCount, [&](size_t i) { body(jobs[i]); }, std::max<size_t>(1, jobCount / 64));
+			else for (GpuState::ParticleJob& job : jobs) body(job);
+		};
+		const auto projectedVelocity = [&](const GpuState::ParticleJob& job, glm::vec3 velocity) {
+			if (job.System->SimulationSpace == ParticleSpace3D::Local) velocity = glm::mat3(job.EmitterWorld) * velocity;
+			return glm::vec2(glm::dot(velocity, cameraRight), glm::dot(velocity, cameraUp));
+		};
+		const auto worldPosition = [&](const GpuState::ParticleJob& job, const ParticleSystem3DComponent::Particle& particle) {
+			return job.System->SimulationSpace == ParticleSpace3D::Local
+				? glm::vec3(job.EmitterWorld * glm::vec4(particle.Position, 1.0f)) : particle.Position - origin;
+		};
+
+		forEachJob([&](GpuState::ParticleJob& job) {
+			const auto particles = job.System->GetParticles();
+			const bool stretch = job.System->RenderMode == ParticleRenderMode3D::StretchedBillboard;
+			const float seconds = std::clamp(job.System->StretchSeconds, 0.0f, 10.0f);
+			job.Order.clear();
+			for (uint32_t i = 0; i < particles.size(); ++i) {
+				const auto& particle = particles[i];
+				if (particle.Size <= 0.0f || particle.Color.a <= 0.0f) continue;
+				const glm::vec3 position = worldPosition(job, particle);
+				glm::vec3 extent = job.MeshRadius > 0.0f ? glm::vec3(job.MeshRadius * particle.Size) : unitExtent * particle.Size;
+				if (stretch) extent += glm::vec3(0.5f * seconds * glm::length(projectedVelocity(job, particle.Velocity)));
+				if (!IntersectsFrustum(frustum, position, extent)) continue;
+				const glm::vec3 toCamera = position - cameraPosition;
+				job.Order.emplace_back(glm::dot(toCamera, toCamera), i);
+			}
+			// Alpha blending needs back-to-front order inside the system; additive output is order independent.
+			if (job.System->BlendMode == ParticleBlendMode3D::Alpha) {
+				std::sort(job.Order.begin(), job.Order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+			}
+		});
+
+		uint32_t instanceCount = 0;
+		for (const GpuState::ParticleJob& job : jobs) {
+			ParticleBatch& batch = gpu.ParticleBatches[job.Batch];
+			batch.First = instanceCount;
+			batch.Count = static_cast<uint32_t>(job.Order.size());
+			instanceCount += batch.Count;
+			if (batch.Count == 0) continue;
+			resolveLook(*job.System, batch);
+		}
+		gpu.ParticleInstances.resize(instanceCount);
+
+		forEachJob([&](GpuState::ParticleJob& job) {
+			ParticleBatch& batch = gpu.ParticleBatches[job.Batch];
+			if (batch.Count == 0) return;
+			const auto particles = job.System->GetParticles();
+			const bool stretch = job.System->RenderMode == ParticleRenderMode3D::StretchedBillboard;
+			const float seconds = std::clamp(job.System->StretchSeconds, 0.0f, 10.0f);
+			const float softDot = batch.IndexCount || TextureManager::IsValid(batch.Texture) ? 0.0f : 1.0f;
+			const float softFade = batch.Soft ? job.System->SoftFadeDistance : 0.0f;
+			ParticleInstance* out = gpu.ParticleInstances.data() + batch.First;
+			for (const auto& [distanceSq, index] : job.Order) {
 				const ParticleSystem3DComponent::Particle& particle = particles[index];
-				const glm::vec3 position = local ? glm::vec3(emitterWorld * glm::vec4(particle.Position, 1.0f)) : particle.Position - origin;
 				float angle = glm::radians(particle.Rotation);
 				float length = particle.Size;
 				if (stretch) {
-					const auto velocity = projectedVelocity(particle.Velocity);
+					const auto velocity = projectedVelocity(job, particle.Velocity);
 					const float speed = glm::length(velocity);
 					if (speed > 1e-5f && seconds > 0) {
 						angle = std::atan2(-velocity.x, velocity.y);
 						length += seconds * speed;
 					}
 				}
-				gpu.ParticleInstances.push_back({ glm::vec4(position, particle.Size), ToVec4(particle.Color),
-					glm::vec4(angle, softDot, softFade, lit ? 1.0f : 0.0f), length });
+				*out++ = { glm::vec4(worldPosition(job, particle), particle.Size), ToVec4(particle.Color),
+					glm::vec4(angle, softDot, softFade, batch.Lit ? 1.0f : 0.0f), length };
 				batch.ViewDistanceSq = std::max(batch.ViewDistanceSq, distanceSq);
-				++batch.Count;
 			}
-			if (batch.Count > 0) gpu.ParticleBatches.push_back(batch);
-		}
+		});
+		std::erase_if(gpu.ParticleBatches, [](const ParticleBatch& batch) { return batch.Count == 0 && !batch.Gpu.Instances; });
 		if (gpu.ParticleCompute) {
 			if (const wgpu::CommandEncoder compute = WebGPUBackend::GetFrameEncoder()) gpu.ParticleCompute->Execute(compute);
 		}

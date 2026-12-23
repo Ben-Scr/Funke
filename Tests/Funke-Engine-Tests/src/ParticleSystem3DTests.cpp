@@ -2,6 +2,7 @@
 
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
+#include "Components/Tags.hpp"
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
 #include "Jobs/JobSystem.hpp"
@@ -10,6 +11,7 @@
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
+#include "Systems/Particle3DUpdateSystem.hpp"
 #include "Scripting/ScriptBindings.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Serialization/Json.hpp"
@@ -269,6 +271,12 @@ TEST_CASE("ParticleSystem3D round-trips through the component registry and reset
 	ps.StretchSeconds = 0.45f;
 	ps.MaxParticles = 321;
 	ps.AddBurst({ 7, 0.5f, 0.0f });
+	ps.Collision = ParticleCollision3D::Physics;
+	ps.PlaneNormal = { 1.0f, 0.0f, 0.0f };
+	ps.Bounce = 0.7f;
+	ps.DieOnCollision = true;
+	ps.MaxCollisionQueries = 99;
+	ps.OnDeath = { scene->CreateEmptyEntity().GetHandle(), 12 };
 
 	const Json::Value json = info->serialize(source);
 	CHECK(json.FindMember("texture")->IsString());
@@ -302,6 +310,14 @@ TEST_CASE("ParticleSystem3D round-trips through the component registry and reset
 	CHECK(loaded.StretchSeconds == doctest::Approx(0.45f));
 	CHECK(loaded.SoftFadeDistance == doctest::Approx(0.6f));
 	CHECK(loaded.MaxParticles == 321);
+	CHECK(loaded.Collision == ParticleCollision3D::Physics);
+	CHECK(loaded.PlaneNormal.x == 1.0f);
+	CHECK(loaded.Bounce == doctest::Approx(0.7f));
+	CHECK(loaded.DieOnCollision);
+	CHECK(loaded.MaxCollisionQueries == 99);
+	CHECK(loaded.OnDeath.Target == source.GetComponent<ParticleSystem3DComponent>().OnDeath.Target);
+	CHECK(loaded.OnDeath.Count == 12);
+	CHECK((loaded.OnBirth.Target == entt::null));
 	REQUIRE(loaded.GetBursts().size() == 1);
 	CHECK(loaded.GetBursts()[0].Count == 7);
 	CHECK(loaded.GetBursts()[0].Interval == doctest::Approx(0.5f));
@@ -320,6 +336,8 @@ TEST_CASE("ParticleSystem3D round-trips through the component registry and reset
 	CHECK(reset.ParticleMesh == 0);
 	CHECK(reset.SoftFadeDistance == 0.0f);
 	CHECK(reset.GetBursts().empty());
+	CHECK(reset.Collision == ParticleCollision3D::Off);
+	CHECK_FALSE(reset.HasSubEmitters());
 	CHECK(reset.ColorOverLifetime.AlphaKeys.size() == defaults.ColorOverLifetime.AlphaKeys.size());
 
 	// Out-of-range enums fall back instead of producing invalid values.
@@ -423,4 +441,156 @@ TEST_CASE("ParticleSystem2D rate over distance emits along the path the emitter 
 	particles.Play();
 	particles.PreviewUpdate(0.016f);
 	CHECK(particles.GetParticles().size() == 20);
+}
+
+namespace {
+	// One particle at the emitter with an exact velocity: a point-sized shape and no variation.
+	ParticleSystem3DComponent OneFallingParticle(float speed) {
+		ParticleSystem3DComponent ps;
+		ps.EmitOverTime = 0.0f;
+		ps.LifeTime = 100.0f;
+		ps.LifeTimeVariation = ps.SpeedVariation = ps.SizeVariation = 0.0f;
+		ps.Shape = ParticleShape3D::Cone;
+		ps.Radius = 0.0f;
+		ps.ConeAngle = 0.0f;
+		ps.Speed = -speed; // the cone opens along +Y
+		ps.Size = 0.2f;
+		ps.UseGravity = false;
+		ps.SimulationSpace = ParticleSpace3D::World;
+		return ps;
+	}
+
+	struct Floor {
+		int Casts = 0;
+		static bool Cast(void* user, const Vec3& from, const Vec3& to, ParticleHit3D& hit) {
+			++static_cast<Floor*>(user)->Casts;
+			if (from.y < 0.0f || to.y > 0.0f) return false;
+			hit = { from + (to - from) * (from.y / (from.y - to.y)), Vec3(0.0f, 1.0f, 0.0f) };
+			return true;
+		}
+	};
+
+	Entity AddSystem(Scene& scene, ParticleSystem3DComponent component) {
+		Entity entity = scene.CreateEmptyEntity();
+		entity.AddComponent<Transform3DComponent>();
+		entity.AddComponent<ParticleSystem3DComponent>() = std::move(component);
+		return entity;
+	}
+}
+
+TEST_CASE("ParticleSystem3D collisions bounce, rest and kill on a plane in both spaces") {
+	const glm::mat4 high = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 5.0f, 0.0f));
+	for (ParticleSpace3D space : { ParticleSpace3D::World, ParticleSpace3D::Local }) {
+		ParticleSystem3DComponent ps = OneFallingParticle(100.0f);
+		ps.SimulationSpace = space;
+		ps.Collision = ParticleCollision3D::Plane;
+		ps.Bounce = 0.5f;
+		const float offset = space == ParticleSpace3D::Local ? 5.0f : 0.0f;
+		ps.Simulate(0.0f, high);
+		ps.SetEmitterWorld(high);
+		ps.Emit(1);
+		ps.Simulate(0.1f, high); // 10 units in one step from 5 above the plane
+		REQUIRE(ps.GetParticleCount() == 1);
+		CHECK(ps.GetParticles()[0].Position.y + offset == doctest::Approx(0.1f));
+		CHECK(ps.GetParticles()[0].Velocity.y == doctest::Approx(50.0f));
+
+		ps.DieOnCollision = true;
+		ps.PlanePoint.y = 100.0f; // now below the plane
+		ps.Simulate(0.01f, high);
+		CHECK(ps.GetParticleCount() == 0);
+	}
+
+	// Resting on the ground is one contact, not one per update.
+	ParticleSystem3DComponent ps = OneFallingParticle(1.0f);
+	ps.UseGravity = true;
+	ps.Collision = ParticleCollision3D::Plane;
+	ps.OnCollision = { EntityHandle(1), 1 };
+	ps.Bounce = 0.0f;
+	ps.SetEmitterWorld(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.2f, 0.0f)));
+	ps.Emit(1);
+	for (int i = 0; i < 120; ++i) ps.Simulate(1.0f / 60.0f, glm::mat4(1.0f));
+	CHECK(ps.GetEvents().size() == 1);
+	CHECK(ps.GetParticles()[0].Position.y == doctest::Approx(0.1f));
+}
+
+TEST_CASE("ParticleSystem3D ray collisions keep to their budget and still stop every fast particle") {
+	const glm::mat4 high = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 5.0f, 0.0f));
+	ParticleSystem3DComponent ps = OneFallingParticle(200.0f);
+	ps.Collision = ParticleCollision3D::Physics;
+	ps.MaxCollisionQueries = 10;
+	ps.DieOnCollision = true;
+	ps.SetEmitterWorld(high);
+	ps.Emit(40);
+	Floor floor;
+	uint32_t remaining = 1000;
+	ParticleCollisionQuery3D query{ &Floor::Cast, &floor, &remaining };
+	// Every particle is far below the floor after one step; those that waited are caught from where they were last tested.
+	for (size_t left : { 30u, 20u, 10u, 0u }) {
+		floor.Casts = 0;
+		ps.Simulate(0.1f, high, ParticleQualityLevel::High, &query);
+		CHECK(floor.Casts == 10);
+		CHECK(ps.GetParticleCount() == left);
+	}
+	CHECK(remaining == 960);
+
+	ps.Emit(40);
+	remaining = 3; // what other systems left of the scene's budget
+	floor.Casts = 0;
+	ps.Simulate(0.1f, high, ParticleQualityLevel::High, &query);
+	CHECK(floor.Casts == 3);
+	remaining = 1000;
+	floor.Casts = 0;
+	ps.Simulate(0.1f, high, ParticleQualityLevel::Medium, &query);
+	CHECK(floor.Casts == 5);
+}
+
+TEST_CASE("ParticleSystem3D sub-emitters fire once per event, end in cycles and survive a missing target") {
+	auto scene = Scene::CreateDetachedScene("SubEmitters");
+	auto step = [&](float dt) { Particle3DUpdateSystem::Step(*scene, dt, ParticleQualityLevel::High); };
+
+	ParticleSystem3DComponent quiet = OneFallingParticle(0.0f);
+	Entity target = AddSystem(*scene, quiet);
+	ParticleSystem3DComponent rocket = OneFallingParticle(0.0f);
+	rocket.LifeTime = 0.05f;
+	rocket.OnBirth = { target.GetHandle(), 1 };
+	rocket.OnDeath = { target.GetHandle(), 10 };
+	Entity source = AddSystem(*scene, rocket);
+	auto particles = [](Entity entity) { return entity.GetComponent<ParticleSystem3DComponent>().GetParticleCount(); };
+
+	source.GetComponent<ParticleSystem3DComponent>().Emit(2);
+	step(0.01f);
+	CHECK(particles(target) == 2);
+	step(0.1f);
+	CHECK(particles(source) == 0);
+	CHECK(particles(target) == 22);
+	step(0.1f);
+	CHECK(particles(target) == 22);
+
+	// Stopping and clearing drops what was raised but not handed over; playing again starts clean.
+	source.GetComponent<ParticleSystem3DComponent>().Emit(2);
+	source.GetComponent<ParticleSystem3DComponent>().StopAndReset();
+	step(0.01f);
+	CHECK(particles(target) == 22);
+	source.GetComponent<ParticleSystem3DComponent>().Play();
+	source.GetComponent<ParticleSystem3DComponent>().Emit(1);
+	step(0.01f);
+	CHECK(particles(target) == 23);
+
+	// A disabled target gets nothing, a destroyed one is ignored.
+	target.AddComponent<DisabledTag>();
+	source.GetComponent<ParticleSystem3DComponent>().Emit(1);
+	step(0.01f);
+	CHECK(particles(target) == 23);
+	scene->GetRegistry().destroy(target.GetHandle());
+	source.GetComponent<ParticleSystem3DComponent>().Emit(1);
+	step(0.1f);
+	CHECK(particles(source) == 0);
+
+	// Two systems that spawn each other: 1 + 2 + 4 + 8, then the chain ends.
+	Entity a = AddSystem(*scene, quiet), b = AddSystem(*scene, quiet);
+	a.GetComponent<ParticleSystem3DComponent>().OnBirth = { b.GetHandle(), 2 };
+	b.GetComponent<ParticleSystem3DComponent>().OnBirth = { a.GetHandle(), 2 };
+	a.GetComponent<ParticleSystem3DComponent>().Emit(1);
+	for (int i = 0; i < 12; ++i) step(0.01f);
+	CHECK(particles(a) + particles(b) == 15);
 }

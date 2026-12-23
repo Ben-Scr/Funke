@@ -2588,7 +2588,7 @@ internal static unsafe class InternalCalls
     internal const int PointLightValueCount = 9;
     internal const int SpotLightValueCount = 11;
     internal const int CameraSkyValueCount = 23;
-    internal const int ParticleSystem3DValueCount = 30;
+    internal const int ParticleSystem3DValueCount = 57;
     internal const int SkinnedMeshRendererValueCount = 21;
     internal const int SkinnedMeshBoneValueCount = 9;
 

@@ -1102,6 +1102,8 @@ public enum ParticleRenderMode3D { Billboard, StretchedBillboard, Mesh }
 
 public enum ParticleSimulation3D { Cpu, Gpu }
 
+public enum ParticleCollision3D { Off, Plane, Physics }
+
 public enum ParticleBlendMode3D
 {
     Alpha = 0,
@@ -1183,6 +1185,47 @@ public class ParticleSystem3D : Component
 
     /// <summary>Where the particles are simulated; <see cref="IsGpuSimulated"/> tells what is really used.</summary>
     public ParticleSimulation3D Simulation { get => (ParticleSimulation3D)(int)Read()[29]; set => Write(v => v[29] = (int)value); }
+    /// <summary>Collisions and sub-emitters always simulate on the CPU.</summary>
+    public ParticleCollision3D Collision { get => (ParticleCollision3D)(int)Read()[30]; set => Write(v => v[30] = (int)value); }
+    /// <summary>Any point on the collision plane, in world space.</summary>
+    public Vector3 PlanePoint
+    {
+        get { var v = Read(); return new Vector3(v[31], v[32], v[33]); }
+        set => Write(v => { v[31] = value.X; v[32] = value.Y; v[33] = value.Z; });
+    }
+    /// <summary>Points to the side of the plane the particles stay on.</summary>
+    public Vector3 PlaneNormal
+    {
+        get { var v = Read(); return new Vector3(v[34], v[35], v[36]); }
+        set => Write(v => { v[34] = value.X; v[35] = value.Y; v[36] = value.Z; });
+    }
+    /// <summary>Fraction of the speed into the surface that comes back, 0 to 1.</summary>
+    public float Bounce { get => Read()[37]; set => Write(v => v[37] = value); }
+    /// <summary>Fraction of the speed along the surface that is lost per hit, 0 to 1.</summary>
+    public float Friction { get => Read()[38]; set => Write(v => v[38] = value); }
+    /// <summary>Collision radius as a fraction of the particle's size.</summary>
+    public float CollisionRadius { get => Read()[39]; set => Write(v => v[39] = value); }
+    public bool DieOnCollision { get => Read()[40] != 0.0f; set => Write(v => v[40] = value ? 1.0f : 0.0f); }
+    /// <summary>Rays per update in Physics mode. Particles take turns beyond it.</summary>
+    public int MaxCollisionQueries { get => (int)Read()[41]; set => Write(v => v[41] = value); }
+
+    /// <summary>
+    /// Makes the ParticleSystem3D on <paramref name="target"/> emit <paramref name="count"/> particles wherever a particle here
+    /// is born, hits something or dies. Null removes it. The target must be in the same scene.
+    /// </summary>
+    public void SetBirthEmitter(Entity? target, int count = 1) => SetSubEmitter(42, target, count);
+    /// <inheritdoc cref="SetBirthEmitter"/>
+    public void SetCollisionEmitter(Entity? target, int count = 1) => SetSubEmitter(47, target, count);
+    /// <inheritdoc cref="SetBirthEmitter"/>
+    public void SetDeathEmitter(Entity? target, int count = 1) => SetSubEmitter(52, target, count);
+
+    private void SetSubEmitter(int index, Entity? target, int count) => Write(v =>
+    {
+        ulong id = target?.ID ?? 0;
+        for (int i = 0; i < 4; ++i) v[index + i] = (id >> (16 * i)) & 0xffff;
+        v[index + 4] = count;
+    });
+
     /// <summary>
     /// True while the particles live on the GPU. <see cref="ParticleCount"/> is then an estimate that never reads the GPU
     /// back. False on devices without compute, which simulate on the CPU instead.

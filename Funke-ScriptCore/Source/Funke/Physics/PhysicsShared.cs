@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using Funke.Interop;
 
 namespace Funke.Physics;
@@ -24,14 +25,30 @@ internal static class PhysicsShared
 
     internal static Entity[] ToEntities(OverlapQuery query)
     {
-        ulong[] ids = ExecuteOverlapQuery(query);
-        if (ids.Length == 0)
-            return Array.Empty<Entity>();
+        // The native side reports the full count, so a crowded query only costs one more call.
+        Span<ulong> ids = stackalloc ulong[128];
+        ulong[]? rented = null;
+        try
+        {
+            int count = query(ids);
+            while (count > ids.Length)
+            {
+                if (rented != null) ArrayPool<ulong>.Shared.Return(rented);
+                ids = rented = ArrayPool<ulong>.Shared.Rent(count);
+                count = query(ids);
+            }
+            if (count <= 0)
+                return Array.Empty<Entity>();
 
-        Entity[] entities = new Entity[ids.Length];
-        for (int i = 0; i < ids.Length; i++)
-            entities[i] = new Entity(ids[i]);
-        return entities;
+            Entity[] entities = new Entity[count];
+            for (int i = 0; i < count; i++)
+                entities[i] = new Entity(ids[i]);
+            return entities;
+        }
+        finally
+        {
+            if (rented != null) ArrayPool<ulong>.Shared.Return(rented);
+        }
     }
 
     internal static bool IsValidPolygon(float[]? points, int maxVertices)
@@ -50,31 +67,6 @@ internal static class PhysicsShared
         }
 
         return true;
-    }
-
-    private static ulong[] ExecuteOverlapQuery(OverlapQuery query)
-    {
-        int capacity = Math.Max(16, InternalCalls.Scene_GetEntityCount());
-        ulong[] buffer = new ulong[capacity];
-
-        while (true)
-        {
-            int count = query(buffer);
-            if (count <= 0)
-                return Array.Empty<ulong>();
-
-            if (count <= buffer.Length)
-            {
-                if (count == buffer.Length)
-                    return buffer;
-
-                ulong[] result = new ulong[count];
-                Array.Copy(buffer, result, count);
-                return result;
-            }
-
-            buffer = new ulong[count];
-        }
     }
 }
 

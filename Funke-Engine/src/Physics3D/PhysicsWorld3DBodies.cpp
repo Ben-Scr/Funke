@@ -5,6 +5,7 @@
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Core/Time.hpp"
 #include "Graphics/MeshAsset.hpp"
+#include "Jobs/ParallelFor.hpp"
 #include "Systems/Transform3DHierarchySystem.hpp"
 #include "Project/ProjectManager.hpp"
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -44,6 +45,7 @@ namespace Funke {
 		}
 
 		bool SameRigidbody(const Rigidbody3DComponent& a, const Rigidbody3DComponent& b) {
+			if (std::memcmp(&a, &b, sizeof(a)) == 0) return true;
 			return a.Type == b.Type && Near(a.Mass, b.Mass) && Near(a.LinearDrag, b.LinearDrag)
 				&& Near(a.AngularDrag, b.AngularDrag) && Near(a.GravityScale, b.GravityScale)
 				&& a.ContinuousCollision == b.ContinuousCollision && a.Interpolate == b.Interpolate
@@ -263,7 +265,8 @@ namespace Funke {
 		record.KinematicMoving = false;
 		record.Interpolate = dynamic && desc.HasRigidbody && desc.Rigidbody.Interpolate;
 		record.ResetInterpolation(pose.Position, pose.Rotation);
-		Shared->Owners[id.GetIndexAndSequenceNumber()] = { this, owner };
+		using Motion = Simulation::BodyOwner::Motion;
+		Shared->SetBodyOwner(id, *this, owner, motion == JPH::EMotionType::Static ? Motion::Static : Motion::Moving);
 
 		if (JPH::Ref<JPH::Shape> sensorShape = sensorParts.empty() ? nullptr : combine(sensorParts)) {
 			JPH::BodyCreationSettings sensor(sensorShape, ToJolt(pose.Position), ToJolt(pose.Rotation),
@@ -279,7 +282,7 @@ namespace Funke {
 				FNK_CORE_WARN_TAG("Physics3D", "Body limit reached; the trigger colliders of entity {} stay inactive", static_cast<uint32_t>(entt::to_integral(owner)));
 			}
 			else {
-				Shared->Owners[record.Sensor.GetIndexAndSequenceNumber()] = { this, owner };
+				Shared->SetBodyOwner(record.Sensor, *this, owner, motion == JPH::EMotionType::Static ? Motion::Static : Motion::Moving);
 				Shared->OwnPairs.insert(SortedPairKey(record.Id, record.Sensor));
 			}
 		}
@@ -389,6 +392,24 @@ namespace Funke {
 			// The last sync touched this collider's body, so it still exists.
 			BodyDesc& body = newOwner ? TouchDesired(owner) : *cached.Body;
 			body.SyncStamp = DesiredStamp;
+			static_assert(std::is_trivially_copyable_v<TCollider> && sizeof(TCollider) <= sizeof(cached.Component));
+			// Nearly every collider of a level: neither its settings nor its place on the body changed since the last sync.
+			// A mesh can be reloaded behind the component, so meshes always take the full path.
+			if (!newOwner && kind != ColliderKind::Mesh && std::memcmp(cached.Component.data(), &collider, sizeof(TCollider)) == 0) {
+				if (owner == entity) {
+					// Moving a body moves its own collider along; only turning or scaling it touches the scale.
+					if (std::memcmp(&cached.World, &transform.WorldMatrix, 3 * sizeof(glm::vec4)) == 0) continue;
+					if (Near(DecomposeScale(transform.WorldMatrix), cached.Desc.Scale)) {
+						++SyncStats.ColliderPosesRecomputed;
+						cached.World = transform.WorldMatrix;
+						continue;
+					}
+				}
+				else if (std::memcmp(&cached.World, &transform.WorldMatrix, sizeof(glm::mat4)) == 0
+					&& std::memcmp(&cached.OwnerWorld, &registry.get<Transform3DComponent>(owner).WorldMatrix, sizeof(glm::mat4)) == 0) {
+					continue;
+				}
+			}
 			if (newOwner) {
 				InvalidateOwner(cached.Owner);
 				body.Dirty = true;
@@ -429,6 +450,7 @@ namespace Funke {
 				cached.Desc = desc;
 				body.Dirty = true;
 			}
+			std::memcpy(cached.Component.data(), &collider, sizeof(TCollider));
 			cached.Entity = entity;
 			cached.Owner = owner;
 			cached.Body = &body;
@@ -450,10 +472,14 @@ namespace Funke {
 	void PhysicsWorld3D::Impl::BuildDesiredBodies(entt::registry& registry) {
 		++DesiredStamp;
 		const bool ownershipChanged = RefreshOwnership(registry);
-		for (EntityHandle entity : RigidbodyOwners) {
-			const auto& rb = registry.get<Rigidbody3DComponent>(entity);
-			BodyDesc& desc = TouchDesired(entity);
-			desc.RigidbodyStamp = DesiredStamp;
+		if (ownershipChanged) {
+			RigidbodyDescs.clear();
+			for (EntityHandle entity : RigidbodyOwners) RigidbodyDescs.push_back(&TouchDesired(entity));
+		}
+		for (size_t i = 0; i < RigidbodyOwners.size(); ++i) {
+			const auto& rb = registry.get<Rigidbody3DComponent>(RigidbodyOwners[i]);
+			BodyDesc& desc = *RigidbodyDescs[i];
+			desc.SyncStamp = desc.RigidbodyStamp = DesiredStamp;
 			if (!desc.HasRigidbody || !SameRigidbody(desc.Rigidbody, rb)) {
 				desc.HasRigidbody = true;
 				desc.Rigidbody = rb;
@@ -479,6 +505,11 @@ namespace Funke {
 				d.Convex = c.Convex;
 			});
 		bool anyDirty = false;
+		// The links hold the same entries in one array; the map is only walked when one of them changed or went.
+		if (BodyLinksValid && std::ranges::all_of(BodyLinks, [&](const BodyLink& link) {
+			return link.Desc->SyncStamp == DesiredStamp && !link.Desc->Dirty
+				&& (!link.Desc->HasRigidbody || link.Desc->RigidbodyStamp == DesiredStamp);
+		})) return;
 		for (auto it = Desired.begin(); it != Desired.end();) {
 			BodyDesc& desc = it->second;
 			if (desc.SyncStamp != DesiredStamp) {
@@ -581,7 +612,7 @@ namespace Funke {
 
 			BodyRecord& record = *link.Record;
 			record.Desc.Revision = desc.Revision;
-			if (SamePose(record.LastWorld, world) || (record.Presented && SamePose(record.PresentedWorld, world))) {
+			if ((record.Presented && SamePose(record.PresentedWorld, world)) || SamePose(record.LastWorld, world)) {
 				if (record.KinematicMoving) {
 					bodies.SetLinearAndAngularVelocity(record.Id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
 					record.KinematicMoving = false;
@@ -646,7 +677,8 @@ namespace Funke {
 	// Physics ancestors must already have their new locals; intermediate nodes may still have stale world caches.
 	void PhysicsWorld3D::Impl::ApplyWorldPose(entt::registry& registry, EntityHandle owner, Transform3DComponent& transform,
 		const Vec3& worldPosition, const glm::quat& worldRotation) {
-		const HierarchyComponent* hierarchy = registry.try_get<HierarchyComponent>(owner);
+		// Const: the mutable lookup creates a missing pool, and root bodies come here from several threads.
+		const HierarchyComponent* hierarchy = std::as_const(registry).try_get<HierarchyComponent>(owner);
 		if (!hierarchy || !registry.valid(hierarchy->Parent)) {
 			transform.Position = worldPosition;
 			transform.SetLocalRotationQuat(worldRotation);
@@ -685,17 +717,15 @@ namespace Funke {
 	}
 
 	void PhysicsWorld3D::Impl::ApplyPoseUpdates(entt::registry& registry, bool presenting, float alpha) {
-		std::sort(PoseUpdates.begin(), PoseUpdates.end(), [](const BodyPoseUpdate& a, const BodyPoseUpdate& b) {
-			return a.HierarchyDepth < b.HierarchyDepth;
-		});
-		for (const BodyPoseUpdate& update : PoseUpdates) {
+		const auto shallower = [](const BodyPoseUpdate& a, const BodyPoseUpdate& b) { return a.HierarchyDepth < b.HierarchyDepth; };
+		if (!std::is_sorted(PoseUpdates.begin(), PoseUpdates.end(), shallower)) std::sort(PoseUpdates.begin(), PoseUpdates.end(), shallower);
+		const auto apply = [&](const BodyPoseUpdate& update) {
 			BodyRecord& record = *update.Record;
 			auto& transform = registry.get<Transform3DComponent>(update.Owner);
 			const bool interpolate = presenting && record.Interpolate;
 			const Vec3 position = interpolate ? glm::mix(record.PreviousPosition, record.CurrentPosition, alpha) : record.CurrentPosition;
 			const glm::quat rotation = interpolate ? glm::slerp(record.PreviousRotation, record.CurrentRotation, alpha) : record.CurrentRotation;
 			ApplyWorldPose(registry, update.Owner, transform, position, rotation);
-			++SyncStats.PoseWrites;
 			if (presenting) {
 				record.PresentedWorld = transform.WorldMatrix;
 				record.Presented = true;
@@ -704,7 +734,17 @@ namespace Funke {
 				record.LastWorld = transform.WorldMatrix;
 				record.Presented = false;
 			}
+		};
+		SyncStats.PoseWrites += PoseUpdates.size();
+		// Bodies without a parent touch nothing but themselves.
+		const size_t roots = static_cast<size_t>(std::ranges::find_if(PoseUpdates, [](const BodyPoseUpdate& update) { return update.HierarchyDepth > 0; }) - PoseUpdates.begin());
+		size_t applied = 0;
+		constexpr size_t k_ParallelPoses = 512;
+		if (roots >= k_ParallelPoses && JobSystem::GetWorkerCount() > 1) {
+			ParallelFor(0, roots, [&](size_t i) { apply(PoseUpdates[i]); }, std::max<size_t>(128, roots / 32));
+			applied = roots;
 		}
+		for (; applied < PoseUpdates.size(); ++applied) apply(PoseUpdates[applied]);
 	}
 
 	void PhysicsWorld3D::Impl::WriteBack(Scene& scene) {
@@ -758,7 +798,7 @@ namespace Funke {
 			auto* transform = registry.try_get<Transform3DComponent>(owner);
 			if (!transform) continue;
 			// A script moved it since the last step: show that, don't blend over it.
-			if (!SamePose(record.LastWorld, transform->WorldMatrix) && !(record.Presented && SamePose(record.PresentedWorld, transform->WorldMatrix))) {
+			if (!(record.Presented && SamePose(record.PresentedWorld, transform->WorldMatrix)) && !SamePose(record.LastWorld, transform->WorldMatrix)) {
 				++SyncStats.PresentSkips;
 				continue;
 			}

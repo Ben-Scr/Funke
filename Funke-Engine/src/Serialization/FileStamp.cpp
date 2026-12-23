@@ -33,9 +33,12 @@ namespace Funke {
 			return stamp;
 		}
 		std::error_code ec;
-		stamp.WriteTime = std::filesystem::last_write_time(fsPath, ec);
+		// The entry keeps what its first query returned, so on Windows both values cost one disk access.
+		const std::filesystem::directory_entry entry(fsPath, ec);
 		if (ec) return FileStamp{};
-		stamp.Size = std::filesystem::file_size(fsPath, ec);
+		stamp.WriteTime = entry.last_write_time(ec);
+		if (ec) return FileStamp{};
+		stamp.Size = entry.file_size(ec);
 		if (ec) return FileStamp{};
 		stamp.Exists = true;
 		return stamp;

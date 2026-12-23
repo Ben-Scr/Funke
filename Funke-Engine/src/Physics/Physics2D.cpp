@@ -109,6 +109,28 @@ namespace Funke {
 			return mode == OverlapMode::First ? context.first : context.nearest;
 		}
 
+		// A body with several shapes, or a compound's colliders, reports the same entity more than once.
+		class UniqueRefs {
+		public:
+			explicit UniqueRefs(std::vector<PhysicsBodyRef2D>& out) : m_Out(out) {}
+			void Add(const PhysicsBodyRef2D& ref) {
+				constexpr size_t k_ScanLimit = 16;
+				if (m_Out.size() < k_ScanLimit) {
+					for (const PhysicsBodyRef2D& known : m_Out) {
+						if (known.entity == ref.entity && known.scene == ref.scene) return;
+					}
+				}
+				else {
+					if (m_Seen.empty()) for (const PhysicsBodyRef2D& known : m_Out) m_Seen[known.scene].insert(known.entity);
+					if (!m_Seen[ref.scene].insert(ref.entity).second) return;
+				}
+				m_Out.push_back(ref);
+			}
+		private:
+			std::vector<PhysicsBodyRef2D>& m_Out;
+			std::unordered_map<Scene*, std::unordered_set<EntityHandle>> m_Seen;
+		};
+
 		std::vector<PhysicsBodyRef2D> QueryProxyAllRefs(const b2ShapeProxy& proxy) {
 			std::vector<PhysicsBodyRef2D> results;
 			if (!EnsurePhysicsQueryThread() || !PhysicsSystem2D::IsInitialized() || !PhysicsSystem2D::IsEnabled()) {
@@ -121,17 +143,14 @@ namespace Funke {
 
 			struct QueryContext {
 				Box2DWorld* phys = nullptr;
-				std::vector<PhysicsBodyRef2D>* out;
-				std::unordered_map<Scene*, std::unordered_set<EntityHandle>> seen;
+				UniqueRefs out;
 				static bool Report(b2ShapeId shapeId, void* ctx) {
 					auto* self = static_cast<QueryContext*>(ctx);
 					PhysicsBodyRef2D ref = ResolveBodyRefFromShape(*self->phys, shapeId);
-					if (IsValidRef(ref)) {
-						if (self->seen[ref.scene].insert(ref.entity).second) self->out->push_back(ref);
-					}
+					if (IsValidRef(ref)) self->out.Add(ref);
 					return true;
 				}
-			} context{ &phys, &results };
+			} context{ &phys, UniqueRefs(results) };
 
 			b2World_OverlapShape(world, &proxy, filter, QueryContext::Report, &context);
 			return results;
@@ -209,20 +228,17 @@ namespace Funke {
 			struct QueryContext {
 				Vec2 point;
 				Box2DWorld* phys = nullptr;
-				std::vector<PhysicsBodyRef2D>* out;
-				std::unordered_map<Scene*, std::unordered_set<EntityHandle>> seen;
+				UniqueRefs out;
 
 				static bool Report(b2ShapeId shapeId, void* ctx) {
 					auto* self = static_cast<QueryContext*>(ctx);
 					if (b2Shape_TestPoint(shapeId, { self->point.x, self->point.y })) {
 						PhysicsBodyRef2D ref = ResolveBodyRefFromShape(*self->phys, shapeId);
-						if (IsValidRef(ref)) {
-							if (self->seen[ref.scene].insert(ref.entity).second) self->out->push_back(ref);
-						}
+						if (IsValidRef(ref)) self->out.Add(ref);
 					}
 					return true;
 				}
-			} context{ point, &phys, &results };
+			} context{ point, &phys, UniqueRefs(results) };
 
 			b2World_OverlapAABB(world, aabb, filter, QueryContext::Report, &context);
 			return results;

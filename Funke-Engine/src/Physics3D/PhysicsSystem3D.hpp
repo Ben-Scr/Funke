@@ -9,7 +9,7 @@ namespace Funke {
 
 	// Owns the scene's part of the 3D simulation in play mode: created on the first fixed step that finds a 3D physics
 	// component, dropped again outside play mode. All loaded scenes share one simulation; a detached scene has its own.
-	class FUNKE_API PhysicsSystem3D : public SceneSystem {
+	class FUNKE_API PhysicsSystem3D final : public SceneSystem {
 	public:
 		// One step for all loaded scenes, after each of them ran its own fixed update.
 		static void FixedUpdateLoadedScenes();

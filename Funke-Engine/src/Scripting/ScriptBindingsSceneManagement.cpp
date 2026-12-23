@@ -46,15 +46,9 @@ namespace Funke {
 	}
 
 	static int CountSceneEntities(const Scene& scene) {
-		int count = 0;
-		auto view = scene.GetRegistry().view<entt::entity>();
-		for (EntityHandle entityHandle : view) {
-			if (scene.GetRegistry().valid(entityHandle)) {
-				++count;
-			}
-		}
-
-		return count;
+		// Live entities are the packed part of the entity storage.
+		const auto* entities = scene.GetRegistry().storage<entt::entity>();
+		return entities ? static_cast<int>(entities->free_list()) : 0;
 	}
 
 	static int Funke_Scene_GetEntityCount() {
@@ -266,9 +260,19 @@ namespace Funke {
 		if (!scene) return 0;
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
 		if (!project) return 0;
+		// Every SceneManager.GetActiveScene() asks, often per script and frame, and finding the file checks the disk.
+		struct Known {
+			std::string Name, Root;
+			uint64_t Guid = 0;
+			std::chrono::steady_clock::time_point Until;
+		};
+		static Known s_Known;
+		const auto now = std::chrono::steady_clock::now();
+		if (s_Known.Guid != 0 && now < s_Known.Until && s_Known.Name == scene->GetName() && s_Known.Root == project->AssetsDirectory) return s_Known.Guid;
 		const std::string path = project->GetSceneFilePath(scene->GetName());
 		if (path.empty()) return 0;
-		return AssetRegistry::GetOrCreateAssetUUID(path);
+		s_Known = { scene->GetName(), project->AssetsDirectory, AssetRegistry::GetOrCreateAssetUUID(path), now + std::chrono::milliseconds(250) };
+		return s_Known.Guid;
 	}
 
 	// ── NameComponent ───────────────────────────────────────────────────

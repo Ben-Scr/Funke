@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 23. Dezember 2026. **35 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 23. Dezember 2026. **33 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -20,7 +20,7 @@ Stand 23. Dezember 2026. **35 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 
-### K3 · Hoch (21 offen)
+### K3 · Hoch (20 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -32,7 +32,6 @@ Stand 23. Dezember 2026. **35 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [INP-007](#task-inp-007) | Input | Stabile Controllerzuordnung und Join-on-Press ergänzen |
 | [INP-009](#task-inp-009) | Input | Visuellen Action-Map-Editor mit Rebindingvorschau bauen |
 | [MEM-003](#task-mem-003) | Architektur und Speicher | Speicherdiagnostik auf Linux und macOS als verifizierten Weg anbieten |
-| [NET-011](#task-net-011) | Networking | Relay-Anbindung als austauschbaren Verbindungsweg vorbereiten |
 | [PERF-16](#task-perf-16) | Performance | Regressionsschwellen auf kontrollierter CPU-/GPU-Hardware kalibrieren |
 | [PM-24](#task-pm-24) | Physik | Physikmodulvarianten auf Geräten und im Release-SDK abnehmen |
 | [PRF-005](#task-prf-005) | Performance | Langzeittest für Szenen, Hot Reload und Ressourcenfreigabe einrichten |
@@ -46,14 +45,13 @@ Stand 23. Dezember 2026. **35 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [QAL-028](#task-qal-028) | Pakete | Paketupdate-Rollback und verbleibende Plattformpfade abnehmen |
 | [QAL-029](#task-qal-029) | Pakete | Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären |
 
-### K4 · Sehr hoch (10 offen)
+### K4 · Sehr hoch (9 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [AIN-006](#task-ain-006) | KI und Navigation | Behavior-Tree-Assets und visuellen Debugger ergänzen |
 | [GFX-003](#task-gfx-003) | Audio | Native Mixer-Busse und eine kleine DSP-Effektkette ergänzen |
 | [GFX-018](#task-gfx-018) | Rendering 3D | FBX-Import über klar begrenzten, lizenzierten Importpfad ergänzen |
-| [GFX-042](#task-gfx-042) | Partikel und VFX | Begrenzte Partikelkollisionen und ereignisbasierte Subemitter einführen |
 | [NET-012](#task-net-012) | Networking | NAT-Punchthrough mit definiertem Fallback prüfen und integrieren |
 | [QAL-015](#task-qal-015) | Plattformen | Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen |
 | [QAL-020](#task-qal-020) | Plattformen | Web-Jobausführung transparent machen und optionalen Threadmodus entwickeln |
@@ -458,39 +456,6 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Core/Memory.hpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Core/Memory.cpp)
 
 Windows Debug mit globaler Allocation-Interception und den neuen Lifecycle-Fällen gesondert abgleichen. [Speicher-Prüfstand](Documentation/Editor/Memory-Lifecycle-Verification.md).
-
-<a id="task-net-011"></a>
-
-### NET-011 – Relay-Anbindung als austauschbaren Verbindungsweg vorbereiten
-
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** NET-004 (erledigt; siehe Vertragsdokumentation), NET-010 (erledigt, siehe [Verschlüsselte Verbindungen](Documentation/Packages/Input-Networking-Contracts.md#net-010--verschlüsselte-verbindungen))
-
-**Voraussetzungen:** Providerzugang und Testdienst für die tatsächliche Relay-Verbindung.
-
-**Ausgangslage:** Ein Relay ist nicht enthalten. Direkte Internetverbindungen erfordern erreichbare Ports beziehungsweise einen öffentlich erreichbaren Server.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/Transport.cs`
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/NetworkManager.cs`
-
-**Anweisungen:**
-
-1. Definiere eine Relay-/Session-Provider-Schnittstelle mit kurzlebigen Zugangsdaten, Limits und klaren Fehlercodes.
-2. Implementiere einen lokalen Referenzadapter oder einen ausdrücklich ausgewählten verfügbaren Provider; binde die Engine nicht fest an einen kostenpflichtigen Dienst.
-3. Erhalte den direkten UDP-/WebSocket-Pfad und biete eine explizite Verbindungsstrategie an.
-4. Prüfe Ablauf/Erneuerung von Tokens, Serverwechsel, Relay-Ausfall und Bandbreitenlimits.
-5. Dokumentiere Betriebsaufwand und trenne vorbereiteten Adapter von tatsächlicher externer Bereitstellung.
-
-**Abnahme:**
-
-- [ ] Ein Beispiel kann über den geprüften Relaypfad verbinden.
-- [ ] Zugangsdaten sind kurzlebig und werden nicht im Projekt eingecheckt.
-- [ ] Der direkte Verbindungsweg bleibt nutzbar.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/Source/Internal/Transport.cs)
 
 <a id="task-prf-004"></a>
 <a id="task-perf-16"></a>
@@ -1005,45 +970,13 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L265-L269) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/MeshAsset.cpp)
 
-<a id="task-gfx-042"></a>
-
-### GFX-042 – Begrenzte Partikelkollisionen und ereignisbasierte Subemitter einführen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** GFX-030 (erledigt; siehe [Vertragsdokumentation](Documentation/Editor/Verified-Contracts-2026-11.md))
-
-**Ausgangslage:** Partikelkollisionen und Subemitter fehlen. Die vorhandene CPU-Simulation aktualisiert Position/Geschwindigkeit/Lebenszeit direkt.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Components/Graphics/ParticleSystem3DComponent.cpp`
-- `Funke:Funke-Engine/src/Systems/Particle3DUpdateSystem.cpp`
-- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp`
-
-**Anweisungen:**
-
-1. Definiere zuerst Plane- oder Raycast-Kollisionen mit einem festen Querybudget statt unbeschränkter Physik pro Partikel.
-2. Ergänze Bounce, Damping und Kill-Verhalten mit eindeutigen Einheiten.
-3. Füge Spawn-/Death-/Collision-Ereignisse und begrenzt verschachtelbare Subemitter hinzu.
-4. Verhindere unendliche Emissionsketten und definiere Quality-Scaling.
-5. Teste schnelle Partikel, Budgetüberschreitung, Parentzerstörung und wiederholtes Play/Stop.
-
-**Abnahme:**
-
-- [ ] Kollisionen halten den festgelegten Query-/Emissionsrahmen ein.
-- [ ] Ein zyklischer Subemittergraph wird abgelehnt oder sicher begrenzt.
-- [ ] Events erfolgen nicht doppelt und bleiben bei deaktivierten Systemen kontrolliert.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Components/Graphics/ParticleSystem3DComponent.cpp#L90-L117) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L270)
-
 <a id="task-net-012"></a>
 
 ### NET-012 – NAT-Punchthrough mit definiertem Fallback prüfen und integrieren
 
 **Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
 
-**Abhängigkeiten:** [NET-011](#task-net-011)
+**Abhängigkeiten:** NET-011 (erledigt, siehe Abschnitt Relay in der README von Funke.Networking). Der Relayserver kann als Rendezvous dienen; er kennt beide Außenadressen und prüft Tickets.
 
 **Voraussetzungen:** Tests benötigen unterschiedliche Netze und einen Rendezvousdienst; ohne diese bleiben praktische Internetfälle offen.
 

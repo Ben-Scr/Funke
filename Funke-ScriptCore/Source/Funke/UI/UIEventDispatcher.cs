@@ -19,6 +19,9 @@ internal static class UIEventDispatcher
     private static readonly HashSet<ulong> s_SeenInputFields = new();
     private static readonly HashSet<ulong> s_NowFocusedInputFields = new();
 
+    // Whether any Interactable was pressed or released this frame. Buttons raise nothing otherwise.
+    private static bool s_AnyPointerState;
+
     // Reusable buffers — UI rarely has thousands of widgets, so a
     // single per-component-type list keeps allocations off the hot path.
     private static ulong[] s_QueryBuffer = new ulong[64];
@@ -62,6 +65,7 @@ internal static class UIEventDispatcher
 
     private static void DispatchInteractables()
     {
+        s_AnyPointerState = false;
         int count = Query("Interactable");
         if (count == 0)
         {
@@ -84,6 +88,7 @@ internal static class UIEventDispatcher
             bool mouseDown = InternalCalls.Interactable_GetIsMouseDown(id);
             bool mouseUp = InternalCalls.Interactable_GetIsMouseUp(id);
             bool focused = InternalCalls.Interactable_GetIsFocused(id);
+            s_AnyPointerState |= pressed || clicked || mouseDown || mouseUp;
             // Idle widgets raise and track nothing: skip the managed wrapper (a new Entity plus its component cache)
             // that used to be built for every Interactable every frame.
             if (!hovered && !pressed && !clicked && !mouseDown && !mouseUp && !focused && !s_PrevFocused.Contains(id))
@@ -131,6 +136,7 @@ internal static class UIEventDispatcher
 
     private static void DispatchButtons()
     {
+        if (!s_AnyPointerState) return;
         int count = Query("Button");
         for (int i = 0; i < count; i++)
         {

@@ -2,12 +2,14 @@
 #include "PackageInspector.hpp"
 #include "EditorContext.hpp"
 #include "Core/Application.hpp"
+#include "Core/Platform.hpp"
 #include "Core/Window.hpp"
 #include "Editor/PackageAutoRebuildTask.hpp"
 #include "Gui/ImGuiContextSetup.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Serialization/Path.hpp"
 
 #include <imgui.h>
 #include <FunkeUIKit.hpp>
@@ -56,6 +58,43 @@ namespace Funke::UIEditor {
 			ImGui::End();
 			return open;
 		}
+
+		bool s_FailureShown = false;
+
+		void DrawRebuildFailure() {
+			const Rebuild::Failure* failure = Rebuild::GetFailure();
+			if (!failure) { s_FailureShown = false; return; }
+			if (!std::exchange(s_FailureShown, true)) {
+				ImGui::SetNextWindowFocus();
+				ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+			}
+			ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f, 0.0f), ImVec2(900.0f, 600.0f));
+			bool open = true;
+			if (ImGui::Begin("Package rebuild failed", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings
+				| ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse)) {
+				ImGui::TextWrapped(failure->Repeated
+					? "%s could not be rebuilt for this engine the last time, and nothing changed since. The project is open without them."
+					: "%s could not be rebuilt for this engine. The project is open without them.", failure->Names.c_str());
+				if (!failure->Errors.empty()) {
+					ImGui::Spacing();
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
+					for (const std::string& line : failure->Errors) ImGui::TextWrapped("%s", line.c_str());
+					ImGui::PopStyleColor();
+				}
+				ImGui::Spacing();
+				ImGui::TextDisabled("Log: %s", failure->LogPath.c_str());
+				const std::string command = "funke package build --project \"" + failure->ProjectRoot + "\"";
+				ImGui::TextDisabled("Fix the error, then reopen the project or run: %s", command.c_str());
+				ImGui::Spacing();
+				if (!failure->LogPath.empty() && ImGui::Button("Open Log")) Platform::OpenPath(Path::FromUtf8(failure->LogPath));
+				ImGui::SameLine();
+				if (ImGui::Button("Copy Command")) ImGui::SetClipboardText(command.c_str());
+				ImGui::SameLine();
+				if (ImGui::Button("Close")) open = false;
+			}
+			ImGui::End();
+			if (!open) Rebuild::DismissFailure();
+		}
 	}
 
 	void PackageInspector::Open(EditorContext& context, const ComponentInfo& info, const std::vector<Entity>& targets) {
@@ -88,9 +127,10 @@ namespace Funke::UIEditor {
 		s_Edit = std::move(edit);
 	}
 
-	bool PackageInspector::Active() { return s_Edit.Context || Rebuild::HasFailure(); }
+	bool PackageInspector::Active() { return s_Edit.Context || Rebuild::GetFailure() != nullptr; }
 
 	void PackageInspector::Close() {
+		Rebuild::DismissFailure();
 		Inspection edit = std::exchange(s_Edit, {});
 		if (!edit.Context || !edit.Available()) return;
 		if (edit.Closed) { edit.Closed(); return; }
@@ -172,7 +212,7 @@ namespace Funke::UIEditor {
 			ImGui::End();
 		}
 		else if (s_Edit.Context && !DrawInspector()) Close();
-		Rebuild::DrawFailureWindow();
+		DrawRebuildFailure();
 	}
 
 	void PackageInspector::OnPostRender(Application&) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace Funke {
 	struct FunkeProject;
@@ -18,14 +19,21 @@ namespace Funke::PackageAutoRebuildTask {
 	// has to wait for it.
 	bool HoldsStartup();
 	bool Pending();
-	bool HasFailure();
 
 	// For the splash: what is being built, and 0..1.
 	std::string GetStatusText();
 	float GetProgress();
 
-	// Inside an ImGui frame: the failure report (errors, log path, manual command) until the user closes it.
-	void DrawFailureWindow();
+	struct Failure {
+		std::string Names;
+		std::string LogPath;
+		std::string ProjectRoot;
+		std::vector<std::string> Errors;
+		bool Repeated = false; // not retried: the same engine and sources failed before
+	};
+	// The last failed rebuild until it is dismissed, else null.
+	const Failure* GetFailure();
+	void DismissFailure();
 
 	// Cancels a running build and joins the worker; call before the editor tears down.
 	void Shutdown();

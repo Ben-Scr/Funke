@@ -4,7 +4,6 @@
 
 ## K3 · Hoch
 
-- <a id="task-net-011"></a>[NET-011 – Relay-Anbindung als austauschbaren Verbindungsweg vorbereiten](../../../Github-Docs/Funke_Agenten_Backlog.md#task-net-011)
 
 ## K4 · Sehr hoch
 

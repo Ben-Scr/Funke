@@ -122,7 +122,7 @@ namespace Funke {
 		}
 
 		inline bool Near(float a, float b) {
-			return std::abs(a - b) <= 1e-4f * std::max({ 1.0f, std::abs(a), std::abs(b) });
+			return a == b || std::abs(a - b) <= 1e-4f * std::max(1.0f, std::max(std::abs(a), std::abs(b)));
 		}
 		inline bool Near(const Vec3& a, const Vec3& b) { return Near(a.x, b.x) && Near(a.y, b.y) && Near(a.z, b.z); }
 		inline bool Near(const glm::quat& a, const glm::quat& b) { return std::abs(glm::dot(a, b)) >= 1.0f - 1e-6f; }
@@ -138,7 +138,7 @@ namespace Funke {
 		// Whether a script, the inspector or a parent moved a transform. A few float steps at the value's own
 		// magnitude absorb hierarchy round-trip rounding; Near's 1e-4 relative band would swallow 0.5 m at 10 km.
 		inline bool SamePoseValue(float a, float b) {
-			return std::abs(a - b) <= 6.0f * std::numeric_limits<float>::epsilon() * std::max({ 1.0f, std::abs(a), std::abs(b) });
+			return a == b || std::abs(a - b) <= 6.0f * std::numeric_limits<float>::epsilon() * std::max(1.0f, std::max(std::abs(a), std::abs(b)));
 		}
 		inline bool SamePosition(const Vec3& a, const Vec3& b) {
 			return SamePoseValue(a.x, b.x) && SamePoseValue(a.y, b.y) && SamePoseValue(a.z, b.z);
@@ -242,6 +242,8 @@ namespace Funke {
 		struct BodyOwner {
 			Impl* World = nullptr;
 			EntityHandle Entity = entt::null;
+			JPH::uint32 Body = JPH::BodyID::cInvalidBodyID; // index and sequence number; tells a reused index apart
+			enum class Motion : uint8_t { Unknown, Static, Moving } BodyMotion = Motion::Unknown;
 		};
 
 		PhysicsWorldDetail::JoltRuntime& Runtime;
@@ -255,10 +257,18 @@ namespace Funke {
 		PhysicsLayerSettings LayerSettings;
 		std::vector<Impl*> Worlds;
 		uint32_t NextWorldOrder = 0;
-		std::unordered_map<JPH::uint32, BodyOwner> Owners;
+		std::vector<BodyOwner> Owners; // by body index
 
 		std::mutex ContactMutex;
 		std::vector<RawContact> RawContacts;
+		// Jolt's workers report contacts all at once: one shared lock made them take turns. Each thread queues into its
+		// own shard, and the pairs of the last step, which only change after a step, are looked up without a lock.
+		struct ContactShard {
+			std::mutex Mutex;
+			std::vector<RawContact> Contacts;
+		};
+		std::array<ContactShard, 32> ContactShards;
+		std::array<std::mutex, 64> PairLocks; // by pair key, for the point and normal of a persisting contact
 		std::unordered_map<uint64_t, ActivePair> ActivePairs;
 		std::vector<PendingEvent> PendingEvents;
 		// Sorted body pairs of joints with Collide Connected off. Read by OnContactValidate during the step.
@@ -279,10 +289,12 @@ namespace Funke {
 		void OnContactPersisted(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold, JPH::ContactSettings&) override;
 		void OnContactRemoved(const JPH::SubShapeIDPair& pair) override;
 		static RawContact MakeContact(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold);
-		void RecordContact(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold);
+		void QueueContact(const RawContact& contact);
 		void Step(float dt);
 		void ResolveContacts();
 		const BodyOwner* FindBodyOwner(JPH::BodyID id) const;
+		void SetBodyOwner(JPH::BodyID id, Impl& world, EntityHandle entity, BodyOwner::Motion motion);
+		void ForgetBodyOwner(JPH::BodyID id);
 		bool IsMoving(JPH::BodyID id) const;
 		// Velocity of the character controller this body belongs to: Jolt only teleports that body, so its own is zero.
 		Vec3 GetCharacterVelocity(JPH::BodyID id) const; // dynamic or kinematic
@@ -352,6 +364,7 @@ namespace Funke {
 			EntityHandle Owner = entt::null;
 			PhysicsWorldDetail::BodyDesc* Body = nullptr;
 			PhysicsWorldDetail::ColliderDesc Desc;
+			std::array<std::byte, 64> Component{}; // the collider component Desc was gathered from
 			glm::mat4 World{ 1.0f };
 			glm::mat4 OwnerWorld{ 1.0f };
 			glm::mat4 Relative{ 1.0f };
@@ -372,6 +385,7 @@ namespace Funke {
 		std::vector<const BodyRecord*> SensorBodies;
 		std::vector<std::pair<EntityHandle, EntityHandle>> HierarchySnapshots;
 		std::vector<EntityHandle> RigidbodyOwners;
+		std::vector<PhysicsWorldDetail::BodyDesc*> RigidbodyDescs; // their entries in Desired
 
 		struct CharacterRecord {
 			JPH::Ref<JPH::CharacterVirtual> Character;

@@ -216,7 +216,8 @@ namespace Funke {
 		// Emits at a parent particle's event, with local +Y along its direction.
 		void EmitFromEvent(const ParticleEventRecord3D& event, size_t count, ParticleQualityLevel quality = ParticleQualityLevel::High);
 		std::span<const ParticleEventRecord3D> GetEvents() const noexcept { return m_Events; }
-		void ClearEvents() noexcept { m_Events.clear(); }
+		// Swaps the pending events out; events raised while they are handled wait for the next call.
+		void TakeEvents(std::vector<ParticleEventRecord3D>& out) noexcept { out.clear(); m_Events.swap(out); }
 		const SubEmitter& GetSubEmitter(ParticleEvent3D event) const noexcept {
 			return event == ParticleEvent3D::Birth ? OnBirth : event == ParticleEvent3D::Collision ? OnCollision : OnDeath;
 		}

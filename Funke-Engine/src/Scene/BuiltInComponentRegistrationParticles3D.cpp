@@ -146,6 +146,28 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			}
 			v.AddMember("maxParticles", Value(static_cast<int64_t>(c.MaxParticles)));
 			if (c.Simulation != ParticleSimulation3D::Cpu) v.AddMember("simulation", Value(static_cast<int>(c.Simulation)));
+			if (c.Collision != ParticleCollision3D::Off) {
+				v.AddMember("collision", Value(static_cast<int>(c.Collision)));
+				v.AddMember("planeX", Value(c.PlanePoint.x));
+				v.AddMember("planeY", Value(c.PlanePoint.y));
+				v.AddMember("planeZ", Value(c.PlanePoint.z));
+				v.AddMember("planeNormalX", Value(c.PlaneNormal.x));
+				v.AddMember("planeNormalY", Value(c.PlaneNormal.y));
+				v.AddMember("planeNormalZ", Value(c.PlaneNormal.z));
+				v.AddMember("bounce", Value(c.Bounce));
+				v.AddMember("friction", Value(c.Friction));
+				v.AddMember("collisionRadius", Value(c.CollisionRadius));
+				v.AddMember("dieOnCollision", Value(c.DieOnCollision));
+				v.AddMember("maxCollisionQueries", Value(static_cast<int64_t>(c.MaxCollisionQueries)));
+			}
+			auto writeSub = [&](const char* key, const char* countKey, const PS::SubEmitter& sub) {
+				if (sub.Target == entt::null) return;
+				v.AddMember(key, UIEntityHandleToJson(e, sub.Target));
+				v.AddMember(countKey, Value(static_cast<int64_t>(sub.Count)));
+			};
+			writeSub("onBirth", "onBirthCount", c.OnBirth);
+			writeSub("onCollision", "onCollisionCount", c.OnCollision);
+			writeSub("onDeath", "onDeathCount", c.OnDeath);
 			Value bursts = Value::MakeArray();
 			for (const PS::Burst& burst : c.GetBursts()) {
 				Value b = Value::MakeObject();
@@ -196,6 +218,22 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.SoftFadeDistance = std::max(GetFloatMember(v, "softFadeDistance", d.SoftFadeDistance), 0.0f);
 			c.MaxParticles = static_cast<uint32_t>(std::clamp<uint64_t>(GetUInt64Member(v, "maxParticles", d.MaxParticles), 1, 1000000));
 			c.Simulation = ReadEnum(v, "simulation", d.Simulation, ParticleSimulation3D::Gpu);
+			c.Collision = ReadEnum(v, "collision", d.Collision, ParticleCollision3D::Physics);
+			c.PlanePoint = { GetFloatMember(v, "planeX", 0.0f), GetFloatMember(v, "planeY", 0.0f), GetFloatMember(v, "planeZ", 0.0f) };
+			c.PlaneNormal = { GetFloatMember(v, "planeNormalX", d.PlaneNormal.x), GetFloatMember(v, "planeNormalY", d.PlaneNormal.y), GetFloatMember(v, "planeNormalZ", d.PlaneNormal.z) };
+			c.Bounce = std::clamp(GetFloatMember(v, "bounce", d.Bounce), 0.0f, 1.0f);
+			c.Friction = std::clamp(GetFloatMember(v, "friction", d.Friction), 0.0f, 1.0f);
+			c.CollisionRadius = std::max(GetFloatMember(v, "collisionRadius", d.CollisionRadius), 0.0f);
+			c.DieOnCollision = GetBoolMember(v, "dieOnCollision", d.DieOnCollision);
+			c.MaxCollisionQueries = static_cast<uint32_t>(std::clamp<uint64_t>(GetUInt64Member(v, "maxCollisionQueries", d.MaxCollisionQueries), 1, 2048));
+			auto readSub = [&](const char* key, const char* countKey, PS::SubEmitter& sub) {
+				sub = {};
+				if (const Value* target = v.FindMember(key)) UIEntityHandleFromJson(e, *target, sub.Target);
+				sub.Count = static_cast<uint32_t>(std::clamp<uint64_t>(GetUInt64Member(v, countKey, sub.Count), 1, 1000));
+			};
+			readSub("onBirth", "onBirthCount", c.OnBirth);
+			readSub("onCollision", "onCollisionCount", c.OnCollision);
+			readSub("onDeath", "onDeathCount", c.OnDeath);
 			c.ClearBursts();
 			if (const Value* bursts = GetArrayMember(v, "bursts")) {
 				for (const Value& b : bursts->GetArray()) {
@@ -206,6 +244,34 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					c.AddBurst(burst);
 				}
 			}
+		}
+
+		bool Collides(const Entity& e) { return e.GetComponent<PS>().Collision != ParticleCollision3D::Off; }
+		bool HitsPlane(const Entity& e) { return e.GetComponent<PS>().Collision == ParticleCollision3D::Plane; }
+
+		PropertyDescriptor SubEmitterRef(const char* name, const char* displayName, PS::SubEmitter PS::* member, const char* tooltip) {
+			PropertyDescriptor property = Properties::MakeEntityRef(name, displayName,
+				[member](const Entity& e) -> uint64_t {
+					const EntityHandle target = (e.GetComponent<PS>().*member).Target;
+					const Scene* scene = e.GetScene();
+					return target != entt::null && scene ? scene->GetEntityPersistentID(target) : 0;
+				},
+				[member](Entity& e, uint64_t id) {
+					EntityHandle& target = (e.GetComponent<PS>().*member).Target;
+					EntityHandle resolved = entt::null;
+					Scene* scene = e.GetScene();
+					if (id == 0) target = entt::null;
+					else if (scene && scene->TryResolveEntityRef(id, resolved)) target = resolved;
+				});
+			property.Metadata.Tooltip = tooltip;
+			return property;
+		}
+
+		PropertyDescriptor SubEmitterCount(const char* name, const char* displayName, PS::SubEmitter PS::* member) {
+			return Properties::MakeWith<int32_t>(name, displayName,
+				[member](const Entity& e) { return static_cast<int32_t>((e.GetComponent<PS>().*member).Count); },
+				[member](Entity& e, int32_t v) { (e.GetComponent<PS>().*member).Count = static_cast<uint32_t>(std::clamp(v, 1, 1000)); },
+				Properties::Meta::EnabledIf([member](const Entity& e) { return (e.GetComponent<PS>().*member).Target != entt::null; }));
 		}
 
 		bool ShapeIs(const Entity& e, std::initializer_list<ParticleShape3D> shapes) {
@@ -298,7 +364,39 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				Properties::Meta::DragSpeed(1.0f)),
 			Properties::Make("Simulation", "Simulation", &PS::Simulation,
 				Properties::Meta::Tooltip("Gpu keeps the particles in GPU buffers: for tens of thousands and more. "
-					"Every setting works in both; devices without compute use the CPU. The particle count is then an estimate.")),
+					"Every setting works in both; devices without compute use the CPU. The particle count is then an estimate. "
+					"Collision and sub-emitters always run on the CPU.")),
+
+			Properties::Make("Collision", "Collision", &PS::Collision,
+				Properties::Meta::Header("Collision").WithTooltip("Plane is one infinite surface and costs almost nothing. "
+					"Physics casts a ray per particle against the 3D colliders, up to the limit below.")),
+			Properties::Make("PlanePoint", "Plane Point", &PS::PlanePoint,
+				Properties::Meta::EnabledIf(HitsPlane).WithDragSpeed(0.05f).WithTooltip("Any point on the plane, in world space.")),
+			Properties::Make("PlaneNormal", "Plane Normal", &PS::PlaneNormal,
+				Properties::Meta::EnabledIf(HitsPlane).WithDragSpeed(0.01f).WithTooltip("Points to the side the particles stay on.")),
+			Properties::Make("Bounce", "Bounce", &PS::Bounce,
+				Properties::Meta::Clamp(0.0, 1.0, 0.01f).WithEnabledIf(Collides).WithTooltip("Fraction of the speed into the surface that comes back.")),
+			Properties::Make("Friction", "Friction", &PS::Friction,
+				Properties::Meta::Clamp(0.0, 1.0, 0.01f).WithEnabledIf(Collides).WithTooltip("Fraction of the speed along the surface that is lost per hit.")),
+			Properties::Make("CollisionRadius", "Collision Radius", &PS::CollisionRadius,
+				Properties::Meta::Clamp(0.0, 10.0, 0.01f).WithEnabledIf(Collides).WithTooltip("As a fraction of the particle's size.")),
+			Properties::Make("DieOnCollision", "Die On Collision", &PS::DieOnCollision, Properties::Meta::EnabledIf(Collides)),
+			Properties::MakeWith<int32_t>("MaxCollisionQueries", "Max Queries",
+				[](const Entity& e) { return static_cast<int32_t>(e.GetComponent<PS>().MaxCollisionQueries); },
+				[](Entity& e, int32_t v) { e.GetComponent<PS>().MaxCollisionQueries = static_cast<uint32_t>(std::clamp(v, 1, 2048)); },
+				Properties::Meta::EnabledIf([](const Entity& e) { return e.GetComponent<PS>().Collision == ParticleCollision3D::Physics; })
+					.WithTooltip("Rays per update. Beyond it particles take turns, so hits come a few frames late but are not missed.")),
+			[] {
+				PropertyDescriptor birth = SubEmitterRef("OnBirth", "On Birth", &PS::OnBirth,
+					"An entity with a Particle System 3D that emits wherever a particle is born, for example a trail.");
+				birth.Metadata.WithHeader("Sub-Emitters");
+				return birth;
+			}(),
+			SubEmitterCount("OnBirthCount", "On Birth Count", &PS::OnBirth),
+			SubEmitterRef("OnCollision", "On Collision", &PS::OnCollision, "Emits where a particle hits, along the surface normal."),
+			SubEmitterCount("OnCollisionCount", "On Collision Count", &PS::OnCollision),
+			SubEmitterRef("OnDeath", "On Death", &PS::OnDeath, "Emits where a particle ends, for example the burst of a firework."),
+			SubEmitterCount("OnDeathCount", "On Death Count", &PS::OnDeath),
 		};
 		info.serialize = Serialize;
 		info.deserialize = Deserialize;

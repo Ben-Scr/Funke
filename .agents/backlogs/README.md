@@ -20,7 +20,6 @@ Die [Gesamtübersicht nach Komplexität](../../Github-Docs/Funke_Agenten_Backlog
 - **KI und Navigation**: [Backlog](KI_und_Navigation/Backlog.md)
 - **Networking**: [Backlog](Networking/Backlog.md)
 - **Pakete**: [Backlog](Pakete/Backlog.md)
-- **Partikel und VFX**: [Backlog](Partikel_und_VFX/Backlog.md)
 - **Performance**: [Backlog](Performance/Backlog.md)
 - **Physik**: [Backlog](Physik/Backlog.md), [Module](Physik/Module.md)
 - **Plattformen**: [Backlog](Plattformen/Backlog.md)

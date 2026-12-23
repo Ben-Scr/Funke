@@ -622,13 +622,18 @@ namespace Funke {
 
 	namespace {
 		// ── ParticleSystem3D ────────────────────────────────────────────
-		// Packed (30; the last seven are renderMode, stretchSeconds, four 16-bit words of particleMesh, simulation): lifeTime, speed, size, emitOverTime, color rgba, useGravity, gravity xyz, maxParticles,
+		// Packed (the seven after softFadeDistance are renderMode, stretchSeconds, four 16-bit words of particleMesh, simulation): lifeTime, speed, size, emitOverTime, color rgba, useGravity, gravity xyz, maxParticles,
 		// playOnAwake, blendMode, simulationSpace, shape, radius, coneAngle, drag, angularVelocity, lit, softFadeDistance.
+		// From 30: collision, planePoint xyz, planeNormal xyz, bounce, friction, collisionRadius, dieOnCollision,
+		// maxCollisionQueries, then four 16-bit words of the target entity and a count for birth, collision and death (57 in all).
 		// Shorter arrays from older callers leave the trailing fields unchanged.
 		// Control ops: 0 Play, 1 Pause, 2 Stop, 3 Restart, 4 Clear (stop and remove live particles).
 
 		void Funke_ParticleSystem3D_Get(uint64_t id, float* values, int count) {
-			const auto* c = Resolve<ParticleSystem3DComponent>(id);
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			const bool found = ResolveEntityReference(id, scene, handle);
+			const auto* c = found ? scene->GetRegistry().try_get<ParticleSystem3DComponent>(handle) : nullptr;
 			const ParticleSystem3DComponent fallback;
 			const ParticleSystem3DComponent& v = c ? *c : fallback;
 			PackedWriter out{ values, count };
@@ -642,9 +647,21 @@ namespace Funke {
 			// Four exactly representable words preserve all 64 bits through the float binding.
 			for (int i = 0; i < 4; ++i) out.Put(static_cast<float>((v.ParticleMesh >> (16 * i)) & 0xffff));
 			out.Put(static_cast<float>(v.Simulation));
+			out.Put(static_cast<float>(v.Collision));
+			out.Put(v.PlanePoint.x); out.Put(v.PlanePoint.y); out.Put(v.PlanePoint.z);
+			out.Put(v.PlaneNormal.x); out.Put(v.PlaneNormal.y); out.Put(v.PlaneNormal.z);
+			out.Put(v.Bounce); out.Put(v.Friction); out.Put(v.CollisionRadius); out.Put(v.DieOnCollision ? 1.0f : 0.0f);
+			out.Put(static_cast<float>(v.MaxCollisionQueries));
+			for (const auto* sub : { &v.OnBirth, &v.OnCollision, &v.OnDeath }) {
+				const uint64_t target = c && scene->IsValid(sub->Target) ? GetEntityScriptId(*scene, sub->Target) : 0;
+				for (int i = 0; i < 4; ++i) out.Put(static_cast<float>((target >> (16 * i)) & 0xffff));
+				out.Put(static_cast<float>(sub->Count));
+			}
 		}
 		void Funke_ParticleSystem3D_Set(uint64_t id, const float* values, int count) {
-			auto* c = Resolve<ParticleSystem3DComponent>(id);
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			auto* c = ResolveEntityReference(id, scene, handle) ? scene->GetRegistry().try_get<ParticleSystem3DComponent>(handle) : nullptr;
 			if (!c) return;
 			PackedReader in{ values, count };
 			auto readEnum = [&in](auto current, int maxValue) {
@@ -683,6 +700,24 @@ namespace Funke {
 				}
 				c->ParticleMesh = mesh;
 				c->Simulation = readEnum(c->Simulation, static_cast<int>(ParticleSimulation3D::Gpu));
+			}
+			if (count >= 57 && values) {
+				c->Collision = readEnum(c->Collision, static_cast<int>(ParticleCollision3D::Physics));
+				for (Vec3* vector : { &c->PlanePoint, &c->PlaneNormal })
+					for (int i = 0; i < 3; ++i) (*vector)[i] = in.Get(0.0f);
+				c->Bounce = std::clamp(in.Get(c->Bounce), 0.0f, 1.0f);
+				c->Friction = std::clamp(in.Get(c->Friction), 0.0f, 1.0f);
+				c->CollisionRadius = std::max(in.Get(c->CollisionRadius), 0.0f);
+				c->DieOnCollision = in.Get(0.0f) != 0.0f;
+				c->MaxCollisionQueries = static_cast<uint32_t>(std::clamp(in.Get(static_cast<float>(c->MaxCollisionQueries)), 1.0f, 2048.0f));
+				for (auto* sub : { &c->OnBirth, &c->OnCollision, &c->OnDeath }) {
+					uint64_t target = 0;
+					for (int i = 0; i < 4; ++i) target |= static_cast<uint64_t>(std::clamp(in.Get(0.0f), 0.0f, 65535.0f)) << (16 * i);
+					Scene* other = nullptr;
+					EntityHandle next = entt::null;
+					sub->Target = target && ResolveEntityReference(target, other, next) && other == scene ? next : EntityHandle(entt::null);
+					sub->Count = static_cast<uint32_t>(std::clamp(in.Get(1.0f), 1.0f, 1000.0f));
+				}
 			}
 		}
 		void Funke_ParticleSystem3D_Control(uint64_t id, int op) {

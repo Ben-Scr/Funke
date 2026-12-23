@@ -116,10 +116,10 @@ namespace Funke {
 		ids.reserve(Bodies.size());
 		for (const BodyRecord& record : Bodies | std::views::values) {
 			ids.push_back(record.Id);
-			Shared->Owners.erase(record.Id.GetIndexAndSequenceNumber());
+			Shared->ForgetBodyOwner(record.Id);
 			if (record.Sensor.IsInvalid()) continue;
 			ids.push_back(record.Sensor);
-			Shared->Owners.erase(record.Sensor.GetIndexAndSequenceNumber());
+			Shared->ForgetBodyOwner(record.Sensor);
 			Shared->OwnPairs.erase(SortedPairKey(record.Id, record.Sensor));
 		}
 		if (!ids.empty()) {
@@ -150,14 +150,15 @@ namespace Funke {
 	}
 
 	void PhysicsWorld3D::Simulation::OnContactAdded(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold, JPH::ContactSettings&) {
-		RecordContact(body1, body2, manifold);
+		QueueContact(MakeContact(body1, body2, manifold));
 	}
 
 	void PhysicsWorld3D::Simulation::OnContactPersisted(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold, JPH::ContactSettings&) {
 		// Persisted contacts only refresh the reported point; pairing is driven by add/remove.
-		RawContact contact = MakeContact(body1, body2, manifold);
-		std::lock_guard lock(ContactMutex);
-		if (auto it = ActivePairs.find(PairKey(contact.A, contact.B)); it != ActivePairs.end()) {
+		const RawContact contact = MakeContact(body1, body2, manifold);
+		const uint64_t key = PairKey(contact.A, contact.B);
+		if (auto it = ActivePairs.find(key); it != ActivePairs.end()) {
+			std::lock_guard lock(PairLocks[(key ^ (key >> 32)) % PairLocks.size()]);
 			it->second.Point = contact.Point;
 			it->second.Normal = contact.Normal;
 		}
@@ -168,8 +169,7 @@ namespace Funke {
 		contact.A = pair.GetBody1ID();
 		contact.B = pair.GetBody2ID();
 		if (contact.B < contact.A) std::swap(contact.A, contact.B);
-		std::lock_guard lock(ContactMutex);
-		RawContacts.push_back(contact);
+		QueueContact(contact);
 	}
 
 	PhysicsWorld3D::Simulation::RawContact PhysicsWorld3D::Simulation::MakeContact(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold) {
@@ -192,19 +192,32 @@ namespace Funke {
 		return contact;
 	}
 
-	void PhysicsWorld3D::Simulation::RecordContact(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold) {
-		RawContact contact = MakeContact(body1, body2, manifold);
-		std::lock_guard lock(ContactMutex);
-		RawContacts.push_back(contact);
+	void PhysicsWorld3D::Simulation::QueueContact(const RawContact& contact) {
+		static std::atomic<uint32_t> s_NextShard{ 0 };
+		thread_local const uint32_t t_Shard = s_NextShard.fetch_add(1, std::memory_order_relaxed);
+		ContactShard& shard = ContactShards[t_Shard % ContactShards.size()];
+		std::lock_guard lock(shard.Mutex);
+		shard.Contacts.push_back(contact);
 	}
 
 	const PhysicsWorld3D::Simulation::BodyOwner* PhysicsWorld3D::Simulation::FindBodyOwner(JPH::BodyID id) const {
-		const auto owner = Owners.find(id.GetIndexAndSequenceNumber());
-		return owner == Owners.end() ? nullptr : &owner->second;
+		if (id.IsInvalid() || id.GetIndex() >= Owners.size()) return nullptr;
+		const BodyOwner& owner = Owners[id.GetIndex()];
+		return owner.Body == id.GetIndexAndSequenceNumber() ? &owner : nullptr;
+	}
+
+	void PhysicsWorld3D::Simulation::SetBodyOwner(JPH::BodyID id, Impl& world, EntityHandle entity, BodyOwner::Motion motion) {
+		if (id.GetIndex() >= Owners.size()) Owners.resize(std::max<size_t>(id.GetIndex() + 1, Owners.size() * 2));
+		Owners[id.GetIndex()] = { &world, entity, id.GetIndexAndSequenceNumber(), motion };
+	}
+
+	void PhysicsWorld3D::Simulation::ForgetBodyOwner(JPH::BodyID id) {
+		if (FindBodyOwner(id)) Owners[id.GetIndex()] = {};
 	}
 
 	bool PhysicsWorld3D::Simulation::IsMoving(JPH::BodyID id) const {
 		const BodyOwner* owner = FindBodyOwner(id);
+		if (owner && owner->BodyMotion != BodyOwner::Motion::Unknown) return owner->BodyMotion == BodyOwner::Motion::Moving;
 		const Impl::BodyRecord* record = owner ? owner->World->FindRecord(owner->Entity) : nullptr;
 		return record && record->Motion != JPH::EMotionType::Static;
 	}
@@ -239,6 +252,11 @@ namespace Funke {
 	// Main thread, after a step: fold sub-shape contacts into per-body-pair enter/stay/exit events.
 	void PhysicsWorld3D::Simulation::ResolveContacts() {
 		std::lock_guard lock(ContactMutex);
+		for (ContactShard& shard : ContactShards) {
+			std::lock_guard shardLock(shard.Mutex);
+			RawContacts.insert(RawContacts.end(), shard.Contacts.begin(), shard.Contacts.end());
+			shard.Contacts.clear();
+		}
 		// Adds first, so a pair that swaps one touching sub-shape for another never reaches zero.
 		std::stable_partition(RawContacts.begin(), RawContacts.end(), [](const RawContact& c) { return c.Added; });
 		for (ActivePair& pair : ActivePairs | std::views::values) {
@@ -339,12 +357,12 @@ namespace Funke {
 		for (JointRecord& joint : Joints | std::views::values) {
 			if (joint.Constraint && (joint.BodyA == record.Id || joint.BodyB == record.Id)) ReleaseJoint(joint);
 		}
-		Shared->Owners.erase(record.Id.GetIndexAndSequenceNumber());
+		Shared->ForgetBodyOwner(record.Id);
 		Shared->ForgetBodyContacts(record.Id, notifyExit);
 		bodies.RemoveBody(record.Id);
 		bodies.DestroyBody(record.Id);
 		if (!record.Sensor.IsInvalid()) {
-			Shared->Owners.erase(record.Sensor.GetIndexAndSequenceNumber());
+			Shared->ForgetBodyOwner(record.Sensor);
 			Shared->OwnPairs.erase(SortedPairKey(record.Id, record.Sensor));
 			Shared->ForgetBodyContacts(record.Sensor, notifyExit);
 			bodies.RemoveBody(record.Sensor);

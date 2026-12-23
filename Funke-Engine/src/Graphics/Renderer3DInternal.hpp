@@ -946,7 +946,15 @@ namespace Funke {
 		std::unordered_map<uint64_t, wgpu::RenderPipeline> ParticlePipelines;
 		std::vector<Renderer3DDetail::ParticleInstance> ParticleInstances;
 		std::vector<Renderer3DDetail::ParticleBatch> ParticleBatches;
-		std::vector<std::pair<float, uint32_t>> ParticleOrder;
+		// One visible CPU-simulated system: culled, sorted and written to ParticleInstances on the job workers.
+		struct ParticleJob {
+			const ParticleSystem3DComponent* System = nullptr;
+			glm::mat4 EmitterWorld{ 1.0f };
+			float MeshRadius = 0.0f; // 0: billboards
+			size_t Batch = 0;        // its entry in ParticleBatches
+			std::vector<std::pair<float, uint32_t>> Order; // squared camera distance, particle
+		};
+		std::vector<ParticleJob> ParticleJobs; // only the first used ones of a frame; the rest keep their memory
 		// Lit/soft particles: own light buffer (the mesh pass may not have run for this camera) and the scene depth.
 		wgpu::BindGroupLayout ParticleFxLayout;
 		wgpu::PipelineLayout ParticleFxPipelineLayout;

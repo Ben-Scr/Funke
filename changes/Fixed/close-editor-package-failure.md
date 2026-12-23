@@ -1,0 +1,1 @@
+- The editor's close button works while **Package rebuild failed** is open: the first click closes that window, the second closes the editor. Before, clicking it did nothing.

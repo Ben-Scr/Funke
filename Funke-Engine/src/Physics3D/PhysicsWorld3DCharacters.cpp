@@ -97,7 +97,7 @@ namespace Funke {
 		record.SkinWidth = controller.SkinWidth;
 		record.WantsBody = record.HasBody = controller.HasBody;
 		if (const JPH::BodyID body = record.Character->GetInnerBodyID(); !body.IsInvalid()) {
-			Shared->Owners[body.GetIndexAndSequenceNumber()] = { this, entity };
+			Shared->SetBodyOwner(body, *this, entity, Simulation::BodyOwner::Motion::Unknown);
 			record.Layer = 0;
 		}
 		else if (controller.HasBody) {
@@ -112,7 +112,7 @@ namespace Funke {
 		record.OwnPairs.clear();
 		if (!record.Character) return;
 		if (const JPH::BodyID body = record.Character->GetInnerBodyID(); !body.IsInvalid()) {
-			Shared->Owners.erase(body.GetIndexAndSequenceNumber());
+			Shared->ForgetBodyOwner(body);
 			Shared->ForgetBodyContacts(body, notifyExit);
 		}
 		record.Character = nullptr;

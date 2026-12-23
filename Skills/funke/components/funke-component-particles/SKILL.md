@@ -76,6 +76,8 @@ This lets you move, swap or disable the flame without touching the stick or the 
 | Color | `color {r,g,b,a}` white, `useRandomColors` false, `colorOverLifetimeEnabled` + `colorOverLifetimeColorKeys [{t,r,g,b}]` + `colorOverLifetimeAlphaKeys [{t,a}]` (multiplies `color`; a white gradient changes nothing) |
 | Rendering | `blendMode` 0 (Alpha=0, Additive=1), `texture` "<GUID>" (omitted = soft dots), `lit` false (scene lights, no shadows), `softFadeDistance` 0 (world units; fades where particles meet opaque geometry) |
 | Render mode | `renderMode` 0 (Billboard=0, StretchedBillboard=1, Mesh=2), `stretchSeconds` 0.1 (streak length = velocity × seconds), `particleMesh` "<mesh GUID>". The loader reads these three only together with `"renderVersion": 1`; without it they are ignored |
+| Collision | `collision` 0 (Off=0, Plane=1, Physics=2; the others are read only by these modes), `planeX/Y/Z` 0, `planeNormalX/Y/Z` 0/1/0 (world space), `bounce` 0.4, `friction` 0.1 (0–1 per hit), `collisionRadius` 0.5 (× size), `dieOnCollision` false, `maxCollisionQueries` 256 (rays per update, max 2048; needs `Funke.Physics3D`) |
+| Sub-emitters | `onBirth` / `onCollision` / `onDeath` "<entity uuid>" with a `ParticleSystem3D` (`playOnAwake` false, `emitOverTime` 0), `onBirthCount` / `onCollisionCount` / `onDeathCount` 1 per event. Chains end after three levels |
 | GPU simulation | `simulation` 0 (Cpu=0, Gpu=1): same settings and look, for tens of thousands of particles and more; falls back to the CPU when the device can't |
 
 ## Settings: ParticleSystem2D (key, default as the loader reads it)
@@ -148,6 +150,7 @@ public class Gun : EntityScript
 ```
 
 - **`ParticleSystem3D`**: `Play()`, `Pause()` (freezes; live particles stay visible), `Stop()` (stops emitting; live particles finish), `Restart()`, `Clear()` (stops and removes all), `Emit(int)` (works while stopped), `IsPlaying`, `IsEmitting`, `ParticleCount`. Properties: `LifeTime`, `Speed`, `Size`, `EmitOverTime`, `Color`, `UseGravity`, `Gravity`, `MaxParticles`, `PlayOnAwake`, `BlendMode`, `SimulationSpace`, `Shape`, `Radius`, `ConeAngle`, `Drag`, `AngularVelocity`, `Lit`, `SoftFadeDistance`, `RenderMode`, `StretchSeconds`, `ParticleMesh`, `Texture` (null = soft dots). Variations, box size, bursts and the over-lifetime curves have no C# accessors; set them in the scene or prefab.
+- Collisions and sub-emitters (3D only): `Collision`, `PlanePoint`, `PlaneNormal`, `Bounce`, `Friction`, `CollisionRadius`, `DieOnCollision`, `MaxCollisionQueries`, `SetBirthEmitter(entity, count)`, `SetCollisionEmitter(...)`, `SetDeathEmitter(...)`. Prefer `Plane` for a flat floor; both turn GPU simulation off.
 - **`ParticleSystem2D`**: `Play()`, `Pause()`, `Stop()`, `Emit(int)`, `IsPlaying`, `PlayOnAwake`, `Texture`, `Color` (a `Vector4`), `LifeTime`, `Speed`, `Scale` (`Vector2`), `EmitOverTime` (int). No `Clear`, sorting, shape or gravity from C#.
 - `Emit` works in both systems while emission is stopped (`playOnAwake false`, after `Stop()`), so a one-shot emitter can stay stopped and only burst on demand. Engines before 2026-12-16 ignored `Emit` on a stopped 2D system.
 - Continuous effects driven by state: set `EmitOverTime` (for example 0 while airborne) instead of starting and stopping systems every frame.
