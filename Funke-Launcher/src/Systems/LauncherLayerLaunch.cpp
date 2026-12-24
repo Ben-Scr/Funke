@@ -12,6 +12,7 @@
 #include "Localization/Localization.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
+#include "Project/ScriptBuildStamp.hpp"
 #include "Utils/Process.hpp"
 #include <algorithm>
 #include <stdexcept>
@@ -217,7 +218,13 @@ namespace Funke {
 			if (project.HasModule(EngineModules::k_IdCSharp) && std::filesystem::exists(Path::FromUtf8(project.CsprojPath))) {
 				setStage("Compiling runtime scripts...", 0.70f);
 				const std::string buildConfiguration = FunkeProject::GetActiveBuildConfiguration();
-				Process::Result buildResult = Process::Run({
+				const std::string defines = BuildManagedDefineConstantsForProject(project, "FUNKE_BUILD");
+				// Even with nothing to compile, `dotnet build` takes over a second.
+				const std::string inputs = ScriptBuildStamp::Inputs(project, buildConfiguration, defines);
+				const bool current = ScriptBuildStamp::IsCurrent(project, buildConfiguration, inputs);
+				if (current) FNK_INFO_TAG("Launcher", "Game scripts unchanged; skipping the script build.");
+				Process::Result buildResult;
+				if (!current) buildResult = Process::Run({
 					"dotnet",
 					"build",
 					project.CsprojPath,
@@ -226,13 +233,14 @@ namespace Funke {
 					"-v", "q",
 					"-nodeReuse:false",
 					"-p:UseSharedCompilation=false",
-					"-p:DefineConstants=" + BuildManagedDefineConstantsForProject(project, "FUNKE_BUILD")
+					"-p:DefineConstants=" + defines
 				}, {}, std::chrono::minutes(5));
-				if (!buildResult.Succeeded()) {
+				if (!current && !buildResult.Succeeded()) {
 					fail("Runtime script build failed (dotnet exit code "
 						+ std::to_string(buildResult.ExitCode) + ").");
 					return;
 				}
+				if (!current) ScriptBuildStamp::Store(project, buildConfiguration, defines, inputs);
 			}
 		}
 

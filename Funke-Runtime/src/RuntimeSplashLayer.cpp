@@ -95,6 +95,7 @@ namespace Funke {
 		m_Elapsed += dt > 0.0f || m_LastTick < 0.0 ? dt : float(std::min(now - m_LastTick, 0.5));
 		m_LastTick = now;
 
+		if (m_Elapsed >= m_FadeIn && m_Hold >= 0.2f) Application::SignalSplashStill();
 		const float total = m_FadeIn + m_Hold + m_FadeOut;
 		if (m_Elapsed >= total) {
 			m_RequestPop = true;

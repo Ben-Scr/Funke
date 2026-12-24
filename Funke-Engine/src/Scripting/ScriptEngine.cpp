@@ -69,6 +69,7 @@ namespace Funke {
 
 	void ScriptEngine::Shutdown()
 	{
+		FinishPrewarm();
 		while (!PrepareResourceRelease(false, true)) {}
 		// s_Initialized=false FIRST so reentrant calls from managed OnDestroy hooks bail instead of touching being-destroyed state.
 		s_Initialized = false;
@@ -846,6 +847,9 @@ namespace Funke {
 
 #if !FUNKE_WITH_CSHARP
 	// Without the C# host (ManagedScriptRuntime.cpp) no runtime starts and nothing holds script resources.
+	void ScriptEngine::PrewarmRuntime(const std::filesystem::path&) {}
+	bool ScriptEngine::IsPrewarmFinished() { return true; }
+	void ScriptEngine::FinishPrewarm() {}
 	void ScriptEngine::LoadCoreAssembly(const std::string&) { Init(); }
 	bool ScriptEngine::LoadUserAssembly(const std::string&) { return false; }
 	bool ScriptEngine::PrepareUserAssembly(const std::string&) { return false; }

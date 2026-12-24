@@ -22,7 +22,9 @@
 #include "Serialization/Path.hpp"
 
 #include <filesystem>
+#include <future>
 #include <mutex>
+#include <thread>
 
 namespace Funke {
 	namespace {
@@ -30,6 +32,8 @@ namespace Funke {
 		int (*g_ResourceLifecycle)(int) = nullptr;
 		int IsPlayingForResources() { return Application::GetIsPlaying() ? 1 : 0; }
 		std::string g_PreparedAssemblyPath;
+		// From a promise, not std::async: an early process exit must not wait for a thread that is already gone.
+		std::future<void> g_Prewarm;
 		std::string g_LastAssemblyError;
 
 		bool IsOwnedByOtherLoadedScene(const Scene& scene, uint64_t entityID, const std::string& className)
@@ -64,10 +68,40 @@ namespace Funke {
 		return reset && reset() == 1;
 	}
 
+	void ScriptEngine::PrewarmRuntime(const std::filesystem::path& core)
+	{
+#if FNK_PLATFORM_HAS_THREADS && FNK_PLATFORM_DESKTOP
+		if (s_Initialized || s_Host || g_Prewarm.valid()) return;
+		std::promise<void> done;
+		g_Prewarm = done.get_future();
+		std::thread([core, done = std::move(done)]() mutable {
+			std::error_code error;
+			const auto path = std::filesystem::canonical(core, error);
+			// LoadCoreAssembly reports a problem; its own GetCoreEntryPoint call then finds the runtime started.
+			if (!error && ScriptLanguageComponents::CheckScriptCore(path).empty())
+				(void)GetCoreEntryPoint(path, "Funke.Interop.ScriptHostBridge", "Initialize");
+			done.set_value();
+		}).detach();
+#else
+		(void)core;
+#endif
+	}
+
+	bool ScriptEngine::IsPrewarmFinished()
+	{
+		return !g_Prewarm.valid() || g_Prewarm.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+	}
+
+	void ScriptEngine::FinishPrewarm()
+	{
+		if (g_Prewarm.valid()) g_Prewarm.wait();
+	}
+
 	void ScriptEngine::LoadCoreAssembly(const std::string& path)
 	{
         Init();
 		if (!EngineModules::IsActive(EngineModule::CSharp)) return;
+		FinishPrewarm();
 		// Re-init is unsupported: Shutdown can't undo CoreCLR; re-populating s_Callbacks would leak prior GCHandles.
 		if (s_Initialized)
 		{

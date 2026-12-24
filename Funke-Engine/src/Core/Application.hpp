@@ -152,6 +152,11 @@ namespace Funke {
 		static void SignalSplashDetached() {
 			if (s_Instance) s_Instance->m_SplashLayerActive = false;
 		}
+		// The runtime splash calls this while its picture stands still: work of the startup that must stay on the
+		// main thread and runs no game code goes here, where a long frame does not show.
+		static void SignalSplashStill() {
+			if (s_Instance) s_Instance->m_SplashStill = true;
+		}
 		// Editor/Launcher splash calls this once it has been presented, so the
 		// deferred startup load runs *behind* the still-visible splash instead of
 		// after it detaches (the runtime splash leaves this unset → legacy order).
@@ -344,6 +349,8 @@ namespace Funke {
 		// Set when splash is active; deferred startup-scene trio runs only once splash pops (deferred-load gate).
 		bool m_DeferredStartupScenes = false;
 		bool m_SplashLayerActive = false;
+		bool m_SplashStill = false;
+		bool m_ScriptProgramsPreloaded = false;
 		// Editor/Launcher splash opt-in: load behind the visible splash instead of after it detaches.
 		bool m_StartupLoadRequested = false;
 		bool m_StartupLoadComplete = false;

@@ -55,6 +55,7 @@
 #include "Diagnostics/LoadingDiagnostics.hpp"
 #include "Scene/Scene.hpp"
 #include "Scripting/ScriptEngine.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/SceneSerializer.hpp"
 #include "Serialization/SceneAssetReferences.hpp"
@@ -680,6 +681,8 @@ namespace Funke {
 #endif
 		m_DeferredStartupScenes = false;
 		m_SplashLayerActive = false;
+		m_SplashStill = false;
+		m_ScriptProgramsPreloaded = false;
 		m_StartupLoadRequested = false;
 		m_StartupLoadComplete = false;
 		if (!m_SceneManager) {
@@ -726,6 +729,9 @@ namespace Funke {
 		}
 		else {
 			EngineModules::ActivateAllCompiled();
+		}
+		if (m_Configuration.EnableScripting && m_Configuration.EnableScenes) {
+			for (ScriptLanguageHost* host : ScriptHosts::All()) host->PrewarmRuntime();
 		}
 
 		// Profiler first — no GL/window deps, lets later subsystems emit profile marks during init.
@@ -1029,6 +1035,11 @@ namespace Funke {
 #if FUNKE_WITH_RENDER && FNK_PLATFORM_HAS_THREADS
 			if (!IsEditor() && m_Configuration.EnableScenes) PumpStartupTextureWarmup();
 #endif
+			if (m_SplashStill && !m_ScriptProgramsPreloaded && !IsEditor() && m_Configuration.EnableScripting && m_Configuration.EnableScenes) {
+				ScriptHosts::RegisterNativeStructs();
+				m_ScriptProgramsPreloaded = true;
+				for (ScriptLanguageHost* host : ScriptHosts::All()) m_ScriptProgramsPreloaded &= host->PreloadProgram();
+			}
 			return;
 		}
 

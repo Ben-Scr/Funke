@@ -1,0 +1,1 @@
+- `scripts\dev\Build.ps1` rebuilds the engine's prebuilt package libraries (`Funke.UI`) after an engine-only build and restages them into the Launcher's `EngineSDK`. Before, each project compiled the package again on its next start: 34 seconds for the first Open instead of 3.

@@ -381,6 +381,7 @@ namespace Funke {
 		OpenProjectTaskState m_OpenTask;
 		std::string m_AutomationOpenProject;
 		std::string m_AutomationOpenReport;
+		bool m_AutomationOpenRuntime = false;
 		bool m_AutomationOpenStarted = false;
 		double m_AutomationOpenStartedAtUnixMs = 0.0;
 		std::chrono::steady_clock::time_point m_AutomationOpenStart;

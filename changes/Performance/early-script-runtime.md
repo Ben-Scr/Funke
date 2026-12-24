@@ -1,0 +1,1 @@
+- Games and the editor start .NET in the background while the window opens, and games load their scripts while the splash logo stands still. After its splash, the Courtyard project loads in 1.05 seconds instead of 1.2 on a Ryzen 9 7900X.

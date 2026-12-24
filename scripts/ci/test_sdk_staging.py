@@ -196,7 +196,6 @@ class SdkStagingTests(unittest.TestCase):
         self.assertFalse((self.sdk / "Licenses/Retired").exists())
         self.assertTrue((self.sdk / "Runtime-Development/FunkeAssets/marker.txt").exists())
 
-    @unittest.skipUnless(os.name == "nt", "Windows SDK staging")
     def test_a_changed_header_is_newer_than_objects_built_from_the_previous_one(self) -> None:
         source, staged = Path(self.temporary.name) / "source.hpp", Path(self.temporary.name) / "staged.hpp"
         source.write_text("struct A { int X; };")
@@ -212,6 +211,7 @@ class SdkStagingTests(unittest.TestCase):
         sdk_script.copy_file(source, staged, compiled=True)
         self.assertEqual(staged.stat().st_mtime_ns, stamped)
 
+    @unittest.skipUnless(os.name == "nt", "Windows SDK staging")
     def test_windows_staging_prunes_only_retired_dependencies_and_repeats(self) -> None:
         self.sources()
         self.seed_retired()

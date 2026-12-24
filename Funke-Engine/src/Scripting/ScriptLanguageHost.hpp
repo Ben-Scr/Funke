@@ -76,6 +76,12 @@ namespace Funke {
 		// Tooling files (project manifest, API declarations) for a project that enables the language.
 		virtual void EnsureEditorProject(const std::filesystem::path& /*projectRoot*/) {}
 
+		// Start-up ahead of the first scene; StartRuntime works without either. PrewarmRuntime begins slow runtime
+		// work on another thread while the window and renderer start. PreloadProgram loads the built program while a
+		// splash is on screen (false: not ready yet, ask again next frame); no script or system may run there.
+		virtual void PrewarmRuntime() {}
+		virtual bool PreloadProgram() { return true; }
+
 		// Script system lifecycle. The first scene with scripts starts every runtime, then every project's
 		// tooling (libraries, file watchers), then wakes its scripts; later scenes only wake theirs.
 		virtual void StartRuntime(Scene& /*scene*/) {}

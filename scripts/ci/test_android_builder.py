@@ -247,7 +247,6 @@ def _png_size(path: Path) -> tuple[int, int]:
     return struct.unpack(">II", path.read_bytes()[16:24])
 
 
-@unittest.skipUnless(__import__("android_toolchain").find_jdk(), "needs a JDK for the adaptive icon tool")
 class ArchitectureTests(unittest.TestCase):
     ARM64 = android_abi.SUPPORTED["arm64-v8a"]
 
@@ -311,6 +310,7 @@ class ArchitectureTests(unittest.TestCase):
         return path
 
 
+@unittest.skipUnless(__import__("android_toolchain").find_jdk(), "needs a JDK for the adaptive icon tool")
 class LauncherIconTests(unittest.TestCase):
     """A plain bitmap launcher icon gets a white plate on Android 8+; the builder must emit an adaptive icon."""
 

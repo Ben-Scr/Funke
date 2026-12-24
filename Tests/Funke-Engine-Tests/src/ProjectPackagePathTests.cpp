@@ -9,6 +9,7 @@
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectTooling.hpp"
 #include "Project/PackageBuildCache.hpp"
+#include "Project/ScriptBuildStamp.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -478,3 +479,40 @@ TEST_CASE("Project package cache reads native dependency logs from both compiler
 	}
 }
 #endif
+
+TEST_CASE("Project script build stamp skips only an unchanged build") {
+	namespace Stamp = Funke::ScriptBuildStamp;
+	PackageCacheFixture fixture;
+	fixture.Project.Name = "Game";
+	fixture.Project.CsprojPath = Funke::Path::ToUtf8(fixture.Root / "Game.csproj");
+	const auto projectFile = [](const std::string& extra) {
+		return "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><Compile Include=\"Assets/**/*.cs\" /></ItemGroup>" + extra + "</Project>";
+	};
+	const auto source = fixture.Root / "Assets/Game.cs";
+	const auto output = Funke::Path::FromUtf8(fixture.Project.GetUserAssemblyOutputPath());
+	fixture.Write(fixture.Root / "Game.csproj", projectFile(""));
+	fixture.Write(source, "class Game {}");
+	fixture.Write(output, "built");
+	const std::string configuration = output.parent_path().filename().string();
+
+	std::string defines = "-p:Defines=A";
+	const std::string inputs = Stamp::Inputs(fixture.Project, configuration, defines);
+	REQUIRE_FALSE(inputs.empty());
+	CHECK_FALSE(Stamp::IsCurrent(fixture.Project, configuration, inputs));
+	Stamp::Store(fixture.Project, configuration, defines, inputs);
+	REQUIRE(Stamp::IsCurrent(fixture.Project, configuration, Stamp::Inputs(fixture.Project, configuration, defines)));
+
+	SUBCASE("edited script") { fixture.Write(source, "class Game { int Value; }"); }
+	SUBCASE("new script") { fixture.Write(fixture.Root / "Assets/Sub/New.cs", "class New {}"); }
+	SUBCASE("removed script") { std::filesystem::remove(source); }
+	SUBCASE("other defines") { defines = "-p:Defines=B"; }
+	SUBCASE("changed package") { fixture.Write(fixture.Root / "Packages/Some/Some.targets", "<Project />"); }
+	SUBCASE("output written by someone else") { fixture.Write(output, "built by the editor"); }
+	SUBCASE("removed output") { std::filesystem::remove(output); }
+	SUBCASE("custom target") { fixture.Write(fixture.Root / "Game.csproj", projectFile("<Target Name=\"Extra\" />")); }
+	SUBCASE("script edited while the build ran") {
+		fixture.Write(source, "class Game { int Late; }");
+		Stamp::Store(fixture.Project, configuration, defines, inputs);
+	}
+	CHECK_FALSE(Stamp::IsCurrent(fixture.Project, configuration, Stamp::Inputs(fixture.Project, configuration, defines)));
+}

@@ -395,6 +395,31 @@ function Sync-LauncherHosts {
     }
 }
 
+function Get-EnginePackageStamps {
+    Get-ChildItem -Path (Join-Path $binDir "Pkg.*.Native\*.dll.funkeabi") -ErrorAction SilentlyContinue |
+        Where-Object { Select-String -LiteralPath $_.FullName -Pattern '^reuse_sha256=' -Quiet }
+}
+
+# Only Editor and Launcher builds reference the engine's own packages. After any other build of the engine they would
+# name the previous one, and projects opened from the Launcher could not reuse them.
+function Update-EnginePackages {
+    $engine = Join-Path $binDir "Funke-Engine\Funke-Engine.dll"
+    if (-not (Test-Path -LiteralPath $engine) -or -not (Test-Path -LiteralPath (Join-Path $binDir "Funke-Launcher\EngineSDK"))) { return }
+    $hash = (Get-FileHash -LiteralPath $engine).Hash.ToLowerInvariant()
+    foreach ($stamp in @(Get-EnginePackageStamps)) {
+        if (Select-String -LiteralPath $stamp.FullName -Pattern "^engine_sha256=$hash" -Quiet) { continue }
+        $name = $stamp.Directory.Name
+        $project = Join-Path $repoRoot "premake\generated\$name\$name.vcxproj"
+        if (-not (Test-Path -LiteralPath $project)) { continue }
+        if (-not (Invoke-Logged $name $msbuild ($common + @($project, "-p:BuildProjectReferences=false")) $changed)) { continue }
+        if (Select-String -LiteralPath $stamp.FullName -Pattern "^engine_sha256=$hash" -Quiet) { continue }
+        # Up to date against the new engine without a link: only the postbuild's stamp is missing.
+        $command = ([xml](Get-Content -LiteralPath $project -Raw)).Project.ItemDefinitionGroup |
+            Where-Object { $_.Condition -like "*'$Config|x64'*" } | ForEach-Object { $_.PostBuildEvent.Command }
+        if ($command) { Push-Location (Split-Path $project -Parent); try { & cmd.exe /c $command | Out-Null } finally { Pop-Location } }
+    }
+}
+
 # The Launcher links project packages against EngineSDK but starts the player beside it. With two engines there,
 # the player refuses every package the Launcher builds, and a game with Funke.UI starts without its interface.
 function Sync-EngineSdk {
@@ -402,7 +427,13 @@ function Sync-EngineSdk {
     $sdk = Join-Path $binDir "Funke-Launcher\EngineSDK"
     $target = Join-Path $sdk "bin\$Config-windows-x86_64\Funke-Engine\Funke-Engine.dll"
     if (-not (Test-Path -LiteralPath $source) -or -not (Test-Path -LiteralPath $target)) { return }
-    if ((Get-FileHash -LiteralPath $source).Hash -eq (Get-FileHash -LiteralPath $target).Hash) { return }
+    # A package rebuilt after the engine was staged counts too: with an outdated one there, every project compiles
+    # Funke.UI itself on its next Open or Play (~30 s each).
+    $stalePackage = Get-EnginePackageStamps | Where-Object {
+        $staged = Join-Path $sdk "bin\$Config-windows-x86_64\$($_.Directory.Name)\$($_.Name)"
+        -not (Test-Path -LiteralPath $staged) -or (Get-FileHash -LiteralPath $_.FullName).Hash -ne (Get-FileHash -LiteralPath $staged).Hash
+    }
+    if (-not $stalePackage -and (Get-FileHash -LiteralPath $source).Hash -eq (Get-FileHash -LiteralPath $target).Hash) { return }
     $log = Join-Path $logDir "EngineSDK.log"
     $previous = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -592,7 +623,7 @@ foreach ($t in $targets) {
 
 # Every copy of the engine and ScriptCore follows bin\, whichever target was built: a session that built only
 # the engine must not leave a ScriptCore copy that another session's build left behind.
-if (-not $NoDeploy) { Sync-EngineDll; Sync-ScriptCore; Sync-LauncherHosts; Sync-EngineSdk }
+if (-not $NoDeploy) { Sync-EngineDll; Sync-ScriptCore; Update-EnginePackages; Sync-LauncherHosts; Sync-EngineSdk }
 
 Restore-UnreplacedOutputs
 

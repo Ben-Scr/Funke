@@ -57,7 +57,7 @@ The person works on the same PC. Before each run ask: does anyone or anything lo
 
 | What the run proves | How it runs |
 |---|---|
-| Rules, AI, economy, physics, saves, balance: the result is a log or a number | **No rendering.** Unit test or headless run; otherwise simulate with the camera and the UI switched off |
+| Rules, AI, economy, physics, saves, balance: the result is a log or a number | **No rendering.** Unit test or headless run (Funke: `funke run --headless`); otherwise simulate with the camera and the UI switched off |
 | Logic that needs the scene drawn or real clicks in the UI | Lowest graphics settings, smallest window that still works, capped frame rate |
 | Looks, effects, layout, graphics settings | The quality under test, only for this run, and as short as possible |
 | Speed | The settings the players use, one run at a time |

@@ -26,6 +26,10 @@ namespace Funke {
 		static bool IsInitialized();
 
 		static void LoadCoreAssembly(const std::string& path);
+		// Starts the .NET runtime and loads ScriptCore on another thread, so a later LoadCoreAssembly only has to
+		// connect them. Runs no script code; Shutdown waits for it.
+		static void PrewarmRuntime(const std::filesystem::path& core);
+		static bool IsPrewarmFinished();
 		static bool LoadUserAssembly(const std::string& path);
 		static bool PrepareUserAssembly(const std::string& path = {});
 		static bool PrepareResourceRelease(bool playOnly, bool waitForCompletion = false);
@@ -175,6 +179,7 @@ namespace Funke {
 		static bool s_HasUserAssembly;
 		static std::vector<GlobalSystemInstance> s_GlobalSystems;
 
+		static void FinishPrewarm();
 		// Created on first LoadCoreAssembly; a runtime boots once per process and is never torn down.
 		static std::unique_ptr<ScriptRuntimeHost> s_Host;
 		static ManagedCallbacks s_Callbacks;

@@ -66,7 +66,10 @@ ABI metadata through the actual launcher. It only accepts the generated fixture
 and restores its original source and manifest bytes afterward.
 
 The opt-in launcher hooks are `FUNKE_LAUNCHER_OPEN_PROJECT` and
-`FUNKE_LAUNCHER_OPEN_REPORT`. They do not affect ordinary launches. `--background`
+`FUNKE_LAUNCHER_OPEN_REPORT`; with `FUNKE_LAUNCHER_OPEN_RUNTIME=1` the Launcher
+runs the project like its Play button instead of opening the editor (a Launcher
+built before 2026-12-24 ignores this and opens the editor). They do not affect
+ordinary launches. `--background`
 is forwarded to the child editor/runtime.
 
 For Windows GPU-startup comparisons, `FUNKE_DISABLE_GPU_ADAPTER_FAST_PATH=1`

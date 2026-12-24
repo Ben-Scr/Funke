@@ -1,0 +1,1 @@
+- Shipped builds (`Dist`) of the engine and the player embed debug information in the object files, like the other configurations. Builds running at the same time shared one symbol server and could fail with C1090, and a cancelled build could block the next one.

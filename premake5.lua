@@ -141,7 +141,7 @@ workspace "Funke"
         toolset "v143"
         defines { "SPDLOG_WCHAR_FILENAMES" }
 
-    filter { "system:windows", "language:C++", "configurations:not Dist" }
+    filter { "system:windows", "language:C++" }
         -- /Z7 (DebugInformationFormat=OldStyle) instead of premake's defaults:
         -- /ZI (Edit & Continue) for Debug and /Zi for Release.
         --
@@ -156,8 +156,10 @@ workspace "Funke"
         -- /Z7 embeds debug info directly in each .obj, so compilers never
         -- contend for a PDB. The linker still emits a complete PDB for the
         -- final binary, so breakpoints and stack traces are unchanged.
-        -- Trade-off: .obj files grow, so bin-int/ gets bigger. Dist is
-        -- excluded because it builds with symbols "Off" anyway.
+        -- Trade-off: .obj files grow, so bin-int/ gets bigger. Dist needs it
+        -- too: the engine and the player ship with symbols, and exports compile
+        -- them while other builds may start or stop the shared mspdbsrv.exe
+        -- (C1090, or a vc143.pdb that stays locked after a cancelled build).
         debugformat "c7"
 
     filter { "system:linux", "language:C++" }

@@ -374,6 +374,8 @@ namespace Funke {
 		std::optional<EngineModule> GetModule() const override { return EngineModule::CSharp; }
 		bool AdoptsUnknownScripts() const override { return true; }
 
+		void PrewarmRuntime() override;
+		bool PreloadProgram() override;
 		void StartRuntime(Scene&) override { StartManagedRuntime(); }
 		void StartProject(ScriptSystem&) override { StartManagedProject(); }
 		void AwakeScene(Scene& scene, bool firstScene) override { AwakeManagedScene(scene, firstScene); }
@@ -610,6 +612,7 @@ namespace Funke {
 
 	private:
 		void StartManagedRuntime();
+		void LoadManagedProgram();
 		void StartManagedProject();
 		void AwakeManagedScene(Scene& scene, bool firstScene);
 		void TeardownManagedScripts(Scene& scene);
@@ -637,6 +640,7 @@ namespace Funke {
 		std::chrono::steady_clock::time_point m_LastDefinesPoll{};
 		// "Script system initialized" is logged once per process, after every host started.
 		bool m_RuntimeJustStarted = false;
+		bool m_ProgramPreloaded = false;
 		std::vector<CreatedInstance> m_Created;
 	};
 
@@ -692,13 +696,48 @@ namespace Funke {
 		return true;
 	}
 
+	namespace {
+		std::filesystem::path FindCoreAssembly()
+		{
+			const auto exeDir = Path::FromUtf8(Path::ExecutableDir());
+			return ScriptCoreArtifact::FindFirstCompleteDll({
+				exeDir,
+				exeDir / ".." / "Funke-ScriptCore",
+			});
+		}
+	}
+
+	void ManagedScriptHost::PrewarmRuntime()
+	{
+		// Without a project (Launcher) nothing will need .NET.
+		if (!EngineModules::IsActive(EngineModule::CSharp) || !ProjectManager::GetCurrentProject()) return;
+		if (const auto core = FindCoreAssembly(); !core.empty()) ScriptEngine::PrewarmRuntime(core);
+	}
+
+	bool ManagedScriptHost::PreloadProgram()
+	{
+		if (!EngineModules::IsActive(EngineModule::CSharp) || ScriptEngine::IsInitialized()) return true;
+		if (!ScriptEngine::IsPrewarmFinished()) return false;
+		LoadManagedProgram();
+		m_ProgramPreloaded = ScriptEngine::IsInitialized();
+		return true;
+	}
+
 	void ManagedScriptHost::StartManagedRuntime()
+	{
+		const bool engineWasFreshlyInitialized = m_ProgramPreloaded || !ScriptEngine::IsInitialized();
+		m_ProgramPreloaded = false;
+		LoadManagedProgram();
+		InitializeRegisteredGlobalSystems();
+		m_RuntimeJustStarted = engineWasFreshlyInitialized;
+	}
+
+	void ManagedScriptHost::LoadManagedProgram()
 	{
 		auto exeDir = Path::FromUtf8(Path::ExecutableDir());
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 
-		const bool engineWasFreshlyInitialized = !ScriptEngine::IsInitialized();
-		if (engineWasFreshlyInitialized) {
+		if (!ScriptEngine::IsInitialized()) {
 			ScriptEngine::Init();
 		}
 
@@ -710,10 +749,7 @@ namespace Funke {
 
 		if (managedScripting && m_CoreAssemblyPath.empty())
 		{
-			const std::filesystem::path coreAssembly = ScriptCoreArtifact::FindFirstCompleteDll({
-				exeDir,
-				exeDir / ".." / "Funke-ScriptCore",
-			});
+			const std::filesystem::path coreAssembly = FindCoreAssembly();
 			if (!coreAssembly.empty()) {
 				m_CoreAssemblyPath = Path::ToUtf8(coreAssembly);
 			}
@@ -803,8 +839,6 @@ namespace Funke {
 					m_UserAssemblyPath.empty() ? Path::ToUtf8(Path::FromUtf8(project->GetUserAssemblyOutputPath())) : m_UserAssemblyPath);
 			}
 		}
-		InitializeRegisteredGlobalSystems();
-		m_RuntimeJustStarted = engineWasFreshlyInitialized;
 	}
 
 	void ManagedScriptHost::StartManagedProject()

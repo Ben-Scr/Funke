@@ -10,6 +10,7 @@
 #include "Core/Version.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
+#include "Serialization/SpecialFolder.hpp"
 #include "Utils/Hash.hpp"
 #include "Utils/Process.hpp"
 #include "Utils/StringHelper.hpp"
@@ -110,7 +111,48 @@ namespace Funke {
 
 #if defined(_WIN32)
 	namespace {
+		// The Visual Studio Installer rewrites an instance's state.json on every install, update and removal.
+		std::string VisualStudioInstallState() {
+			const char* programData = std::getenv("ProgramData");
+			if (!programData) return {};
+			std::string state;
+			std::error_code error;
+			for (std::filesystem::directory_iterator it(Path::FromUtf8(programData) / "Microsoft/VisualStudio/Packages/_Instances", error), end;
+				!error && it != end; it.increment(error)) {
+				const auto file = it->path() / "state.json";
+				if (!std::filesystem::exists(file, error)) { if (error) return {}; continue; }
+				const auto time = std::filesystem::last_write_time(file, error);
+				if (error) return {};
+				state += Path::ToUtf8(it->path().filename()) + ':' + std::to_string(static_cast<long long>(time.time_since_epoch().count())) + ' ';
+			}
+			return error ? std::string{} : state;
+		}
+
+		std::string QueryMSBuildWithVswhere(const char* versionRange, bool requireCppTools);
+
+		// vswhere's file search takes ~0.3 s, on every project open and play. Its answer holds while the installer state does.
 		std::string FindMSBuildWithVswhere(const char* versionRange, bool requireCppTools) {
+			const std::string state = VisualStudioInstallState();
+			const std::string base = Path::GetSpecialFolderPath(SpecialFolder::LocalAppData);
+			if (state.empty() || base.empty()) return QueryMSBuildWithVswhere(versionRange, requireCppTools);
+			const auto cache = Path::FromUtf8(base) / "Funke" / "Cache" / (requireCppTools ? "msbuild-native.txt" : "msbuild.txt");
+			const std::string stamp = std::string(versionRange) + ' ' + state;
+			std::error_code error;
+			{
+				std::ifstream in(cache);
+				std::string cachedStamp, cachedPath;
+				if (std::getline(in, cachedStamp) && std::getline(in, cachedPath) && cachedStamp == stamp
+					&& std::filesystem::is_regular_file(Path::FromUtf8(cachedPath), error)) return cachedPath;
+			}
+			const std::string found = QueryMSBuildWithVswhere(versionRange, requireCppTools);
+			if (!found.empty()) {
+				std::filesystem::create_directories(cache.parent_path(), error);
+				(void)File::WriteAllText(Path::ToUtf8(cache), stamp + "\n" + found + "\n");
+			}
+			return found;
+		}
+
+		std::string QueryMSBuildWithVswhere(const char* versionRange, bool requireCppTools) {
 			const std::filesystem::path vswhere = "C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe";
 			std::error_code vswhereEc;
 			if (!std::filesystem::exists(vswhere, vswhereEc) || vswhereEc) return {};

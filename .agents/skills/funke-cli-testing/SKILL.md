@@ -33,6 +33,7 @@ funke run --project <root> --scene Level2 --input-script Tests\Input\win.json --
 | `--fixed-step 60` | fixed frame time, for reproducible runs |
 | `--quit-at <time>` | end the run at a game time |
 | `--exec "cmd; cmd"` | console and `[DevCommand]` lines on the first game frame |
+| `--headless` | no window and no GPU work; the game logic runs as usual (next section) |
 
 When these flags are passed directly to `Funke-Runtime.exe` or a built game, they take the `--flag=value` form; a space-separated value is silently ignored there.
 
@@ -40,7 +41,21 @@ Any of these flags marks the run as automated: the engine mutes audio (`Applicat
 
 ## Simulate without rendering
 
-A run whose result is a log or a number must not load the person's graphics card. The runtime has no headless switch, so turn drawing off from the game with a test command, on the first step of the input script:
+A run whose result is a log or a number must not load the person's graphics card. Add `--headless`:
+
+```powershell
+funke run --project <root> --headless --input-script Tests\Input\win.json --fixed-step 60 --prefs-profile qa
+```
+
+- No window opens and the GPU stays idle. Scripts, physics, animation, input scripts, UI layout and clicks, cameras, texture sizes, dev commands, logs and exit codes work as in a drawn run.
+- With a fixed step (`--fixed-step` or `"fixedStep"` in the script) frames run as fast as the CPU allows, whatever VSync and `TargetFrameRate` say. The game needs no code for it. `Time.ElapsedTime` and `Time.RealtimeSinceStartup` follow the frames there; `Stopwatch`, `DateTime` and `Task.Delay` stay on the wall clock, so game logic built on them behaves differently.
+- The screen has the project's build size, so scripted clicks land where they do in a window of that size.
+- Nothing is drawn: screenshot steps are skipped with a warning that names the file, pixels read back from camera textures or compute shaders are empty, draw statistics are 0. Check looks, and logic that depends on such pixels, in a drawn run.
+- Also `Funke-Runtime.exe --headless`, a built desktop game and `Run.ps1 -App Runtime -Headless` (engine repository).
+
+### Without the switch
+
+`funke test` and Play mode in the editor always draw, and engines before 2026-12-24 don't know `--headless`. There, turn drawing off from the game with a test command, on the first step of the input script:
 
 ```csharp
 using Funke;

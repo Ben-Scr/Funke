@@ -15,6 +15,8 @@ namespace Funke {
 		if (const char* project = std::getenv("FUNKE_LAUNCHER_OPEN_PROJECT")) m_AutomationOpenProject = project;
 		if (!m_AutomationOpenProject.empty()) {
 			if (const char* report = std::getenv("FUNKE_LAUNCHER_OPEN_REPORT")) m_AutomationOpenReport = report;
+			// Play instead of Open.
+			if (const char* runtime = std::getenv("FUNKE_LAUNCHER_OPEN_RUNTIME")) m_AutomationOpenRuntime = std::string_view(runtime) == "1";
 		}
 
 		// Settings drive the splash theme and UI defaults.
@@ -131,7 +133,9 @@ namespace Funke {
 		Localization::Poll();
 		if (!m_AutomationOpenProject.empty() && !m_AutomationOpenStarted) {
 			m_AutomationOpenStarted = true;
-			OpenProject({ Path::ToUtf8(Path::FromUtf8(m_AutomationOpenProject).filename()), m_AutomationOpenProject });
+			const LauncherProjectEntry entry{ Path::ToUtf8(Path::FromUtf8(m_AutomationOpenProject).filename()), m_AutomationOpenProject };
+			if (m_AutomationOpenRuntime) ExecuteProject(entry);
+			else OpenProject(entry);
 		}
 
 		// Language/font download results surface in secondary windows, never

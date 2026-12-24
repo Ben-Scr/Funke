@@ -1,0 +1,1 @@
+- The first Windows export after an engine change works. Exporting a game with a native engine package such as `Funke.UI` from a source checkout stopped with "Native package does not match the engine" and only succeeded when repeated.
