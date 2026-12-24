@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 import zipfile
@@ -19,6 +20,7 @@ sys.path.insert(0, str(REPO_ROOT / "platforms" / "Funke.Platform.Android" / "Bui
 from funke_platform_sdk import BuilderError  # noqa: E402
 from funke_platform_sdk.packages import ProjectPackage, parse_manifest, project_packages  # noqa: E402
 
+import android_abi  # noqa: E402
 import android_libraries  # noqa: E402
 import android_manifest  # noqa: E402
 import android_maven  # noqa: E402
@@ -246,6 +248,69 @@ def _png_size(path: Path) -> tuple[int, int]:
 
 
 @unittest.skipUnless(__import__("android_toolchain").find_jdk(), "needs a JDK for the adaptive icon tool")
+class ArchitectureTests(unittest.TestCase):
+    ARM64 = android_abi.SUPPORTED["arm64-v8a"]
+
+    @staticmethod
+    def elf(path: Path, machine: int) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"\x7fELF\x02\x01\x01" + bytes(9) + (3).to_bytes(2, "little") + machine.to_bytes(2, "little"))
+        return path
+
+    def test_the_default_and_the_named_architecture_resolve(self) -> None:
+        self.assertIs(android_abi.resolve(""), self.ARM64)
+        self.assertIs(android_abi.resolve(" arm64-v8a "), self.ARM64)
+
+    def test_an_unsupported_architecture_names_the_reason_and_the_fix(self) -> None:
+        for name, reason in (("x86_64", "not been built or run"), ("armeabi-v7a", "64-bit"), ("mips", "not supported"),
+                             ("arm64-v8a,x86_64", "x86_64")):
+            with self.subTest(name), self.assertRaisesRegex(BuilderError, reason) as caught:
+                android_abi.resolve(name)
+            self.assertIn("arm64-v8a", str(caught.exception))
+
+    def test_an_unsupported_architecture_fails_before_anything_is_built(self) -> None:
+        spec = importlib.util.spec_from_file_location(
+            "funke_android_builder_abi", REPO_ROOT / "platforms/Funke.Platform.Android/Builder/build.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "out"
+            request = SimpleNamespace(output_dir=output, option=lambda name, default="": "x86_64" if name == "abi" else default)
+            with self.assertRaisesRegex(BuilderError, "x86_64"):
+                build.build(request)
+            self.assertFalse(output.exists())
+
+    def test_a_library_of_another_architecture_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            good = self.elf(Path(tmp) / "libgood.so", 183)
+            bad = self.elf(Path(tmp) / "libbad.so", 62)
+            text = Path(tmp) / "libtext.so"
+            text.write_text("not a library", encoding="utf-8")
+            android_abi.verify_libraries({"libgood.so": good}, self.ARM64)
+            with self.assertRaises(BuilderError) as caught:
+                android_abi.verify_libraries({"libgood.so": good, "libbad.so": bad, "libtext.so": text}, self.ARM64)
+        message = str(caught.exception)
+        self.assertIn("libbad.so is x86_64", message)
+        self.assertIn("libtext.so is not an ELF library", message)
+        self.assertNotIn("libgood.so", message)
+
+    def test_an_aar_without_libraries_for_the_architecture_is_refused(self) -> None:
+        artifact = SimpleNamespace(coordinate=SimpleNamespace(group="g", artifact="a", version="1"), type="aar", sha256="s")
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(android_libraries, "platform_cache", side_effect=lambda *parts: self.folder(tmp, *parts)):
+            archive = Path(tmp) / "a.aar"
+            with zipfile.ZipFile(archive, "w") as aar:
+                aar.writestr("jni/x86_64/libx.so", b"")
+            with self.assertRaisesRegex(BuilderError, "only for x86_64"):
+                android_libraries._extract(artifact, archive, "arm64-v8a")
+
+    @staticmethod
+    def folder(*parts) -> Path:
+        path = Path(*parts)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+
 class LauncherIconTests(unittest.TestCase):
     """A plain bitmap launcher icon gets a white plate on Android 8+; the builder must emit an adaptive icon."""
 

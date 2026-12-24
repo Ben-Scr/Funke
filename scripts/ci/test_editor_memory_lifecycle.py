@@ -41,7 +41,7 @@ class MemoryLifecycleTests(unittest.TestCase):
             (base / "Funke-ScriptCore.dll").write_bytes(b"test-core")
             args = SimpleNamespace(root=base / "run", editor=editor, mode="mixed", cycles=2,
                 frames=8, collect_every=collect_every, play_seconds=play_seconds, uncapped=True, hidden_window=False,
-                timeout=60, seconds=30, collect_seconds=0, scene_cycles=0)
+                timeout=60, seconds=30, duration=0, warmup=600, collect_seconds=0, scene_cycles=0)
             calls = []
             process = FakeProcess()
 
@@ -104,6 +104,10 @@ class MemoryLifecycleTests(unittest.TestCase):
         self.assertEqual(len(collects), 2)
         self.assertEqual(report["samples"][1]["label"], "baseline-post-gc")
         self.assertEqual(report["samples"][-1]["label"], "post-gc")
+
+    def test_memory_owners_keeps_measured_owners_only(self):
+        text = "Process: 40.00 MiB used\nNativeHeap: 2.50 MiB used, 6.00 MiB held (HeapSummary: x)\nGpu: unknown (no device)"
+        self.assertEqual(lifecycle.memory_owners(text), {"nativeHeapBytes": 2621440})
 
     def test_compile_failure_is_recorded_without_claiming_success(self):
         _, report = self.run_fixture(fail_compile=True)

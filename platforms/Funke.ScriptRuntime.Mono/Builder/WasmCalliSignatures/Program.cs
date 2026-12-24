@@ -145,6 +145,7 @@ sealed class SignatureTypes : ISignatureTypeProvider<string, object?>
 {
     public SortedSet<string> Signatures { get; } = new(StringComparer.Ordinal);
     public string CurrentAssembly { get; set; } = "";
+    const string FunctionPointer = "fnptr";
 
     public void Record(MethodSignature<string> signature)
     {
@@ -153,14 +154,20 @@ sealed class SignatureTypes : ISignatureTypeProvider<string, object?>
             Console.Error.WriteLine($"warning: {CurrentAssembly}: struct-by-value across the native boundary is not supported on Web.");
             return;
         }
-        Signatures.Add(signature.ReturnType + "(" + string.Join(",", signature.ParameterTypes) + ")");
+        if (signature.ReturnType == FunctionPointer || signature.ParameterTypes.Contains(FunctionPointer))
+        {
+            // Mono's cookie for the signature has no code for function pointers: the call stops the game at runtime.
+            Console.Error.WriteLine($"warning: {CurrentAssembly}: a native call passes a function pointer typed as delegate*; "
+                + "Web builds crash on it. Declare the parameter as void*.");
+        }
+        Signatures.Add((signature.ReturnType + "(" + string.Join(",", signature.ParameterTypes) + ")").Replace(FunctionPointer, "nint"));
     }
 
     public string GetFunctionPointerType(MethodSignature<string> signature)
     {
         if (signature.Header.CallingConvention is not (SignatureCallingConvention.Default or SignatureCallingConvention.VarArgs))
             Record(signature);
-        return "nint";
+        return FunctionPointer;
     }
 
     public string GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode switch

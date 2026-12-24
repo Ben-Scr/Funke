@@ -4,6 +4,7 @@
 #include "Assets/AssetLoader.hpp"
 #include "AudioManager.hpp"
 #include "Audio.hpp"
+#include "Audio/AudioBuses.hpp"
 #include "Audio/AudioDecodeQueue.hpp"
 #include "Audio/AudioStreams.hpp"
 #include "Video/VideoPlayers.hpp"
@@ -181,6 +182,7 @@ namespace Funke {
 		AudioStreams::CloseAll();
 		VideoPlayers::CloseAll();
 		UnloadAllAudio();
+		AudioBuses::DestroyAll();
 		AudioDecodeQueue::Shutdown();
 
 		s_soundInstances.clear();
@@ -630,7 +632,7 @@ namespace Funke {
 			ma_sound_set_pitch(&instance->Sound, source.GetPitch());
 			ma_sound_set_looping(&instance->Sound, source.IsLooping());
 			ApplySpatial(*instance, source.IsSpatial(), source.GetSpatialSettings(), source.GetWorldPosition(), source.GetVelocity());
-
+			if (source.GetBus() != AudioBuses::Output) ApplyBus(*instance, source.GetBus());
 
 			ma_result result = ma_sound_start(&instance->Sound);
 			if (result != MA_SUCCESS) {
@@ -729,7 +731,7 @@ namespace Funke {
 		}
 	}
 
-	AudioManager::OneShotId AudioManager::PlayOneShot(const AudioHandle& audioHandle, float volume) {
+	AudioManager::OneShotId AudioManager::PlayOneShot(const AudioHandle& audioHandle, float volume, uint32_t bus) {
 		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::PlayOneShot must be called on the main thread");
 		if (!s_IsInitialized || !audioHandle.IsValid()) {
 			return 0;
@@ -740,10 +742,11 @@ namespace Funke {
 		request.Volume = volume;
 		request.Priority = 1.0f;
 		request.RequestTime = g_TimeSource();
+		request.Bus = bus;
 		return RequestOneShot(request);
 	}
 
-	AudioManager::OneShotId AudioManager::PlayOneShotAt(const AudioHandle& audioHandle, const glm::vec3& position, float volume, const AudioSpatialSettings& settings) {
+	AudioManager::OneShotId AudioManager::PlayOneShotAt(const AudioHandle& audioHandle, const glm::vec3& position, float volume, const AudioSpatialSettings& settings, uint32_t bus) {
 		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::PlayOneShotAt must be called on the main thread");
 		if (!s_IsInitialized || !audioHandle.IsValid()) {
 			return 0;
@@ -756,6 +759,7 @@ namespace Funke {
 		request.Position = position;
 		request.RequestTime = g_TimeSource();
 		request.Spatial = true;
+		request.Bus = bus;
 		request.Settings = AudioSpatial::Sanitize(settings);
 		// A voice spent on silence would push audible sounds out of the concurrency budget.
 		if (volume * AudioSpatial::Attenuation(glm::distance(position, s_Listener.Position), request.Settings) < 0.001f) {
@@ -794,6 +798,42 @@ namespace Funke {
 			return true;
 		}
 		return false;
+	}
+
+	bool AudioManager::SetOneShotBus(OneShotId id, uint32_t bus) {
+		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::SetOneShotBus must be called on the main thread");
+		if (const auto it = s_oneShotInstances.find(id); it != s_oneShotInstances.end()) {
+			SoundInstance* instance = GetSoundInstance(it->second);
+			if (!instance) return false;
+			if (instance->Bus != bus) ApplyBus(*instance, bus);
+			return true;
+		}
+		if (SoundRequest* queued = FindQueuedOneShot(id)) {
+			queued->Bus = bus;
+			return true;
+		}
+		return false;
+	}
+
+	void AudioManager::ApplyBus(SoundInstance& instance, uint32_t bus) {
+		instance.Bus = bus;
+		void* const filtered = instance.Hrtf ? instance.Hrtf->GetOutputNode() : nullptr;
+		AudioBuses::Route(filtered ? filtered : &instance.Sound, bus);
+	}
+
+	void AudioManager::UpdateSourceBus(const AudioSourceComponent& source) {
+		if (!s_IsInitialized || source.GetInstanceId() == 0) return;
+		SoundInstance* instance = GetSoundInstance(source.GetInstanceId());
+		if (instance && instance->Bus != source.GetBus()) ApplyBus(*instance, source.GetBus());
+	}
+
+	void AudioManager::MoveBus(uint32_t from, uint32_t to) {
+		for (const auto& slot : s_soundInstances) {
+			if (slot && slot->IsValid && slot->Bus == from) ApplyBus(*slot, to);
+		}
+		for (SoundRequest& request : s_soundQueue) {
+			if (request.Bus == from) request.Bus = to;
+		}
 	}
 
 	bool AudioManager::StopOneShot(OneShotId id) {
@@ -862,7 +902,11 @@ namespace Funke {
 		ma_sound_set_doppler_factor(sound, instance.Settings.DopplerLevel);
 		if (instance.Settings.Hrtf && !instance.Hrtf) {
 			auto hrtf = std::make_unique<AudioHrtf>();
-			if (hrtf->Initialize(GetActiveMiniaudioEngine(), sound, s_Listener, position)) instance.Hrtf = std::move(hrtf);
+			if (hrtf->Initialize(GetActiveMiniaudioEngine(), sound, s_Listener, position)) {
+				instance.Hrtf = std::move(hrtf);
+				// The filter starts at the output; a source that switches HRTF on while playing keeps its bus.
+				if (instance.Bus != AudioBuses::Output) ApplyBus(instance, instance.Bus);
+			}
 			else FNK_CORE_WARN_TAG("Audio", "HRTF requires stereo output at 8–192 kHz; using stereo panning for this sound.");
 		}
 		const bool binaural = instance.Settings.Hrtf && instance.Hrtf;
@@ -891,6 +935,18 @@ namespace Funke {
 		ma_sound_set_position(&instance->Sound, position.x, position.y, position.z);
 		ma_sound_set_velocity(&instance->Sound, velocity.x, velocity.y, velocity.z);
 		if (instance->Hrtf) instance->Hrtf->Update(s_Listener, position, instance->Settings.Hrtf);
+	}
+
+	void AudioManager::ShiftOrigin(const glm::dvec3& delta) {
+		const auto moved = [&delta](const glm::vec3& position) { return glm::vec3(glm::dvec3(position) - delta); };
+		s_Listener.Position = moved(s_Listener.Position);
+		for (SoundRequest& request : s_soundQueue) request.Position = moved(request.Position);
+		for (const auto& slot : s_soundInstances) {
+			if (!slot || !slot->IsValid || !slot->Spatial) continue;
+			slot->Position = moved(slot->Position);
+			ma_sound_set_position(&slot->Sound, slot->Position.x, slot->Position.y, slot->Position.z);
+		}
+		if (s_IsInitialized) UpdateListener();
 	}
 
 	std::vector<AudioManager::SpatialSoundInfo> AudioManager::GetSpatialSounds() {
@@ -1257,6 +1313,7 @@ namespace Funke {
 		ma_sound_set_volume(&instance->Sound, request.Volume);
 		if (request.Spatial) ApplySpatial(*instance, true, request.Settings, request.Position, glm::vec3(0.0f));
 		else ApplySpatial(*instance, false, {}, glm::vec3(0.0f), glm::vec3(0.0f));
+		if (request.Bus != AudioBuses::Output) ApplyBus(*instance, request.Bus);
 		const ma_result result = ma_sound_start(&instance->Sound);
 		if (result != MA_SUCCESS) {
 			FNK_CORE_WARN("[{}] Failed to start one-shot sound. Error: {}", ErrorCodeToString(FunkeErrorCode::LoadFailed), static_cast<int>(result));

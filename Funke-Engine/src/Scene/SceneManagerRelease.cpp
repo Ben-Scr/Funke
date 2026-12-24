@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Scene/WorldOrigin.hpp"
 #include "Scene/SceneManagerInternal.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/ComponentAccess.hpp"
@@ -196,6 +197,7 @@ namespace Funke {
 		try {
 			scene->m_LifecycleSuspended = false;
 			scene->InitializeRuntimeComponentState();
+			WorldOrigin::AdoptScene(*scene);
 			manager->EnsureDefaultCamera2D(*scene);
 			scene->AwakeSystems(&awakenedSystemCount);
 			scene->StartSystems();

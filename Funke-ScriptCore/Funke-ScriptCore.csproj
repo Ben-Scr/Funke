@@ -83,6 +83,7 @@
     <Compile Include="Source\Funke\Attributes\SpaceAttribute.cs" />
     <Compile Include="Source\Funke\Attributes\ToolTipAttribute.cs" />
     <Compile Include="Source\Funke\Audio\Audio.cs" />
+    <Compile Include="Source\Funke\Audio\AudioBus.cs" />
     <Compile Include="Source\Funke\Audio\AudioStream.cs" />
     <Compile Include="Source\Funke\Audio\MediaSession.cs" />
     <Compile Include="Source\Funke\Audio\VideoPlayer.cs" />
@@ -250,6 +251,7 @@
     <Compile Include="Source\Funke\Scene\SceneManager.cs" />
     <Compile Include="Source\Funke\Scene\SceneQuery.cs" />
     <Compile Include="Source\Funke\Scene\SceneSystem.cs" />
+    <Compile Include="Source\Funke\Scene\WorldOrigin.cs" />
     <Compile Include="Source\Funke\UI\UIComponents.cs" />
     <Compile Include="Source\Funke\UI\UIEnums.cs" />
     <Compile Include="Source\Funke\UI\UIEventDispatcher.cs" />

@@ -6,6 +6,7 @@
 #include "Assets/AssetRegistry.hpp"
 #include "Scene/ProjectSceneLoader.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Scene/WorldOrigin.hpp"
 #include "Core/Window.hpp"
 #include "Graphics/GLInitSpecifications.hpp"
 #include "Graphics/RenderApi.hpp"
@@ -475,6 +476,8 @@ namespace Funke {
 			// TimeScale controls step frequency via the accumulator; the step quantum stays unscaled so Box2D's solver gets a constant dt.
 			// A paused game holds its fixed-step phase instead of draining it, so the steps after a resume don't depend
 			// on how many frames the pause lasted.
+			// Between two frames nothing reads positions: no fixed step, script or draw sees half of a shifted world.
+			FUNKE_TRY_CATCH_LOG(WorldOrigin::ApplyPending());
 			if (!m_IsGameplayPaused) m_FixedUpdateAccumulator += Time::GetDeltaTime();
 			const double fixedDt = Time::GetUnscaledFixedDeltaTime();
 			if (fixedDt <= 0.0) {

@@ -5,6 +5,9 @@
 #include "Scene/SceneSystem.hpp"
 
 #include <entt/entity/fwd.hpp>
+#include <glm/vec3.hpp>
+
+#include <span>
 
 namespace Funke {
 	class AudioSourceComponent;
@@ -24,6 +27,9 @@ namespace Funke {
 		static void SyncPosition(const entt::registry& registry, EntityHandle entity, AudioSourceComponent& source, float dt);
 		// Starts a PlayOnAwake source at its entity's position. Every awake path (scene start, spawn, enable) goes through it.
 		static void PlayOnAwake(const entt::registry& registry, EntityHandle entity, AudioSourceComponent& source);
+
+		// The world origin moved by delta (WorldOrigin): listener, sources and playing sounds follow without a doppler shift.
+		static void ShiftOrigin(std::span<Scene* const> scenes, const glm::dvec3& delta);
 
 	private:
 		void StartPlayOnAwake(Scene& scene);

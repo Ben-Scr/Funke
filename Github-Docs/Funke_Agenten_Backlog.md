@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 23. Dezember 2026. **33 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 23. Dezember 2026. **24 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -20,21 +20,18 @@ Stand 23. Dezember 2026. **33 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 
-### K3 · Hoch (20 offen)
+### K3 · Hoch (17 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-010](#task-edt-010) | Scripting | Nativen SDK-, Inspector- und Exportablauf auf sauberer Installation abnehmen |
 | [EDT-041](#task-edt-041) | Editor | Drag-and-drop von Assets zu externen Anwendungen auf Linux und macOS ergänzen |
-| [EDT-046](#task-edt-046) | Scripting | ScriptEngine in C#-Host und sprachneutrale Fassade trennen |
-| [EDT-047](#task-edt-047) | Scripting | C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern |
 | [GFX-013](#task-gfx-013) | Beleuchtung 2D | Lichtmasken und selbstleuchtende Ausschlüsse für 2D einführen |
 | [INP-007](#task-inp-007) | Input | Stabile Controllerzuordnung und Join-on-Press ergänzen |
 | [INP-009](#task-inp-009) | Input | Visuellen Action-Map-Editor mit Rebindingvorschau bauen |
 | [MEM-003](#task-mem-003) | Architektur und Speicher | Speicherdiagnostik auf Linux und macOS als verifizierten Weg anbieten |
 | [PERF-16](#task-perf-16) | Performance | Regressionsschwellen auf kontrollierter CPU-/GPU-Hardware kalibrieren |
 | [PM-24](#task-pm-24) | Physik | Physikmodulvarianten auf Geräten und im Release-SDK abnehmen |
-| [PRF-005](#task-prf-005) | Performance | Langzeittest für Szenen, Hot Reload und Ressourcenfreigabe einrichten |
 | [QAL-008](#task-qal-008) | Plattformen | Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen |
 | [QAL-009](#task-qal-009) | Auslieferung | Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen |
 | [QAL-012](#task-qal-012) | Auslieferung | Vorhandene Release-Signiergates tatsächlich verifizieren |
@@ -45,19 +42,13 @@ Stand 23. Dezember 2026. **33 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [QAL-028](#task-qal-028) | Pakete | Paketupdate-Rollback und verbleibende Plattformpfade abnehmen |
 | [QAL-029](#task-qal-029) | Pakete | Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären |
 
-### K4 · Sehr hoch (9 offen)
+### K4 · Sehr hoch (3 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
-| [AIN-006](#task-ain-006) | KI und Navigation | Behavior-Tree-Assets und visuellen Debugger ergänzen |
-| [GFX-003](#task-gfx-003) | Audio | Native Mixer-Busse und eine kleine DSP-Effektkette ergänzen |
 | [GFX-018](#task-gfx-018) | Rendering 3D | FBX-Import über klar begrenzten, lizenzierten Importpfad ergänzen |
 | [NET-012](#task-net-012) | Networking | NAT-Punchthrough mit definiertem Fallback prüfen und integrieren |
 | [QAL-015](#task-qal-015) | Plattformen | Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen |
-| [QAL-020](#task-qal-020) | Plattformen | Web-Jobausführung transparent machen und optionalen Threadmodus entwickeln |
-| [QAL-022](#task-qal-022) | Plattformen | Optionales Web-Trimming mit nachgewiesener Script-/Reflectionkompatibilität anbieten |
-| [QAL-024](#task-qal-024) | Plattformen | Desktop-Crossexport über explizite Zielbuilder statt stiller Hostannahmen ermöglichen |
-| [WLD-005](#task-wld-005) | Große Welten | Floating Origin konsistent über alle benötigten Subsysteme umsetzen |
 
 ## Arbeitsregeln
 
@@ -113,7 +104,7 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 **Verbleibende Arbeit und Abnahme:**
 
 - [x] `platforms/Funke.Platform.iOS`: Mono wie beim Android-Paket nur einbinden, wenn die Build-Anfrage `csharp` in `scripting` nennt (`BuildRequest.uses_scripting`), also `FUNKE_MONO_PACKAGE` optional machen, `iOSMain.mm` ohne `FunkeScriptRuntimeMono_Register` übersetzen und weder Framework-Assemblies noch Mono-Archive einbinden. **Umgesetzt am 11.12.2026 auf Windows**: `build.py` holt ohne C# kein Runtime-Pack und legt keinen `Managed`-Ordner an (ein früherer C#-Stand im selben Ausgabeordner wird entfernt), `CMakeLists.txt` bindet `FunkeMono.cmake` und `funke_link_mono` nur mit gesetztem `FUNKE_MONO_PACKAGE` ein und definiert dann `FUNKE_PLAYER_MONO`, `iOSMain.mm` übersetzt die Mono-Registrierung nur damit, `copy_content.sh` kopiert `managed` nur, wenn vorhanden. Belegt nur durch `scripts/ci/test_ios_builder.py` (7 Tests, darunter ohne C# und der Wechsel von C# zu ohne C#). Der CMake-/Xcode-Teil ist **nicht** auf einem Mac übersetzt.
-- [ ] Ein Projekt ohne C# und das Bolt-only-Fixture für iOS bauen, auf einem iPhone starten und App-Größe sowie Speicher mit und ohne C# in die Dokumentation eintragen. Dabei auch ein Projekt mit C# bauen, um zu bestätigen, dass dieser Weg unverändert läuft.
+- [ ] Ein Projekt ohne C# und das Bolt-only-Fixture für iOS bauen, auf einem iPhone starten und App-Größe sowie Speicher mit und ohne C# sowie ganz ohne Script-Host (aus EDT-046) in die Dokumentation eintragen. Dabei auch ein Projekt mit C# bauen, um zu bestätigen, dass dieser Weg unverändert läuft.
 - [x] Den Satz „iOS exports still link Mono“ ersetzt (Engine-Modules.md, Platform-Packages.md, Changelog, Skill `funke-build-and-ship`); dort steht jetzt, dass der iOS-Weg noch nicht auf Mac und iPhone geprüft ist. Diesen Zusatz nach der Geräteprüfung durch die Messwerte ersetzen.
 
 **Dateien und Einstiegspunkte:**
@@ -228,7 +219,9 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 
 **Ausgangslage:** Laut Known Limitations funktioniert das Ziehen aus dem Asset Browser zu anderen Anwendungen nur auf Windows.
 
-**Stand (10.12.2026):** macOS ist umgesetzt (`Funke-EditorCore/src/Gui/MacFileDrag.mm`, AppKit-Dragging-Session mit Datei-URLs, nur Kopieren, kein Drop zurück in den Editor). Der Editor baut und startet damit auf macOS 27.2.1 arm64; die Editor-Tests bestehen. Der Projektinhaber hat am selben Tag von Hand eine Datei aus dem Asset Browser gezogen; sie kam beim Empfänger an. Known Limitations nennt macOS deshalb nicht mehr als Grenze. Nicht einzeln protokolliert sind eine zweite Anwendung, Umlaute und Leerzeichen, mehrere Dateien und ein abgebrochener Drag (der Agentenlauf durfte keine Mauseingabe senden). Linux ist nicht begonnen.
+**Stand (10.12.2026):** macOS ist umgesetzt (`Funke-EditorCore/src/Gui/MacFileDrag.mm`, AppKit-Dragging-Session mit Datei-URLs, nur Kopieren, kein Drop zurück in den Editor). Der Editor baut und startet damit auf macOS 27.2.1 arm64; die Editor-Tests bestehen. Der Projektinhaber hat am selben Tag von Hand eine Datei aus dem Asset Browser gezogen; sie kam beim Empfänger an. Known Limitations nennt macOS deshalb nicht mehr als Grenze. Nicht einzeln protokolliert sind eine zweite Anwendung, Umlaute und Leerzeichen, mehrere Dateien und ein abgebrochener Drag (der Agentenlauf durfte keine Mauseingabe senden).
+
+**Stand (23.12.2026):** Linux ist für X11 umgesetzt (`Funke-EditorCore/src/Gui/X11FileDrag.cpp`, XDND, `text/uri-list`, nur Kopieren). Geprüft unter Xvfb mit einem GTK- und einem SDL-Empfänger: Umlaute, Leerzeichen, `%20#`, mehrere Dateien, mehrere Drags nacheinander, Abbruch mit Escape über beiden, Ablegen im Editor. Wayland meldet sich im Log als nicht unterstützt. Offen: ein echter Linux-Dateimanager und die oben genannten macOS-Einzelfälle.
 
 **Dateien und Einstiegspunkte:**
 
@@ -251,68 +244,6 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 - [ ] Nicht unterstützte Desktopvarianten werden korrekt ausgewiesen.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Editor/src/Gui/AssetBrowserActions.cpp)
-
-<a id="task-edt-046"></a>
-
-### EDT-046 – ScriptEngine in C#-Host und sprachneutrale Fassade trennen
-
-**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** bestätigt
-
-**Erledigt (9.12.2026):** `ScriptSystem.cpp` plant nur noch und erreicht C#, Bolt und Native Scripts ausschließlich über `ScriptLanguageHost`/`ScriptHosts`; der C#- und der Native-Host stehen in `ScriptBuiltInHosts.cpp`, `ScriptHostRegistration.cpp` ist die einzige Kerndatei, die Hosts nennt. Der Rückfall für die gespeicherte Sprache liegt in `ScriptPreferences`. Compile-Schalter `FUNKE_WITH_CSHARP` und `FUNKE_WITH_BOLT` (Premake `--without-csharp`/`--without-bolt`, CMake `SCRIPTING`, Plattform-Exporte) bauen in allen vier Kombinationen. Der Umbau ist mit drei Prüfprojekten gegen die Runtime vor dem Umbau verglichen: Callback-Protokolle für C#-Lebenszyklus (81 Zeilen), Kollisionen (19) und Native Scripts (10) sind identisch; C#-Hot-Reload und Native-Build liefen im Editor. Einzelheiten und Messwerte: [Script language hosts](Documentation/Engine-Core/Engine-Modules.md#script-language-hosts).
-
-**Ausgangslage:** `ScriptEngine` ist weiterhin zugleich C#-Callback-Tabelle und Fassade für Szenen- und Global-Systeme, Data Assets und Editorfenster aller Sprachen (rund 420 Aufrufe außerhalb des Scripting-Ordners). Der Zustand der beiden eingebauten Hosts liegt in statischen Membern von `ScriptSystem`. Ohne C#-Host bleibt dieser Code übersetzt und spart deshalb nur etwa 10 KB.
-
-**Verbleibende Arbeit und Abnahme:**
-
-- [ ] `ScriptEngine` in den C#-Host und eine sprachneutrale Fassade teilen, sodass `FUNKE_WITH_CSHARP=0` den C#-Teil tatsächlich weglässt; `ScriptBuiltInHosts.cpp` in je eine Datei für C# und Native trennen und den Zustand aus `ScriptSystem` in die Hosts verlegen.
-- [ ] Vorher und nachher mit `bin-int/_agent/ScriptModules/lifecycle.ps1` (Projekte Lifecycle, Collide, NativeLife) vergleichen und die Prüfprojekte als Fixtures unter `Tests/Fixtures` aufnehmen.
-- [ ] Hot Reload bei laufendem Play-Modus für C#, Native und Bolt prüfen; die Editor-Bridge beendet den Play-Modus beim Recompile und deckt das nicht ab.
-- [ ] Die vier Kombinationen in eine CI-Matrix aufnehmen (analog `scripts/ci/physics_module_matrix.py`) und dort eine gültige Teilmenge der Engine-Suite ausführen.
-- [ ] Größe eines Web- und eines iOS-Builds ohne Hosts messen.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Scripting/ScriptLanguageHost.hpp`
-- `Funke:Funke-Engine/src/Scripting/ScriptBuiltInHosts.cpp`
-- `Funke:Funke-Engine/src/Scripting/ScriptSystem.cpp`
-- `Funke:Funke-Engine/src/Scripting/ScriptEngine.cpp`
-- `Funke:Funke-Engine/EngineModules.json`
-- `Funke:scripts/ci/physics_module_matrix.py`
-- `Funke:Tests/Funke-Engine-Tests/src/ScriptLanguageHostTests.cpp`
-
-<a id="task-edt-047"></a>
-
-### EDT-047 – C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern
-
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** bestätigt
-
-**Abhängigkeiten:** EDT-046 (Hosts hinter der Schnittstelle; `ScriptEngine` noch nicht geteilt)
-
-**Ausgangslage:** Beide Hosts werden mit der Engine gebaut und ausgeliefert. Das Bolt-SDK und das .NET SDK sind bereits getrennte Installationen, das Mono-Plattformpaket liefert die C#-Runtime für Android, iOS und Web. Die C#-Interop-Tabelle ändert sich mit fast jeder Engine-Funktion (Layout-Version 67 am 9.12.2026), und die Bindings greifen auf nicht exportierte Engine-Interna zu. Ein eigenständig versioniertes Registry-Paket würde deshalb für jede solche Änderung zwei abgestimmte Releases verlangen.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:packages`
-- `Funke:Funke-Engine/src/Scripting`
-- `Funke:Funke-ScriptCore`
-- `Funke:Funke-BoltScriptCore`
-- `Funke:Funke-ScriptCompiler`
-- `Funke:installer`
-- `Funke:platforms/Funke.ScriptRuntime.Mono`
-
-**Anweisungen:**
-
-1. Verschiebe C#- und Bolt-Host samt Bindings in zwei Engine-Pakete unter `packages/`, die an die Engine-Version gebunden sind und mit ihr gebaut werden. Auf Android, iOS und Web linken ihre nativen Schichten statisch.
-2. Biete beide Pakete im Installer und Launcher als optionale Komponenten an. Fehlt die Komponente einer im Projekt aktiven Sprache, nennt der Editor sie und bietet die Installation an.
-3. Lehne ein Paket ab, dessen Engine-Version oder Interop-Layout nicht zur Engine passt.
-4. Bewerte eine Veröffentlichung in der Paket-Registry erst, wenn die Bindingtabelle aus einer einzigen Beschreibung erzeugt wird und die Host-Schnittstelle über mehrere Releases stabil war. Halte das Ergebnis fest.
-
-**Abnahme:**
-
-- [ ] Eine Installation ohne C#-Komponente öffnet und exportiert ein Bolt-only-Projekt.
-- [ ] Eine Installation ohne Bolt-Komponente öffnet und exportiert ein C#-Projekt.
-- [ ] Ein Projekt, dessen Sprache nicht installiert ist, erhält eine Meldung mit Installationsweg.
-- [ ] Ein Paket mit abweichender Engine-Version oder abweichendem Interop-Layout wird vor dem Laden abgelehnt.
 
 <a id="task-gfx-013"></a>
 
@@ -425,7 +356,9 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 
 ### MEM-003 – Speicherdiagnostik auf Linux und macOS als verifizierten Weg anbieten
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Stand (23.12.2026):** `memory.report` nennt je Besitzer belegte und reservierte Bytes mit Quelle; nicht messbare Bereiche stehen als unbekannt mit Grund. Es gibt keinen globalen Allocator-Hook außerhalb von Windows-Debug. Allocate/Free und 50 Szenenwechsel sind auf Windows (Release, Debug) und Linux (Release) gemessen und dokumentiert. Offen ist nur macOS (dort weder gebaut noch gelaufen): `Funke-Engine-Tests -tc="*emory report*,*native heap*,*scene changes*"` und die Werte in den Speicher-Prüfstand eintragen.
 
 **Abhängigkeiten:** MEM-001 (erledigt; siehe Vertragsdokumentation)
 
@@ -488,39 +421,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 [Modulverträge](Documentation/Engine-Core/Engine-Modules.md) · [Prüfbericht und Vergleichsgrenzen](Documentation/Engine-Core/Physics-Modules-Verification.md).
 
-<a id="task-prf-005"></a>
-
-### PRF-005 – Langzeittest für Szenen, Hot Reload und Ressourcenfreigabe einrichten
-
-**Komplexität:** K3 · **Status:** zurückgestellt · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
-
-**Abhängigkeiten:** PRF-001 (erledigt; siehe Vertragsdokumentation)
-
-**Voraussetzungen:** Reproduzierbarer, sauber beendbarer Soak-Harness mit fortlaufender Zeitreihe.
-
-**Ausgangslage:** Der [120-Zyklen-Mischlauf](Documentation/Editor/Memory-Lifecycle-Verification.md#completed-post-fix-mixed-run-20-november-2026) ist abgenommen. Für den zurückgestellten mehrstündigen Soak fehlen eine längere Zeitreihe, Ressourcen- und Frametime-Verlauf. Vorhandenen Harness und dieselben Lebenszyklusmarker weiterverwenden.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:scripts/ci/runtime_smoke_test.py`
-- `Funke:scripts/ci/agent_workflow_test.py`
-- `Funke:Tests/Funke-ScriptCore-Tests/ScriptAssemblyReloadTests.cs`
-
-**Anweisungen:**
-
-1. Automatisiere einen wiederholbaren Ablauf aus Szene laden, spielen, Ressourcen erzeugen/freigeben, Szene wechseln und optional Hot Reload.
-2. Speichere nach Warmup periodisch Speicher, offene Ressourcen, Frametime und Fehlerzähler.
-3. Trenne erwartete Caches mit Plateau von monotonem Wachstum; beobachte nach Freigabe mehrere Zyklen.
-4. Beende den Test sauber mit Fehlerartefakten; Timeout ist kein Erfolg und Logdrosselung darf Fehlerzähler nicht verstecken.
-
-**Abnahme:**
-
-- [ ] Ein mehrstündiger Lauf erzeugt eine auswertbare Zeitreihe.
-- [ ] Wachstum nach Warmup ist erklärt oder als Folgefehler mit Repro dokumentiert.
-- [ ] Scene-/Assembly-Lebensdauern werden über mehrere Zyklen überprüft.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/scripts/ci/runtime_smoke_test.py) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Tests/Funke-ScriptCore-Tests/ScriptAssemblyReloadTests.cs)
-
 <a id="task-qal-008"></a>
 
 ### QAL-008 – Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen
@@ -568,7 +468,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K3 · **Status:** teilweise erledigt; Restabnahme offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** bestätigt
 
-**Stand 23.12.2026:** Der Linux-Installer bestand auf einem frischen CI-Runner Installation, Editor, Export, Upgrade und Deinstallation; Nutzerprojekte blieben erhalten ([Nachweis](Documentation/Editor/Standalone-Verification.md#linux-installer-in-ci-on-23-december-2026)). Behoben: Der Testaufbau trug temporäre Ordner in den Benutzer-`PATH` des Testrechners ein. **Blockiert:** Windows Sandbox ist auf dem Entwicklungsrechner nicht aktiviert; ein sauberes Windows-System fehlt.
+**Stand 23.12.2026:** Der Linux-Installer bestand auf einem frischen CI-Runner Installation, Editor, Export, Upgrade und Deinstallation; Nutzerprojekte blieben erhalten ([Nachweis](Documentation/Editor/Standalone-Verification.md#linux-installer-in-ci-on-23-december-2026)). CI-Lauf 51370860322 (`c6894a79`) bestand Windows, Windows-Standalone, Linux und den Web-Export-Smoke; der macOS-Job bekam von GitHub keinen Runner. Behoben: Der Testaufbau trug temporäre Ordner in den Benutzer-`PATH` des Testrechners ein. **Blockiert:** Windows Sandbox ist auf dem Entwicklungsrechner nicht aktiviert; ein sauberes Windows-System fehlt.
 
 **Stand 14.12.2026:** [Windows-Test-ZIP unter reduziertem PATH](Documentation/Editor/Standalone-Verification.md#windows-host-check-on-14-december-2026) bestanden, einschließlich Launcher, lokalem Paket, zwei Scriptrevisionen und beiden verschobenen Playern. Der Harness vergleicht die Export-Hashes vor und nach dem Kopieren. Das Testsystem enthielt weiterhin eine Toolchain. Installation, Upgrade und Deinstallation auf einem sauberen Zielsystem stehen aus.
 
@@ -601,6 +501,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [ ] Ein neuer Nutzer kann den dokumentierten Grundablauf aus dem installierten Produkt ohne Source-Checkout durchführen.
 - [ ] Umgezogene Exporte finden Assets und gebündelte Laufzeit eigenständig.
 - [ ] Der Report unterscheidet Host-Guard-Prüfung von echter sauberer Maschine; kein unbelegtes 'standalone verified'.
+- [ ] Das gebaute Windows-Setup installiert mit und ohne die Komponente „C# scripting“ (aus EDT-047). Öffnen und Export ohne C# sind seit dem 23.12.2026 mit dem aufgeteilten Payload geprüft; das Setup selbst wurde lokal nicht kompiliert.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Editor/Standalone-Verification.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/scripts/ci/standalone_sdk_test.py) · [Beleg 3](https://github.com/Ben-Scr/Funke/actions/runs/41534529365/job/125630786622)
 
@@ -757,9 +658,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-021 – Mono-Interpretergrenzen mit Messungen und Kompatibilitätstests quantifizieren
 
-**Komplexität:** K3 · **Status:** teilweise erledigt (Desktop-JIT und Web gemessen); Android/iOS offen · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** belegt
+**Komplexität:** K3 · **Status:** teilweise erledigt (Desktop, Android und Web gemessen); iOS und weitere Browser offen · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** belegt
 
-**Stand 14.12.2026:** Fixture `Tests/MonoBench` und Lane `scripts/dev/MonoBench.ps1` (`mono_bench_lane.py`, 4 Tests). 10 frische Läufe je Ziel, abwechselnd, auf Ryzen 9 7900X / RX 7800 XT: Desktop-CoreCLR (Dist, .NET 10.0.14) gegen Web-Mono-Interpreter in Headless-Chrome 158. Web/Desktop: Rechnen und Engine-Aufrufe etwa 5×, Allokation 17×, System.Text.Json 28× langsamer; ein Update mit Transform-Zugriff kostet auf Web etwa 1,1 µs je Entity (Desktop 0,27 µs). Kulturprüfungen mit festen Sollwerten bestanden auf beiden Zielen in allen 20 Läufen; auf Web ergibt `double.TryParse("1,5")` 15, benannte Kulturen werfen. Web-AOT baut nach Rooting, stürzt aber in `ScriptEngine::LoadCoreAssembly` ab; nichts ausgeliefert. Rohdaten unter `Tests/MonoBench/results/`, Bericht [Mono-Interpreter-Messungen](Documentation/Scripting/Mono-Interpreter-Measurements-2026-12.md). Offen: Android (kein Gerät verbunden), iOS, weitere Browser und Telefone.
+**Stand 14.12.2026:** Fixture `Tests/MonoBench` und Lane `scripts/dev/MonoBench.ps1` (`mono_bench_lane.py`, 4 Tests). 10 frische Läufe je Ziel, abwechselnd, auf Ryzen 9 7900X / RX 7800 XT: Desktop-CoreCLR (Dist, .NET 10.0.14) gegen Web-Mono-Interpreter in Headless-Chrome 158. Web/Desktop: Rechnen und Engine-Aufrufe etwa 5×, Allokation 17×, System.Text.Json 28× langsamer; ein Update mit Transform-Zugriff kostet auf Web etwa 1,1 µs je Entity (Desktop 0,27 µs). Kulturprüfungen mit festen Sollwerten bestanden auf beiden Zielen in allen 20 Läufen; auf Web ergibt `double.TryParse("1,5")` 15, benannte Kulturen werfen. Web-AOT baut nach Rooting, stürzt aber in `ScriptEngine::LoadCoreAssembly` ab; nichts ausgeliefert. Rohdaten unter `Tests/MonoBench/results/`, Bericht [Mono-Interpreter-Messungen](Documentation/Scripting/Mono-Interpreter-Measurements-2026-12.md).
+
+**Stand 23.12.2026:** Zweiter Lauf mit sechs frischen Läufen je Ziel auf Desktop, Pixel 9a (AOT und JIT) und Web (getrimmt und ungetrimmt). Pixel 9a gegen Desktop: Rechnen und Engine-Aufrufe 3,5×, Allokation und JSON etwa 10×; AOT verkürzt den Start, nicht den Frame. Alle 26 Sollwertprüfungen bestanden in allen 30 Läufen. Die Lane installiert auf Android und setzt mit `-Resume` fort. Offen: iOS (Mac und iPhone nötig), Edge, Firefox, Safari und Browser auf Telefonen.
 
 **Abhängigkeiten:** [QAL-016](#task-qal-016), QAL-018 (erledigt)
 
@@ -872,70 +775,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ## Aufträge mit Komplexität K4
 
-<a id="task-ain-006"></a>
-
-### AIN-006 – Behavior-Tree-Assets und visuellen Debugger ergänzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
-
-**Abhängigkeiten:** [AIN-005 (erledigt)](Documentation/Engine-Core/Navigation-and-Worlds.md#running-a-behavior-tree-from-c)
-
-**Voraussetzungen:** Neue Engine-/Paketfunktionen benötigen zusätzlich passende native Builds und praktische Szenenprüfung.
-
-**Ausgangslage:** Ein allgemeiner Behavior-Tree-Editor wurde nicht nachgewiesen; er baut auf einer klaren Runtime auf.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Editor/src/Gui/ (AI-Editor neu)`
-- `Funke:Github-Docs/Documentation/Assets/Data-Assets.md`
-
-**Anweisungen:**
-
-1. Serialisiere Trees mit stabilen Node-IDs, Parametern und Blackboard-Schema.
-2. Baue einen Editor mit Validierung von Zyklen, fehlenden Actions und Typfehlern; verwende Undo/Redo und existierende Assetservices.
-3. Zeige im Playmodus aktive Knoten und Blackboardwerte an, ohne versehentlich Laufzeitwerte in authored Assets zu speichern.
-4. Prüfe Kopieren, Referenzumbenennung, Reload und einen Versionswechsel des Schemas.
-
-**Abnahme:**
-
-- [ ] Ein Tree ist als Asset reproduzierbar speicherbar und exportierbar.
-- [ ] Ungültige Graphen werden vor Ausführung erklärt.
-- [ ] Debuganzeige und Editzustand bleiben sauber getrennt.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Assets/Data-Assets.md)
-
-<a id="task-gfx-003"></a>
-
-### GFX-003 – Native Mixer-Busse und eine kleine DSP-Effektkette ergänzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
-
-**Abhängigkeiten:** keine; laufende OneShots folgen ihrer Gruppe seit GFX-002 über `AudioOneShot`-Handles ([Audio-Scripting](Documentation/Scripting/Scripting.md#what-scripts-can-do-the-api)).
-
-**Ausgangslage:** Das verfügbare Mixer-Paket verwaltet Gruppenpegel, Mutes, Fades und Snapshots. Eine echte DSP-Buspipeline mit Effektrouting ist in der geprüften Implementierung nicht vorhanden.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke-PackageRegistry:packages/Funke.AudioMixer/Source/AudioMixerGraph.cs`
-- `Funke:Funke-Engine/src/Audio/AudioManager.cpp`
-- `Funke:Funke-Engine/src/Audio/IAudioBackend.hpp`
-
-**Anweisungen:**
-
-1. Lege als ersten Umfang Master/Music/SFX-Busse, Parent-Routing und einen Low-Pass-Effekt fest; verschiebe komplexe Reverb-/Sidechain-Systeme in eigene Folgetasks.
-2. Integriere die Busstruktur in das Audiobackend und halte Allokationen, Dateizugriffe und blockierende Locks aus dem Audiocallback.
-3. Definiere sichere Main-Thread-zu-Audiothread-Parameterupdates sowie Verhalten bei Geräte-Neustart und Play/Stop.
-4. Verbinde die vorhandene Gruppen-API mit der nativen Struktur und speichere Routing/Parameter versioniert.
-5. Prüfe Kanalformate, stille Busse, schnelle Parameteränderungen und Fehler beim Effektaufbau.
-
-**Abnahme:**
-
-- [ ] Alle Quellen, Streams und OneShots können auf einen Bus geroutet werden.
-- [ ] Der definierte Low-Pass beeinflusst nur den zugeordneten Bus und dessen korrekten Parentpfad.
-- [ ] Kein Audiothread-Deadlock und keine verlorenen Zuordnungen bei wiederholtem Start/Stop; verbleibende DSP-Lücken sind dokumentiert.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.AudioMixer/Source/AudioMixerGraph.cs) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Audio/AudioManager.cpp)
-
 <a id="task-gfx-018"></a>
 
 ### GFX-018 – FBX-Import über klar begrenzten, lizenzierten Importpfad ergänzen
@@ -1007,7 +846,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-015 – Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K4 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Stand (23.12.2026):** Die [Architekturmatrix](Documentation/Editor/Platform-Packages.md#architectures) ist festgelegt. Nicht unterstützte ABIs scheitern vor dem Build mit Grund; vor dem Packen prüft der Builder den ELF-Header jeder nativen Bibliothek und die ABIs der AARs. arm64 bleibt die einzige unterstützte ABI. Offen: `x86_64` bauen und auf einem x86_64-Emulator ausführen; dessen Systemabbild muss erst heruntergeladen werden.
 
 **Abhängigkeiten:** QAL-014 (erledigt)
 
@@ -1039,146 +880,3 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/platforms/Funke.Platform.Android/Builder/android_toolchain.py) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/platforms/Funke.Platform.Android/Builder/android_libraries.py)
 
-<a id="task-qal-020"></a>
-
-### QAL-020 – Web-Jobausführung transparent machen und optionalen Threadmodus entwickeln
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** QAL-018 (erledigt)
-
-**Voraussetzungen:** Benötigt einen Browser/Server mit den Voraussetzungen für SharedArrayBuffer beziehungsweise den gewählten Threadmechanismus. Isolation-/Headerbereitstellung und Webneubauten zusätzlich; fehlende Browserfähigkeit muss einen getesteten sequentiellen Fallback ergeben.
-
-**Ausgangslage:** Known Limitations dokumentiert, dass Jobs im aktuellen Browserbuild sequentiell laufen. Ein Threadmodus wäre eine neue Fähigkeit; die vorhandene sequentielle Ausführung ist nicht per se falsch.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:platforms/Funke.Platform.Web/Builder/build.py`
-- `Funke:platforms/Funke.Platform.Web/Builder/preview.py`
-- `Funke:platforms/Funke.Platform.Web/Native/WebMain.cpp`
-- `Funke:platforms/Funke.Platform.Web/Template/dotnet/main.js`
-- `Funke:Github-Docs/Documentation/Editor/Platform-Packages.md`
-
-**Anweisungen:**
-
-1. Erfasse die vorhandenen Job-/Runtimeanforderungen und stelle die tatsächlich verfügbare Parallelität über eine Capability dar.
-2. Bewahre einen korrekten sequentiellen Fallback und teste darin Abhängigkeiten/Completion ohne Desktopannahmen.
-3. Entwickle einen expliziten optionalen Web-Threadbuild einschließlich erforderlicher nativer/Mono-Konfiguration und Serverheader.
-4. Prüfe Start und Fehlerdiagnosen bei vorhandener und fehlender Cross-Origin-Isolation; schalte nicht stillschweigend in einen inkorrekten Zustand.
-5. Messe einen identischen realen Jobworkload in beiden Modi, um Nutzen und Overhead zu belegen.
-
-**Abnahme:**
-
-- [ ] Das Spiel kann zur Laufzeit korrekt feststellen, ob Parallelität verfügbar ist.
-- [ ] Sequentieller und optional paralleler Modus liefern gleiche fachliche Ergebnisse.
-- [ ] Der Threadmodus wird nur für tatsächlich getestete Browser-/Hostingkombinationen als unterstützt dokumentiert.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Editor/Platform-Packages.md) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/platforms/Funke.Platform.Web/Builder/build.py)
-
-<a id="task-qal-022"></a>
-
-### QAL-022 – Optionales Web-Trimming mit nachgewiesener Script-/Reflectionkompatibilität anbieten
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** QAL-018 (erledigt)
-
-**Voraussetzungen:** Erfordert echte Webexport- und Browsertests; Linker-/Wasmneubauten zusätzlich. Kein Größen-/Startzeitgewinn als erwiesen ausgeben, bevor Original und getrimmtes Artefakt gemessen wurden.
-
-**Ausgangslage:** Die Dokumentation nennt die ungetrimmte Klassenbibliothek des aktuellen Webexports als Grenze. Funke nutzt Script-/Paketentdeckung und Reflection, deren Nutzung ein Trimmer erhalten muss.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:platforms/Funke.ScriptRuntime.Mono/Builder/dotnet_wasm.py`
-- `Funke:platforms/Funke.Platform.Web/Builder/build.py`
-- `Funke:platforms/Funke.Platform.Web/Template/dotnet/main.js`
-- `Funke:Funke-ScriptCore/Source/Funke/Interop/PackageScriptRegistry.cs`
-- `Funke:Github-Docs/Documentation/Editor/Platform-Packages.md`
-
-**Anweisungen:**
-
-1. Erfasse dynamisch entdeckte Script-/Pakettypen und Reflectionpfade, die beim Trimming erhalten bleiben müssen.
-2. Führe ein optionales Releaseprofil mit passenden Deskriptoren/Annotations beziehungsweise generierten Registrierungen ein.
-3. Teste die tatsächlich benötigten Scriptlebenszyklen, Paketregistrierung, Serialisierung und Fehlerausgaben im getrimmten Browserexport.
-4. Vergleiche Downloadgröße, dekomprimierte Größe, Startzeit und Speicher mit demselben ungetrimmten Projekt.
-5. Bewahre einen klar benannten kompatiblen ungetrimmten Fallback und dokumentiere Grenzen statt Compilerwarnungen pauschal auszublenden.
-
-**Abnahme:**
-
-- [ ] Eine repräsentative getrimmte Anwendung erfüllt dieselben Fachassertions wie der ungetrimmte Export.
-- [ ] Reflection-/Linkerwarnungen sind bewertet; fehlende Typen/Methoden werden in Regressionstests sichtbar.
-- [ ] Der tatsächliche Größengewinn und zusätzliche Voraussetzungen sind angegeben.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/platforms/Funke.ScriptRuntime.Mono/Builder/dotnet_wasm.py) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Editor/Platform-Packages.md)
-
-<a id="task-qal-024"></a>
-
-### QAL-024 – Desktop-Crossexport über explizite Zielbuilder statt stiller Hostannahmen ermöglichen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** [QAL-008](#task-qal-008), [QAL-009](#task-qal-009)
-
-**Voraussetzungen:** Umfasst einen ersten klar begrenzten Mehrhost-Buildpfad, keine universelle Crosscompilation. Zielworker, SDKs, Runnerbereitstellung und mehrere vollständige Builds zusätzlich; neue Remote-/CI-Ausführung nur mit vorhandener Autorisierung.
-
-**Ausgangslage:** Desktopspiele werden derzeit ausschließlich für die Plattform des Editors exportiert. Dies ist eine dokumentierte Fähigkeitseinschränkung, kein Beweis fehlerhafter Hostexports.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Project/PlatformPackages.cpp`
-- `Funke:Funke-EditorCore/src/Build/GameBuilder.cpp`
-- `Funke:.github/workflows/ci.yml`
-- `Funke:Github-Docs/Documentation/Editor/Building-and-Shipping.md`
-- `Funke:Github-Docs/Documentation/Known-Limitations.md`
-
-**Anweisungen:**
-
-1. Definiere Ziel-OS/Architektur/Toolchain explizit im Exportauftrag und verhindere früh inkonsistente Host-/Targetkombinationen.
-2. Kapsle vorhandene plattformeigene Builder so, dass ein versionierter Projekt-/Paketstand an einen passenden Zielworker übergeben werden kann.
-3. Implementiere zuerst einen benannten Mehrhost-Ablauf mit Hash-/Versionsprüfung statt alle nativen Abhängigkeiten blind crosszukompilieren.
-4. Erzeuge überprüfbare Buildreports und hole Artefakte zurück, ohne Zugangsdaten ins Projekt einzubetten.
-5. Prüfe das Ergebnis tatsächlich auf der Zielplattform und dokumentiere lokale Hostexports sowie den neuen Workerpfad getrennt.
-
-**Abnahme:**
-
-- [ ] Mindestens ein konkret definierter Export auf ein anderes Desktop-OS ist reproduzierbar auslösbar und auf dem Ziel geprüft.
-- [ ] Nicht verfügbare Zielworker oder SDKs ergeben klare nicht-unterstützt/blockiert-Meldungen.
-- [ ] Das System behauptet keine universelle Crosscompilation oder Bereitstellung zusätzlicher Remoteinfrastruktur.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Project/PlatformPackages.cpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Editor/Building-and-Shipping.md)
-
-<a id="task-wld-005"></a>
-
-### WLD-005 – Floating Origin konsistent über alle benötigten Subsysteme umsetzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
-
-**Abhängigkeiten:** WLD-002 (erledigt; siehe [Chunk streaming](Documentation/Engine-Core/Navigation-and-Worlds.md)), WLD-004 (erledigt; siehe Vertragsdokumentation)
-
-**Voraussetzungen:** Eine gemeinsame Referenzszene für Physik, Rendering, Streaming, Scripting und Paketkomponenten.
-
-**Ausgangslage:** Dieser große Ausbau ist nur erforderlich, wenn WLD-004 eine entsprechende Reichweitenanforderung und Lösung ergeben hat.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Scene/Scene.hpp`
-- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp`
-- `Funke:Funke-Engine/src/Graphics/Renderer3D.cpp`
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/NetworkObjects.cs`
-
-**Anweisungen:**
-
-1. Implementiere den beschlossenen Welt-/Lokalkoordinatenvertrag ohne stille Vermischung der beiden Räume.
-2. Führe Originwechsel an einer definierten Framegrenze aus und aktualisiere Render-, Physik-, Audio-, Partikel-, Navigations- und Interpolationszustände.
-3. Definiere das Verhalten von Caches, Bounds, Jobs und offenen asynchronen Ergebnissen über einen Shift hinweg.
-4. Speichere Weltpositionen ohne Informationsverlust und halte Netzwerksnapshots in einem eindeutig versionierten Koordinatenraum.
-5. Teste häufige Shifts während Bewegung, Kollisionen, Szenenstreaming, Save/Load und Multiplayer.
-6. Dokumentiere Einschränkungen für Pakete und Drittanbieterkomponenten, die nicht am Shiftvertrag teilnehmen.
-
-**Abnahme:**
-
-- [ ] Ein Shift erzeugt keine künstliche Geschwindigkeit oder sichtbaren Sprung im geprüften Szenario.
-- [ ] Save/Load und Netzwerkpartner rekonstruieren dieselbe Weltposition.
-- [ ] Die bestätigten Reichweitenfälle aus WLD-004 bestehen.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Scenes.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp)

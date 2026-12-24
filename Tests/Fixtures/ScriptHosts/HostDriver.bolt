@@ -1,0 +1,23 @@
+import Funke
+
+public class HostDriver : EntityScript
+{
+    private int frame = 0;
+
+    public override void OnUpdate()
+    {
+        frame += 1;
+        if (frame == 15) {
+            Funke.Entity victim = Funke.Entity.FindByName("Bolt Victim").Value;
+            victim.Destroy();
+        }
+        if (frame == 18) {
+            Funke.Entity asleep = Funke.Entity.FindByName("Bolt Asleep").Value;
+            asleep.IsEnabled = true;
+        }
+        if (frame == 21) {
+            Instantiate(Funke.Entity.FindByName("Bolt Template").Value);
+            Log.Info("[Probe] bolt driver instantiated");
+        }
+    }
+}

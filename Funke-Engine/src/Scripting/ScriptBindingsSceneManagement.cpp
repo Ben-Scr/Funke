@@ -6,6 +6,7 @@
 #include "Core/Application.hpp"
 #include "Scene/SceneExecutionContext.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Scene/WorldOrigin.hpp"
 #include "Scene/SceneDefinition.hpp"
 #include "Scene/ProjectSceneLoader.hpp"
 #include "Serialization/SceneSerializer.hpp"
@@ -251,6 +252,17 @@ namespace Funke {
 		return ProjectSceneLoader::Reload(sceneName) ? 1 : 0;
 	}
 
+	static void Funke_WorldOrigin_Get(double* outX, double* outY, double* outZ) {
+		const glm::dvec3& origin = WorldOrigin::Get();
+		if (outX) *outX = origin.x;
+		if (outY) *outY = origin.y;
+		if (outZ) *outZ = origin.z;
+	}
+
+	static uint32_t Funke_WorldOrigin_GetEpoch() { return WorldOrigin::GetEpoch(); }
+
+	static int Funke_WorldOrigin_Request(double x, double y, double z) { return WorldOrigin::Request(glm::dvec3(x, y, z)) ? 1 : 0; }
+
 	static int Funke_Scene_DoesSceneExistByGuid(uint64_t sceneGuid) {
 		return ResolveSceneNameForGuid(sceneGuid).empty() ? 0 : 1;
 	}
@@ -438,6 +450,9 @@ namespace Funke {
 		b.Scene_UnloadByGuid         = FNK_GUARDED_BINDING(Funke_Scene_UnloadByGuid);
 		b.Scene_SetActiveByGuid      = FNK_GUARDED_BINDING(Funke_Scene_SetActiveByGuid);
 		b.Scene_ReloadByGuid         = FNK_GUARDED_BINDING(Funke_Scene_ReloadByGuid);
+		b.WorldOrigin_Get = FNK_GUARDED_BINDING(Funke_WorldOrigin_Get);
+		b.WorldOrigin_GetEpoch = FNK_GUARDED_BINDING(Funke_WorldOrigin_GetEpoch);
+		b.WorldOrigin_Request = FNK_GUARDED_BINDING(Funke_WorldOrigin_Request);
 		b.Scene_DoesSceneExistByGuid = FNK_GUARDED_BINDING(Funke_Scene_DoesSceneExistByGuid);
 		b.Scene_GetActiveSceneGuid   = FNK_GUARDED_BINDING(Funke_Scene_GetActiveSceneGuid);
 	}

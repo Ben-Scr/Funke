@@ -350,6 +350,18 @@ jobs:
           path: bin-int/_agent/physics-module-matrix
           if-no-files-found: error
 
+      - name: Engine builds with and without C# and Bolt
+        shell: pwsh
+        run: python scripts/ci/script_host_matrix.py
+
+      - name: Preserve script host evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Script-Hosts-Windows
+          path: bin-int/_agent/script-host-matrix
+          if-no-files-found: error
+
       - name: Build unsigned Windows bundle and installer
         if: needs.release-policy.outputs.sign_release != 'true'
         shell: pwsh
@@ -400,6 +412,19 @@ jobs:
         id: runtime
         shell: pwsh
         run: python scripts/ci/runtime_smoke_test.py --binary bin/Release-windows-x86_64/Funke-Runtime/Funke-Runtime.exe
+
+      # Bolt needs its SDK, which this runner does not have.
+      - name: Script callback order of C# and native C++
+        shell: pwsh
+        run: python scripts/ci/script_host_lifecycle.py --language csharp --language native
+
+      - name: Preserve script callback logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Script-Callbacks-Windows
+          path: bin-int/_agent/script-hosts/**/*.log
+          if-no-files-found: warn
 
       - name: Windows Export With Bundled .NET
         run: python scripts/ci/desktop_export_smoke_test.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe

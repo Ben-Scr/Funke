@@ -565,6 +565,9 @@ namespace Funke {
 		// Takes the controller's body and everything known about it out of the simulation.
 		void ReleaseCharacter(CharacterRecord& record, bool notifyExit);
 		void SyncCharacterBody(CharacterRecord& record, uint64_t layer);
+		void ShiftBodies(entt::registry& registry, const glm::dvec3& delta);
+		// After every world's bodies moved: a character may stand on another scene's floor.
+		void ShiftCharacters(entt::registry& registry, const glm::dvec3& delta);
 		bool BuildCharacter(EntityHandle entity, const CharacterController3DComponent& controller, const Vec3& position, CharacterRecord& record);
 		void CollectCharacterIgnoredBodies(const entt::registry& registry, EntityHandle character);
 

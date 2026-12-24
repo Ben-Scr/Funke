@@ -113,6 +113,21 @@ namespace Funke {
 		}
 	}
 
+	void AudioUpdateSystem::ShiftOrigin(std::span<Scene* const> scenes, const glm::dvec3& delta) {
+		const auto moved = [&delta](const glm::vec3& position) { return glm::vec3(glm::dvec3(position) - delta); };
+		s_LastListenerPosition = moved(s_LastListenerPosition);
+#if FUNKE_WITH_3D
+		for (Scene* scene : scenes) {
+			for (auto [entity, source, transform] : scene->GetRegistry().view<AudioSourceComponent, Transform3DComponent>().each()) {
+				if (source.HasWorldPosition()) source.SetWorldPosition(moved(source.GetWorldPosition()), source.GetVelocity());
+			}
+		}
+#else
+		(void)scenes;
+#endif
+		AudioManager::ShiftOrigin(delta);
+	}
+
 	bool AudioUpdateSystem::FindListener(Scene& scene, AudioListenerState& outListener) {
 #if FUNKE_WITH_3D
 		// Same camera Renderer3D draws every loaded scene through; detached scenes (tests, previews) use their own.

@@ -9,6 +9,7 @@
 #include "Core/PlatformShortcuts.hpp"
 #include "Core/Time.hpp"
 #include "Diagnostics/LoadingDiagnostics.hpp"
+#include "Diagnostics/MemoryReport.hpp"
 #include "DevTools/PhysicsDebugOverlay.hpp"
 #include "DevTools/ScreenCapture.hpp"
 #include "Profiling/GpuTimer.hpp"
@@ -330,6 +331,12 @@ namespace Funke {
 					? "screenshot-frame" + std::to_string(Time::GetFrameCount()) : args[0]);
 				ScreenCapture::Request(path);
 				return DevCommandResult::Ok("Screenshot: " + path);
+			});
+		Register("memory.report", "", "Native heap, arenas, GPU and C# memory, each with its source; unknown where nothing measures it.",
+			[](const std::vector<std::string>&) {
+				const std::string report = Diagnostics::FormatMemoryReport(Diagnostics::CaptureMemoryReport());
+				FNK_CORE_INFO_TAG("DevConsole", "memory.report:\n{}", report);
+				return DevCommandResult::Ok(report);
 			});
 		// Mean GPU time per traced render pass (the GPU.* profiler values) between start and stop; works on devices
 		// without a frame trace file, e.g. Android, where the result shows in the log.

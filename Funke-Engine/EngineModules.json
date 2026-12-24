@@ -110,7 +110,10 @@
       "define": "FUNKE_WITH_CSHARP",
       "option": "csharp",
       "sources": [
-        "src/Scripting/DotNetHost.*"
+        "src/Scripting/DotNetHost.*",
+        "src/Scripting/ManagedScriptCompiler.cpp",
+        "src/Scripting/ManagedScriptHost.cpp",
+        "src/Scripting/ManagedScriptRuntime.cpp"
       ]
     },
     {

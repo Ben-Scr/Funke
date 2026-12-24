@@ -64,6 +64,10 @@
 #include "Editor/NativeFileDrag.hpp"
 #ifdef FNK_PLATFORM_MACOS
 #include "Gui/MacFileDrag.hpp"
+#elif defined(FNK_PLATFORM_LINUX)
+#include "Gui/X11FileDrag.hpp"
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_video.h>
 #elif defined(_WIN32)
 #include <windows.h>
 #include <shellapi.h>
@@ -333,13 +337,34 @@ namespace Funke::UIEditor {
 				m_Grid.HandleKeys(document, keys);
 			}
 
-#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS) || defined(FNK_PLATFORM_LINUX)
+#ifdef FNK_PLATFORM_LINUX
+			// Wayland does not say what lies under the pointer; leaving the window is all there is to notice.
+			void WarnUnsupportedDrag() {
+				SDL_Window* window = SDL_GetMouseFocus();
+				float x = 0, y = 0;
+				int width = 0, height = 0;
+				if (m_WarnedUnsupportedDrag || !(SDL_GetMouseState(&x, &y) & SDL_BUTTON_LMASK)) return;
+				if (window && (!SDL_GetWindowSize(window, &width, &height) || (x >= 0 && y >= 0 && x < width && y < height))) return;
+				m_WarnedUnsupportedDrag = true;
+				FNK_CORE_WARN_TAG("Project", "Dragging files to other applications works on X11 only. Start the editor with SDL_VIDEO_DRIVER=x11, or use Show in Explorer");
+			}
+			bool m_WarnedUnsupportedDrag = false;
+#endif
+
 			void DragToDesktop(Document& document) {
 				if (m_DragPaths.empty() || !document.GetDrag().Source) return;
 				// Scripted input moves no real cursor. The one on screen belongs to whoever uses the computer.
 				if (RunAutomation::IsAutomatedRun()) return;
 #ifdef FNK_PLATFORM_MACOS
 				if (!MacFileDrag::IsLeftMouseButtonDown() || MacFileDrag::IsCursorOverOwnWindow()) return;
+#elif defined(FNK_PLATFORM_LINUX)
+				const char* driver = SDL_GetCurrentVideoDriver();
+				if (!driver || std::string_view(driver) != "x11") {
+					WarnUnsupportedDrag();
+					return;
+				}
+				if (!X11FileDrag::IsHeldOverOtherWindow()) return;
 #else
 				if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return;
 				POINT point{};
@@ -361,6 +386,11 @@ namespace Funke::UIEditor {
 				for (const auto& file : NativeFileDrag::ResolveExistingDragPaths(files)) absolute.push_back(Path::ToUtf8(file));
 				if (!absolute.empty() && !MacFileDrag::Begin(absolute))
 					FNK_CORE_WARN_TAG("Project", "Could not start native file drag");
+#elif defined(FNK_PLATFORM_LINUX)
+				std::vector<std::string> absolute;
+				for (const auto& file : NativeFileDrag::ResolveExistingDragPaths(files)) absolute.push_back(Path::ToUtf8(file));
+				if (!absolute.empty() && !X11FileDrag::Begin(NativeFileDrag::FormatUriList(absolute)))
+					FNK_CORE_WARN_TAG("Project", "Could not start native file drag");
 #else
 				if (GetCapture()) ReleaseCapture();
 				NativeFileDrag::StartNativeFileDrag(files);
@@ -377,7 +407,7 @@ namespace Funke::UIEditor {
 					m_Focused = document.GetPointer(x, y) && document.GetBounds(k_Column, area) && area.Contains(x, y);
 				}
 				if (m_Grid.DraggedItem() >= 0) {
-#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS) || defined(FNK_PLATFORM_LINUX)
 					DragToDesktop(document);
 #endif
 					return;

@@ -33,7 +33,12 @@ namespace Funke {
 	namespace {
 		// Concurrent worker decodes. Two serialized PNG/mesh decoding behind a one-step-per-frame pump.
 		size_t MaxPreparations() {
-			static const size_t s_Count = std::clamp<size_t>(std::thread::hardware_concurrency() / 2, 2, 8);
+#if defined(__EMSCRIPTEN__)
+			constexpr size_t k_Max = 4; // shares the page's fixed pool of Web Workers
+#else
+			constexpr size_t k_Max = 8;
+#endif
+			static const size_t s_Count = std::clamp<size_t>(std::thread::hardware_concurrency() / 2, 2, k_Max);
 			return s_Count;
 		}
 		double g_FrameBudgetMs = 2.0;

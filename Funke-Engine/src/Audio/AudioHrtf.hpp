@@ -23,6 +23,8 @@ namespace Funke {
 		void SetPaused(bool paused);
 		bool HasTail() const;
 		uint32_t GetTailFrameCount() const;
+		// The node the sound is heard from while attached (ma_node*); null before that.
+		void* GetOutputNode();
 
 	private:
 		struct Impl;

@@ -1,0 +1,1 @@
+- `scripts/ci/editor_memory_lifecycle.py` records native heap and graphics memory after each forced collection. A three-hour Editor soak (533 play, stop and reload cycles) passed; the memory report names the owner of each remaining growth. `scripts\dev\MonoBench.ps1` measures on Android devices and continues an interrupted run with `-Resume`.

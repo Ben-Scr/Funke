@@ -1,0 +1,1 @@
+- Files can be dragged from the Project panel to other applications on Linux with X11, like on Windows and macOS. Receivers get copies; the project files stay where they are, and Escape cancels. On Wayland this does not work, and the Log panel says so. [Project panel](Github-Docs/Documentation/Editor/UI-Editor.md)

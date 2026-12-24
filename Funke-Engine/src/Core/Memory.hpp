@@ -182,7 +182,7 @@ void __CRTDECL operator delete[](void* memory, const char* file, int line);
 #define bdelete delete
 
 #else
-#warning "Memory tracking not available on non-Windows platform"
+// No global replacement here: Diagnostics/MemoryReport.hpp reads the system allocator, and the sanitizer builds find leaks.
 #define bnew new
 #define bdelete delete
 

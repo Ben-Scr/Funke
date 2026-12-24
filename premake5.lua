@@ -617,6 +617,10 @@ end
 -- directory. The single source tree is `Funke-Runtime/FunkeAssets/`,
 -- staged via one {COPYDIR} next to the consumer exe.
 CopyFunkeAssets = '{COPYDIR} "' .. path.join(ROOT_DIR, "Funke-Runtime/FunkeAssets") .. '" "%{cfg.targetdir}/FunkeAssets"'
+if os.host() ~= "windows" then
+    -- {COPYDIR} is a plain `cp -r` here, which nests the folder inside an existing one from the second build on.
+    CopyFunkeAssets = 'mkdir -p "%{cfg.targetdir}/FunkeAssets" && cp -rf "' .. path.join(ROOT_DIR, "Funke-Runtime/FunkeAssets") .. '/." "%{cfg.targetdir}/FunkeAssets"'
+end
 
 local function SharedLibFileName(projectName)
     if os.target() == "windows" then

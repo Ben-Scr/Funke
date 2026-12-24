@@ -137,6 +137,11 @@ public static class JobSystem
             return Volatile.Read(ref s_WorkerCount);
         }
     }
+    /// <summary>
+    /// True when jobs run on worker threads. False when they run one after another on the calling thread, as in
+    /// Web builds with C#: results are the same, but splitting work does not make it faster.
+    /// </summary>
+    public static bool IsParallel => WorkerCount > 0;
     public static bool IsCallerWorker => Thread.CurrentThread.IsThreadPoolThread;
     public static int WorkerIndex => -1;
 
@@ -511,22 +516,25 @@ public static class Job
         ScriptResourceScope.Lease lease;
         try { lease = ScriptResourceScope.Register(); }
         catch { release?.Invoke(); throw; }
+        async Task Execute()
+        {
+            using (lease)
+            using (lease.Enter())
+            {
+                try
+                {
+                    if (dependency != null) await dependency.ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    run();
+                }
+                finally { release?.Invoke(); }
+            }
+        }
+
         try
         {
-            return Task.Run(async () =>
-            {
-                using (lease)
-                using (lease.Enter())
-                {
-                    try
-                    {
-                        if (dependency != null) await dependency.ConfigureAwait(false);
-                        cancellationToken.ThrowIfCancellationRequested();
-                        run();
-                    }
-                    finally { release?.Invoke(); }
-                }
-            });
+            // Without workers a queued task might never run while Complete() waits: a browser has only this thread.
+            return JobSystem.IsParallel ? Task.Run(Execute) : Execute();
         }
         catch { lease.Dispose(); release?.Invoke(); throw; }
     }
@@ -562,46 +570,43 @@ public static class Job
     }
 
     private static void RunParallelFor(int begin, int end, int batchSize, Action<int> body, CancellationToken cancellationToken)
-    {
-        int resolvedBatchSize = ResolveBatchSize(begin, end, batchSize);
-        ParallelOptions options = GetParallelOptions(cancellationToken);
-
-        Parallel.ForEach(
-            Partitioner.Create(begin, end, resolvedBatchSize),
-            options,
-            range =>
+        => RunParallelForRange(begin, end, batchSize, (lo, hi) =>
+        {
+            for (int i = lo; i < hi; ++i)
             {
-                for (int i = range.Item1; i < range.Item2; ++i)
-                {
-                    body(i);
-                }
-            });
-    }
+                body(i);
+            }
+        }, cancellationToken);
 
     private static void RunParallelFor<TJob>(int begin, int end, int batchSize, TJob job, CancellationToken cancellationToken)
         where TJob : struct, IJobFor
-    {
-        int resolvedBatchSize = ResolveBatchSize(begin, end, batchSize);
-        ParallelOptions options = GetParallelOptions(cancellationToken);
-
-        Parallel.ForEach(
-            Partitioner.Create(begin, end, resolvedBatchSize),
-            options,
-            range =>
+        => RunParallelForRange(begin, end, batchSize, (lo, hi) =>
+        {
+            TJob localJob = job;
+            for (int i = lo; i < hi; ++i)
             {
-                TJob localJob = job;
-                for (int i = range.Item1; i < range.Item2; ++i)
-                {
-                    localJob.Execute(i);
-                }
-            });
-    }
+                localJob.Execute(i);
+            }
+        }, cancellationToken);
 
     private static void RunParallelForRange(int begin, int end, int batchSize, Action<int, int> rangeBody, CancellationToken cancellationToken)
     {
         int resolvedBatchSize = ResolveBatchSize(begin, end, batchSize);
-        ParallelOptions options = GetParallelOptions(cancellationToken);
+        if (!JobSystem.IsParallel)
+        {
+            for (int lo = begin; lo < end;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int hi = lo + Math.Min(resolvedBatchSize, end - lo);
+                // Wrapped as Parallel.ForEach does, so callers see the same exception type with and without workers.
+                try { rangeBody(lo, hi); }
+                catch (Exception ex) { throw new AggregateException(ex); }
+                lo = hi;
+            }
+            return;
+        }
 
+        ParallelOptions options = GetParallelOptions(cancellationToken);
         Parallel.ForEach(
             Partitioner.Create(begin, end, resolvedBatchSize),
             options,

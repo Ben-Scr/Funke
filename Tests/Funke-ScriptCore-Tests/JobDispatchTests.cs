@@ -99,15 +99,76 @@ public unsafe sealed class JobDispatchTests : IDisposable
     }
 
     [UnmanagedCallersOnly]
-    private static ulong Enqueue(delegate* unmanaged<void*, void> work, void* context,
-        delegate* unmanaged<void*, void> release)
-        => Register(new Entry { Work = work, Context = context, Release = release });
+    private static int NoWorkers() => 0;
+
+    // QAL-020: a browser build has one thread. Everything must be finished when Schedule returns, in order and on the
+    // caller, because nothing else could run it while Complete() waits.
+    [Fact]
+    public void WithoutWorkersJobsFinishInOrderOnTheCallingThread()
+    {
+        NativeCallbacks.Bindings.JobSystem_GetWorkerCount = &NoWorkers;
+        int caller = Environment.CurrentManagedThreadId;
+        var order = new System.Collections.Generic.List<string>();
+        void Step(string name) { Assert.Equal(caller, Environment.CurrentManagedThreadId); order.Add(name); }
+
+        Assert.False(JobSystem.IsParallel);
+        JobHandle first = Job.Schedule(() => Step("first"));
+        Assert.True(first.IsComplete);
+        JobHandle second = Job.Schedule(() => Step("second"), first);
+        JobHandle both = Job.CombineDependencies(first, second);
+        Assert.True(Job.Schedule(() => Step("third"), both).IsComplete);
+        Assert.Equal(new[] { "first", "second", "third" }, order);
+
+        int sum = 0;
+        Job.ParallelFor(3, 1003, i => { Assert.Equal(caller, Environment.CurrentManagedThreadId); sum += i; });
+        Job.ParallelFor(10, i => Job.ParallelFor(10, j => sum++));
+        Assert.Equal(502500 + 100, sum);
+    }
+
+    [Fact]
+    public void WithoutWorkersFailuresAndCancellationLookTheSameAsWithWorkers()
+    {
+        (Type?, bool, Type?)[] Outcomes()
+        {
+            var cancelled = new CancellationToken(true);
+            JobHandle failed = Job.Schedule(() => throw new InvalidOperationException("job"));
+            JobHandle[] handles =
+            [
+                failed,
+                Job.Schedule(() => { }, failed),
+                Job.ScheduleParallelFor(4, _ => throw new InvalidOperationException("loop")),
+                Job.Schedule(() => { }, cancelled),
+                Job.ScheduleParallelFor(4, _ => { }, cancellationToken: cancelled),
+            ];
+            var outcomes = new (Type?, bool, Type?)[handles.Length];
+            for (int i = 0; i < handles.Length; i++)
+            {
+                Exception? thrown = Record.Exception(() => handles[i].Complete());
+                // How many batches of a loop fail depends on the workers; only the first failure is comparable.
+                Exception? cause = thrown is AggregateException aggregate ? aggregate.InnerExceptions[0] : thrown;
+                outcomes[i] = (thrown?.GetType(), handles[i].IsFaulted, cause?.GetType());
+            }
+            return outcomes;
+        }
+
+        (Type?, bool, Type?)[] parallel = Outcomes();
+        NativeCallbacks.Bindings.JobSystem_GetWorkerCount = &NoWorkers;
+        Assert.Equal(parallel, Outcomes());
+        Assert.All(parallel, outcome => Assert.NotNull(outcome.Item1));
+    }
+
+    [UnmanagedCallersOnly]
+    private static ulong Enqueue(void* work, void* context, void* release)
+        => Register(new Entry { Work = (delegate* unmanaged<void*, void>)work, Context = context, Release = (delegate* unmanaged<void*, void>)release });
 
     [UnmanagedCallersOnly]
     private static ulong ParallelFor(int begin, int end, int batchSize,
-        delegate* unmanaged<void*, int, int, void> work, void* context,
-        delegate* unmanaged<void*, void> release)
-        => Register(new Entry { RangeWork = work, Context = context, Release = release, Begin = begin, End = end });
+        void* work, void* context, void* release)
+        => Register(new Entry
+        {
+            RangeWork = (delegate* unmanaged<void*, int, int, void>)work, Context = context,
+            Release = (delegate* unmanaged<void*, void>)release, Begin = begin, End = end,
+        });
 
     private static ulong Register(Entry entry)
     {
@@ -398,8 +459,8 @@ public unsafe sealed class JobDispatchTests : IDisposable
     }
 
     [UnmanagedCallersOnly]
-    private static ulong Reject(delegate* unmanaged<void*, void> work, void* context, delegate* unmanaged<void*, void> release)
-    { release(context); return 0; }
+    private static ulong Reject(void* work, void* context, void* release)
+    { ((delegate* unmanaged<void*, void>)release)(context); return 0; }
 
     [Fact]
     public void RejectedSubmissionReleasesContextAndReturnsObservableFault()

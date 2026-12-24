@@ -90,6 +90,8 @@ namespace Funke {
 		virtual void PollSourceChanges(ScriptSystem& /*system*/) {}
 		virtual void FinishRebuilds(ScriptSystem& /*system*/) {}
 		virtual void RequestRebuild(ScriptSystem& /*system*/) {}
+		// Loads the language's built program again without compiling (a package brought a new assembly).
+		virtual bool ReloadProgram() { return false; }
 		virtual bool HasPendingRebuild() const { return false; }
 		virtual std::optional<std::chrono::steady_clock::time_point> GetRunningRebuildStart() const { return std::nullopt; }
 
@@ -172,7 +174,7 @@ namespace Funke {
 		// For hosts that live shorter than the process (packages, tests).
 		FUNKE_API void Unregister(ScriptLanguageHost& host);
 		FUNKE_API std::span<ScriptLanguageHost* const> All();
-		// Null for script types no language host runs (managed and native scripts).
+		// Null for a language this build leaves out.
 		FUNKE_API ScriptLanguageHost* Find(ScriptType type);
 
 		FUNKE_API void Shutdown();

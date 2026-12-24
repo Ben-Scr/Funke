@@ -107,6 +107,54 @@ class WebBuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(web.BuilderError, "did not produce index.wasm"):
             web.build(self.request)
 
+    PAGE = '<body><script>var Module = {};</script>\n<script async type="text/javascript" src="index.js"></script></body>'
+
+    def threaded_tool(self, data_differs=False):
+        def tool(command, **kwargs):
+            self.run_tool(command, **kwargs)
+            if "--build" in command:
+                build_dir = Path(command[command.index("--build") + 1])
+                threaded = build_dir.name.endswith("-threads")
+                (build_dir / "index.html").write_text(self.PAGE, encoding="utf-8")
+                (build_dir / "index.js").write_text("threaded" if threaded else "sequential", encoding="utf-8")
+                if threaded and data_differs:
+                    (build_dir / "index.data").write_bytes(b"other")
+        return tool
+
+    def test_threads_ship_beside_the_sequential_player_and_the_page_chooses(self):
+        self.request.options["threads"] = "true"
+        self.runner.side_effect = self.threaded_tool()
+        site = web.build(self.request).parent
+        self.assertEqual((site / "index.js").read_text(encoding="utf-8"), "sequential")
+        self.assertEqual((site / "threads/index.js").read_text(encoding="utf-8"), "threaded")
+        self.assertTrue((site / "threads/index.wasm").is_file())
+        self.assertFalse((site / "threads/index.data").exists())
+        page = (site / "index.html").read_text(encoding="utf-8")
+        self.assertIn("crossOriginIsolated", page)
+        self.assertNotIn('src="index.js"', page)
+        first, second = [c for c in self.commands if "--build" not in c]
+        self.assertFalse(any("THREADS" in str(part) or "-pthread" in str(part) for part in first))
+        self.assertIn("-DFUNKE_WEB_THREADS=ON", second)
+        self.assertIn("-DCMAKE_CXX_FLAGS=-pthread", second)
+
+    def test_without_the_option_no_threaded_player_is_built(self):
+        site = web.build(self.request).parent
+        self.assertFalse((site / "threads").exists())
+        self.assertEqual(sum("--build" in c for c in self.commands), 1)
+
+    def test_threaded_player_with_other_content_is_refused(self):
+        self.request.options["threads"] = "true"
+        self.runner.side_effect = self.threaded_tool(data_differs=True)
+        with self.assertRaisesRegex(web.BuilderError, "different content"):
+            web.build(self.request)
+
+    def test_threads_with_csharp_scripts_fail_before_building(self):
+        self.stage_game_assembly()
+        self.request.options["threads"] = "true"
+        with self.assertRaisesRegex(web.BuilderError, "C# scripts"):
+            web.build(self.request)
+        self.runner.assert_not_called()
+
     def test_managed_game_requires_mono_package_before_building(self):
         self.stage_game_assembly()
         with patch.object(web, "_import_dotnet_wasm", return_value=(None, None)):

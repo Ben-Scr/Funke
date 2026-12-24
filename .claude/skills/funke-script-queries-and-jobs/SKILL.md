@@ -131,7 +131,7 @@ public class SwarmSystem : SceneSystem
 - A `JobHandle` has `Complete()`, `IsComplete`, `IsFaulted`, `Exception`, can be awaited, and can be a dependency of another job. Complete query jobs before the frame ends and before any structural change.
 - Inside a job: no entity creation or destruction, no wrapper components, no `Scene`, no assets, no `Log` flood. Record structural changes through `EntityCommandBuffer.AsParallelWriter()` and play back on the main thread.
 - Shared results use `AtomicInt`, `AtomicFloat`, … or a `ParallelReducer<T>` (`ParallelReducer.SumFloat()`), never a plain field. Random numbers in jobs: `JobContext.GetRng()` or `ParallelRandom`.
-- Web builds currently run jobs sequentially.
+- `JobSystem.IsParallel` is false where no worker threads exist: always in Web builds of C# games. Jobs then finish inside `Schedule`, on the calling thread; code that uses handles and dependencies still works, but long work blocks the frame. Check the property, not the platform.
 
 ## Batch physics
 

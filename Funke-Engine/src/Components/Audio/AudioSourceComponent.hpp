@@ -79,5 +79,11 @@ namespace Funke {
 		glm::vec3 m_WorldPosition{ 0.0f };
 		glm::vec3 m_Velocity{ 0.0f };
 		bool m_HasWorldPosition = false;
+		uint32_t m_Bus = 0;
+
+	public:
+		// Runtime only: the AudioBuses bus it plays into, 0 = the output. An unknown bus plays to the output.
+		void SetBus(uint32_t bus);
+		uint32_t GetBus() const { return m_Bus; }
 	};
 }

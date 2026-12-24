@@ -42,6 +42,7 @@ struct Step {
 	misc: vec4<f32>,
 	range: vec4<u32>,
 	flags: vec4<u32>,
+	originShift: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> step: Step;
 @group(0) @binding(1) var<storage, read_write> particles: array<Particle>;
@@ -116,6 +117,7 @@ fn simulate(@builtin(global_invocation_id) id: vec3<u32>) {
 	} else {
 		p = particles[slot];
 		if (p.life <= 0.0) { return; }
+		p.position += step.originShift.xyz;
 	}
 	p.velocity = (p.velocity + step.gravityDamping.xyz * delta) * step.gravityDamping.w;
 	p.position += p.velocity * delta;

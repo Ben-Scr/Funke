@@ -263,6 +263,10 @@ namespace Funke {
 		if (m_Impl && m_Impl->Initialized) ma_node_set_state(&m_Impl->Node, paused ? ma_node_state_stopped : ma_node_state_started);
 	}
 
+	void* AudioHrtf::GetOutputNode() {
+		return m_Impl && m_Impl->Initialized ? &m_Impl->Node : nullptr;
+	}
+
 	uint32_t AudioHrtf::GetTailFrameCount() const {
 		return m_Impl ? static_cast<uint32_t>(m_Impl->Bank->TapCount) : 0;
 	}

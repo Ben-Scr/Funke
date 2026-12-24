@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Project/EngineSdk.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectTooling.hpp"
 #include "Project/FileCopyBatch.hpp"
@@ -244,13 +245,17 @@ namespace Funke {
 			// The built-in starter scene is 2D.
 			project.Modules = EngineModules::AddLegacyScripting({ std::string(FunkeProject::k_Module2D) });
 		}
+		// An installation without the C# component creates projects that do not need it.
+		const auto installation = FunkeProject::GetEngineInstallation();
+		const bool managedInstalled = !installation.IsValid() || installation.ManagedProjects;
+		if (!managedInstalled) std::erase(project.Modules, std::string(EngineModules::k_IdCSharp));
 		ResolvePaths(project);
 
 		ReportCreateProgress(progressCallback, 0.08f, "Creating project folders...");
 		CreateDirectoryTree(project);
 		ReportCreateProgress(progressCallback, 0.18f, "Configuring engine packages...");
 		std::string packageError;
-		if (!ConfigurePackages(project, &packageError)) {
+		if (managedInstalled && !ConfigurePackages(project, &packageError)) {
 			throw std::runtime_error(packageError);
 		}
 		const std::filesystem::path templateRoot = projectTemplate ? Path::FromUtf8(projectTemplate->RootDirectory) : std::filesystem::path{};

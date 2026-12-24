@@ -12,7 +12,7 @@ public enum AudioRolloff
 }
 
 /// <summary>
-/// A one-shot from <see cref="Audio.StartOneShot"/> while it is queued or playing. Once it finished or was stopped,
+/// A one-shot from <see cref="Audio.StartOneShot(float)"/> while it is queued or playing. Once it finished or was stopped,
 /// every call does nothing and returns false, also after its voice was reused for another sound.
 /// </summary>
 public readonly struct AudioOneShot : IEquatable<AudioOneShot>
@@ -29,6 +29,9 @@ public readonly struct AudioOneShot : IEquatable<AudioOneShot>
 
     /// <summary>Replaces the volume it was started with (0 or more; not multiplied with the old value).</summary>
     public bool SetVolume(float volume) => m_Id != 0 && InternalCalls.Audio_SetOneShotVolume(m_Id, volume);
+
+    /// <summary>Moves it to another <see cref="AudioBus"/> while it plays or waits.</summary>
+    public bool SetBus(AudioBus bus) => m_Id != 0 && InternalCalls.Audio_SetOneShotBus(m_Id, bus.Id);
 
     public bool Stop() => m_Id != 0 && InternalCalls.Audio_StopOneShot(m_Id);
 
@@ -102,6 +105,10 @@ public sealed class Audio : IEquatable<Audio>
     public AudioOneShot StartOneShot(float volume = 1.0f)
         => UUID == 0 ? default : new AudioOneShot(InternalCalls.Audio_PlayOneShotAsset(UUID, volume));
 
+    /// <summary>Plays the clip once into <paramref name="bus"/>, from its first sample on.</summary>
+    public AudioOneShot StartOneShot(float volume, AudioBus bus)
+        => UUID == 0 ? default : new AudioOneShot(InternalCalls.Audio_PlayOneShotOnBus(UUID, volume, bus.Id));
+
     /// <summary>
     /// Plays the clip once from a world position: quieter with distance from the listener (the main camera) and
     /// panned to its side. Silent beyond <paramref name="maxDistance"/> with <see cref="AudioRolloff.Linear"/>
@@ -129,14 +136,15 @@ public sealed class Audio : IEquatable<Audio>
     /// sound for later volume changes or an early stop; invalid when it would be silent at that position.
     /// </summary>
     public AudioOneShot StartOneShotAt(Vector3 position, bool hrtf = false, float volume = 1.0f, float minDistance = 1.0f,
-        float maxDistance = 50.0f, AudioRolloff rolloff = AudioRolloff.Logarithmic, float panning = 0.8f, float dopplerLevel = 0.0f)
+        float maxDistance = 50.0f, AudioRolloff rolloff = AudioRolloff.Logarithmic, float panning = 0.8f, float dopplerLevel = 0.0f,
+        AudioBus bus = default)
     {
         if (UUID == 0)
             return default;
 
         System.Span<float> values = stackalloc float[] {
-            position.X, position.Y, position.Z, volume, minDistance, maxDistance, (float)rolloff, panning, dopplerLevel, hrtf ? 1f : 0f };
-        return new AudioOneShot(InternalCalls.Audio_PlayOneShotAt(UUID, values));
+            position.X, position.Y, position.Z, volume, minDistance, maxDistance, (float)rolloff, panning, dopplerLevel, hrtf ? 1f : 0f, bus.Id };
+        return new AudioOneShot(InternalCalls.Audio_PlayOneShotAt(UUID, bus.Id == 0 ? values[..10] : values));
     }
 
     /// <summary>Plays <paramref name="clip"/> once from a world position; does nothing when it is null.</summary>

@@ -76,9 +76,10 @@ namespace Funke {
 		glm::vec4 Misc{ 0.0f };                               // angular velocity, 1 = spread the births over the step
 		glm::uvec4 Range{ 0u };                               // first particle, count, first born, born count
 		glm::uvec4 Flags{ 0u };                               // slot mask (set by the renderer), seed, shape, bits below
+		glm::vec4 OriginShift{ 0.0f };                        // moves the particles that already exist, before anything else
 		enum Bits : uint32_t { World = 1, Surface = 2, RandomRotation = 4, RandomColors = 8 };
 	};
-	static_assert(sizeof(ParticleGpuStep) == 192);
+	static_assert(sizeof(ParticleGpuStep) == 208);
 
 	struct Particle3D {
 		// World space, or emitter-local when SimulationSpace is Local.
@@ -209,6 +210,8 @@ namespace Funke {
 		// Emits immediately from the emitter pose of the last Simulate (or SetEmitterWorld), even while stopped.
 		void Emit(size_t count);
 		void SetEmitterWorld(const glm::mat4& emitterWorld) { m_EmitterWorld = emitterWorld; }
+		// The world origin moved by delta (WorldOrigin): particles in world space keep their place in the world.
+		void ShiftOrigin(const glm::dvec3& delta);
 
 		// Advances emission and simulation by deltaTime; emitterWorld is the entity's Transform3D world matrix.
 		void Simulate(float deltaTime, const glm::mat4& emitterWorld, ParticleQualityLevel quality = ParticleQualityLevel::High,
@@ -278,6 +281,7 @@ namespace Funke {
 		size_t EstimateGpuAlive() const noexcept;
 		void EmitGpu(size_t count, uint32_t maxParticles);
 		void SimulateGpu(float deltaTime, const Vec3& gravity, float damping);
+		void FoldGpuSteps();
 		void RetireGpu(uint32_t maxParticles);
 		void SyncSimulationMode();
 

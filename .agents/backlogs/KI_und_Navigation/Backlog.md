@@ -4,4 +4,3 @@
 
 ## K4 · Sehr hoch
 
-- <a id="task-ain-006"></a>[AIN-006 – Behavior-Tree-Assets und visuellen Debugger ergänzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-ain-006)

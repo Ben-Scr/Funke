@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 87;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 90;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1557,6 +1557,20 @@ namespace Funke {
 		int (*MaterialInstance_Get)(uint64_t entityID, uint64_t name, float* outValues);
 		// Name 0 = every value.
 		void (*MaterialInstance_Reset)(uint64_t entityID, uint64_t name);
+		// Mixing buses (AudioBuses); 0 = the output.
+		uint32_t (*AudioBus_Create)(uint32_t parent, float volume, float lowPassHz);
+		int (*AudioBus_Configure)(uint32_t bus, uint32_t parent, float volume, float lowPassHz);
+		int (*AudioBus_Destroy)(uint32_t bus);
+		int (*AudioBus_IsValid)(uint32_t bus);
+		uint64_t (*Audio_PlayOneShotOnBus)(uint64_t assetId, float volume, uint32_t bus);
+		int (*Audio_SetOneShotBus)(uint64_t oneShotId, uint32_t bus);
+		void (*AudioSource_SetBus)(uint64_t entityID, uint32_t bus);
+		uint32_t (*AudioSource_GetBus)(uint64_t entityID);
+		void (*AudioStream_SetBus)(uint32_t stream, uint32_t bus);
+		uint32_t (*AudioStream_GetBus)(uint32_t stream);
+		void (*WorldOrigin_Get)(double* outX, double* outY, double* outZ);
+		uint32_t (*WorldOrigin_GetEpoch)();
+		int (*WorldOrigin_Request)(double x, double y, double z);
 
 	};
 
@@ -1706,6 +1720,8 @@ namespace Funke {
 		void        (*AssetLoadsCompleted)(const uint64_t* operationIds, const uint64_t* assetIds, const int* statuses, int count);
 		void (*PlatformEvent)(int event, const char* channel, int channelBytes, const char* message, int messageBytes);
 		void (*RaiseGamepadConnection)(int connected, uint32_t instanceId, int slot);
+		void (*RaiseWorldOriginShifted)(double oldX, double oldY, double oldZ, double newX, double newY, double newZ);
+		void (*QueryManagedMemory)(uint64_t* outHeapBytes, uint64_t* outCommittedBytes);
 
 	};
 

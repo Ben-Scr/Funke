@@ -24,6 +24,8 @@ def run(target: str, culture: dict, wall: list, dispatch: list) -> dict:
     if target == "web":
         result.update(runtime={"browser": "158"}, adapterClass="hardware", engineAdapter=None,
                       metrics={"markerSeenMs": {lane.START_MARKER: 1500}, "page": {"wasmMemoryBytes": 128}, "cdp": {}})
+    if target in lane.ANDROID:
+        result.update(device={"batteryPercent": 50, "batteryCelsius": 30.5, "thermalStatus": 0})
     return result
 
 
@@ -62,8 +64,20 @@ class MonoBenchLaneTests(unittest.TestCase):
                                    "workingTreeDirty": False, "host": "h"}}
         text = lane.markdown(summary)
         self.assertIn("`0.1\\|x`", text)
-        self.assertIn("| compute | 1 (1-1) [1-1] | 2 (2-2) [2-2] | 2.0x |", text)
+        self.assertIn("| compute | 1 (1-1) [1-1] | 2 (2-2) [2-2] | web 2.0x |", text)
         json.dumps(summary)  # summary.json must stay serializable
+
+    def test_android_targets_are_compared_with_the_desktop(self):
+        runs = [run("desktop", {}, [1.0], [0.1]), run("android", {}, [3.0], [0.2]), run("android-jit", {}, [5.0], [0.4])]
+        stats = lane.summarize(runs)
+        self.assertEqual(stats["android"]["coldStartMs"]["median"], 800.0)
+        self.assertEqual(stats["android"]["batteryCelsius"]["median"], 30.5)
+        text = lane.markdown({"statistics": stats, "culture": [],
+                              "environment": {"date": "d", "config": "release", "rounds": 1, "sourceCommit": "0" * 40,
+                                              "workingTreeDirty": False, "host": "h"}})
+        self.assertIn("| android 3.0x, android-jit 5.0x |", text)
+        with self.assertRaises(SystemExit):
+            lane.main(["--work-dir", "unused", "--target", "android"])  # the device is never chosen implicitly
 
 
 if __name__ == "__main__":

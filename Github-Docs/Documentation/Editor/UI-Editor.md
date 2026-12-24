@@ -248,7 +248,7 @@ C# classes derived from `Funke.Editor.EditorWindow` with an `EditorWindow` attri
 
 Use `FUNKE_EDITOR_OPEN=script:Full.Type.Name` to open a scripted panel at startup. `FUNKE_EDITOR_SELECT` selects and frames an entity by name. For scripted runs, `FUNKE_EDITOR_AUTOPLAY=1` starts Play once the scene has loaded, `FUNKE_EDITOR_AUTOSTOP=<seconds>` stops it again, `FUNKE_EDITOR_AUTORELOAD=<seconds>` reloads the editor once, `FUNKE_EDITOR_FOCUS_VIEW=editor|game` brings that view to the front, `FUNKE_EDITOR_DRAW_MODE=triangle|mixed` sets the draw mode and `FUNKE_EDITOR_THEME=dark|light|liquid` replaces the theme for that run.
 
-The native property grid presents labels, buttons, selectable rows, toggles, numeric and text fields, choices, sliders and progress. Vertical sliders use horizontal rows. Custom width, height, grouping and same-line placement from immediate-mode layouts are not reproduced.
+The native property grid presents labels, buttons, selectable rows, toggles, numeric and text fields, choices, sliders and progress. `SameLine` puts buttons and text on one line, which wraps in a narrow panel; value fields always take their own row. Vertical sliders use horizontal rows. Custom width, height and grouping from immediate-mode layouts are not reproduced.
 
 ### Graph fields
 
@@ -284,7 +284,7 @@ In Edit Mode, drop a row in **Project** to create a prefab of the entity and its
 
 ### Placing assets
 
-Drag files or folders from **Project** beyond the editor windows to hand them to the operating system. On macOS, Finder and other applications receive a copy of the selected files or folders. Sprite slices stay inside the editor. A drop over another editor window stays with its own controls.
+Drag files or folders from **Project** beyond the editor windows to hand them to the operating system. On macOS, Finder and other applications receive a copy of the selected files or folders. On Linux this works with X11: receivers get the file addresses (`text/uri-list`) for copying, and **Escape** cancels. Wayland is not supported; the Log panel tells you when you leave the window there. Start the editor with `SDL_VIDEO_DRIVER=x11` to use XWayland, or use **Show in Explorer**. Sprite slices stay inside the editor. A drop over another editor window stays with its own controls.
 
 Drag one or more files from **Project**. Drop on empty space in **Entities** or on the scene row to create scene roots. Drop on an entity row to create children of that entity. New entities start at the local origin and prefabs keep their authored placement. The editor selects the created entities together. One undo reverses the entire drop.
 

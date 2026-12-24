@@ -329,7 +329,7 @@ namespace Funke {
 		const auto installation = FunkeProject::GetEngineInstallation();
 		if (!installation.IsValid() || !installation.ManagedProjects) {
 			if (outError) *outError = installation.IsValid()
-				? "This Funke SDK does not support managed projects. Install the C# development component."
+				? "This Funke SDK does not support managed projects. Run Funke Setup again and select C# scripting."
 				: installation.Error;
 			return false;
 		}

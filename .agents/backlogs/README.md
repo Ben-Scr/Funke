@@ -6,7 +6,6 @@ Die [Gesamtübersicht nach Komplexität](../../Github-Docs/Funke_Agenten_Backlog
 - **Animation**: [Backlog](Animation/Backlog.md)
 - **Architektur und Speicher**: [Backlog](Architektur_und_Speicher/Backlog.md)
 - **Assets und Szenen**: [Backlog](Assets_und_Szenen/Backlog.md)
-- **Audio**: [Backlog](Audio/Backlog.md)
 - **Auslieferung**: [Backlog](Auslieferung/Backlog.md)
 - **Beleuchtung 2D**: [Backlog](Beleuchtung_2D/Backlog.md)
 - **Beleuchtung 3D**: [Backlog](Beleuchtung_3D/Backlog.md)

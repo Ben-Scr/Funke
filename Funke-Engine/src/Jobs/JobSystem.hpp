@@ -17,6 +17,8 @@ namespace Funke {
 		static int  Reconfigure(int workerCount);
 
 		static int  GetWorkerCount();
+		// False when jobs run one after another on the calling thread: no pool, or a browser without threads.
+		static bool IsParallel() { return GetWorkerCount() > 0; }
 		static void SetParallelWorkloads(uint32_t workloads);
 		static uint32_t GetParallelWorkloads();
 		static bool CanParallelize(ParallelWorkload workload);

@@ -131,6 +131,9 @@ namespace Funke {
 		void Simulate(Scene& scene, float dt);
 		// One step for several worlds of the common simulation, in the given order.
 		static void SimulateTogether(std::span<const std::pair<PhysicsWorld3D*, Scene*>> worlds, float dt);
+		// The world origin moved by delta and the Transform3Ds already follow (WorldOrigin): bodies, joints, characters and
+		// interpolation move along. Velocities, sleep, contacts and warm starting stay, and no contact event is raised.
+		static void ShiftOrigin(std::span<const std::pair<PhysicsWorld3D*, Scene*>> worlds, const glm::dvec3& delta);
 
 		// Building blocks of Simulate, public for tests.
 		void SyncFromScene(Scene& scene, float dt);

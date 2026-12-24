@@ -6,6 +6,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(FunkeWebPlayer C CXX)
 
+option(FUNKE_WEB_THREADS "Compile with pthreads (needs a cross-origin isolated page); native games only" OFF)
 option(FUNKE_WEB_MANAGED "Build FunkeWeb.a for the .NET WebAssembly relink (C# scripting)" OFF)
 
 set(_required FUNKE_ROOT FUNKE_SDL3_DIR FUNKE_EMDAWNWEBGPU_PORT FUNKE_WEBGPU_INCLUDE_DIRS)
@@ -28,6 +29,13 @@ if(FUNKE_WEB_MANAGED)
     # with the legacy one ("module uses a mix of legacy and new exception handling instructions").
     add_compile_options(-sWASM_LEGACY_EXCEPTIONS=0)
     add_link_options(-sWASM_LEGACY_EXCEPTIONS=0)
+endif()
+if(FUNKE_WEB_THREADS)
+    if(FUNKE_WEB_MANAGED)
+        message(FATAL_ERROR "FUNKE_WEB_THREADS cannot be combined with C# (FUNKE_WEB_MANAGED)")
+    endif()
+    add_compile_options(-pthread)
+    add_link_options(-pthread)
 endif()
 # Jolt's wasm SIMD path requires SSE4.2 intrinsics; Emscripten maps them to wasm SIMD.
 add_compile_options(-msimd128 -msse4.2)
@@ -88,3 +96,11 @@ target_link_options(index PRIVATE
     "-sENVIRONMENT=web"
     "-lidbfs.js"
     "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString']")
+if(FUNKE_WEB_THREADS)
+    # A new Worker only starts once the main thread returns to the browser, so a thread the engine waits for must
+    # come from this pool: up to 8 job workers, 4 audio decoders, 4 asset loads and 3 short tasks.
+    target_link_options(index PRIVATE
+        "-sPTHREAD_POOL_SIZE=Math.min(navigator.hardwareConcurrency||4,8)+11"
+        "-sDEFAULT_PTHREAD_STACK_SIZE=1048576"
+        "-Wno-pthreads-mem-growth")
+endif()

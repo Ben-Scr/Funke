@@ -105,6 +105,10 @@ Both catalog entries license the projects as MIT; retain the included notices fo
 
 ### Running a behavior tree from C#
 
+To build trees in an editor window and save them as assets, use the package
+[Funke.BehaviorTree](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.BehaviorTree).
+This section covers trees written in code, which need no package.
+
 `Funke.AI.BehaviorNode<T>` describes a sequence, selector, inverter, condition
 or action. Use a class with typed fields for the blackboard `T`. Definitions
 can be shared. Each agent needs its own `BehaviorTree<T>` and blackboard.
@@ -193,7 +197,7 @@ against the native package and checked both routes and stale-result rejection.
 | General engine building blocks | [Physics3D](../../../Funke-ScriptCore/Source/Funke/Physics/Physics3D.cs), [Job](../../../Funke-ScriptCore/Source/Funke/Jobs/Job.cs), scene/entity APIs | Queries and scheduled work can support game navigation; neither supplies a navigation graph or navmesh. |
 | Navigation tools in the 3 November inventory | The original inventory covered Core, ScriptCore and the package directories available on that date. | Later additions include the grid and waypoint search packages and the [managed behavior-tree runtime](#running-a-behavior-tree-from-c). A general navmesh baker, crowd solver and graphical behavior-tree editor remain separate features. |
 
-The grid package above addresses AIN-002. The managed behavior-tree runtime addresses AIN-005. General navmesh integration, baking and a visual behavior-tree debugger remain separate proposals. Start with a target movement model (voxel, grid or polygon mesh), dynamic-obstacle rules, search concurrency and required agent count. For voxel games, assess extraction of `VillagerPath` behind a world-query interface first. A navmesh baker or behavior-tree editor is not a prerequisite for using the existing examples and is deferred until a game needs it.
+The grid package above addresses AIN-002. The managed behavior-tree runtime addresses AIN-005. The package `Funke.BehaviorTree` addresses AIN-006 with tree assets, an editor window and a debugger. General navmesh integration and baking remain separate proposals. Start with a target movement model (voxel, grid or polygon mesh), dynamic-obstacle rules, search concurrency and required agent count. For voxel games, assess extraction of `VillagerPath` behind a world-query interface first. A navmesh baker or behavior-tree editor is not a prerequisite for using the existing examples and is deferred until a game needs it.
 
 ## Chunk streaming — 9 December 2026 (WLD-002)
 
@@ -204,7 +208,7 @@ The grid package above addresses AIN-002. The managed behavior-tree runtime addr
 - **Stale requests:** a load for a chunk that left the range is cancelled and forgotten; a late result is released and never activated. Teleports need nothing special.
 - **Memory:** new loads wait when the budget is reached; chunks kept only by the unload margin are evicted first; waiting chunks are reported (`Stats.OverBudget`, one `Warning`).
 
-Checked on Windows: 13,673 headless checks, including a drive across more than 170 chunk borders with randomly late results, and an exported game with 36 chunk scenes (41 activations, 35 unloads, at most 2 loads at once and 13 scenes loaded, only the start chunks left after a teleport back). Limits are counts and bytes, not frame-time guarantees; no frame-time claim is made. Not included: movement-direction priority, LOD, saving changed chunks, floating origin, several focus points. Install from disk; not a published registry release.
+Checked on Windows: 13,673 headless checks, including a drive across more than 170 chunk borders with randomly late results, and an exported game with 36 chunk scenes (41 activations, 35 unloads, at most 2 loads at once and 13 scenes loaded, only the start chunks left after a teleport back). Limits are counts and bytes, not frame-time guarantees; no frame-time claim is made. Not included: movement-direction priority, LOD, saving changed chunks, several focus points. Far from zero, move the [world origin](Coordinate-Precision.md#moving-the-world-origin). Install from disk; not a published registry release.
 
 ## Geometric LOD measurement
 
@@ -222,7 +226,7 @@ In 15 warm trials the median CPU time inside `RenderScene` was 36.7 µs when all
 | Collision | `Mobs/MobMotor.cs` and voxel-world/block queries; `ChunkView.cs` manages rendered chunk meshes | Creature/block collision belongs to the game. The presence of chunk meshes does not demonstrate a reusable engine collider-streaming contract. Physics integration and removal synchronization need target-specific acceptance tests. |
 | Far terrain / LOD | `World/FarView.cs`, `FarTerrain.cs`; Aetherwild's `FarView` uses quadtree tiles with 2/4/8-block cells and retains old tiles until replacements are ready | Visual terrain only: no distant mobs or collision. Depends on voxel sampling, saved edits and custom terrain/material behavior; not general mesh/HLOD authoring. |
 | World persistence | `World/WorldSave.cs`, `Core/WorldSlot.cs`, `Core/WorldRecord.cs` | Saves edits and player/game state, regenerating base terrain. Not a generic entity/world-partition persistence format. |
-| Precision | Integer chunk/block keys, with `Vector3`/`Transform3D` positions for rendering (for example `FarView.Show`) | Integer indexing does not establish large-distance floating-point stability. No shared floating-origin/rebasing contract was found; maximum stable distance has not been measured. |
-| General world partition | Core and ScriptCore source inventory | No universal spatial-cell authoring, dependency-aware world streaming or shared origin-shift system was found. Existing scene and asset APIs should be reused when designing one. |
+| Precision | Integer chunk/block keys, with `Vector3`/`Transform3D` positions for rendering (for example `FarView.Show`) | Integer indexing does not establish large-distance floating-point stability. The voxel projects do not use the [world origin](Coordinate-Precision.md) yet. |
+| General world partition | Core and ScriptCore source inventory | No universal spatial-cell authoring or dependency-aware world streaming was found. Existing scene and asset APIs should be reused when designing one. |
 
-WLD-002 through WLD-005 should specify cell size/ownership, dependency lifetime, generation/upload/unload budgets, persistence consistency and coordinate conversion for the intended game. Validate crossings, teleports, edited terrain reloads and physics at the target distance. Voxel far terrain already exists; do not replace it just to claim generic LOD support. General HLOD and floating origin remain deferred feature work until a target world demonstrates the need. Actual memory plateaus and frame-time distributions need the [benchmark contract](../Editor/Benchmark-Results.md). The subsequent [coordinate precision investigation](Coordinate-Precision.md) records measured float limits, GPU/physics fixtures and an origin-shift design; it does not implement world rebasing.
+WLD-002 through WLD-005 should specify cell size/ownership, dependency lifetime, generation/upload/unload budgets, persistence consistency and coordinate conversion for the intended game. Validate crossings, teleports, edited terrain reloads and physics at the target distance. Voxel far terrain already exists; do not replace it just to claim generic LOD support. General HLOD remains deferred until a target world demonstrates the need. Actual memory plateaus and frame-time distributions need the [benchmark contract](../Editor/Benchmark-Results.md). The subsequent [coordinate precision investigation](Coordinate-Precision.md) records measured float limits and describes `WorldOrigin`, which keeps large worlds precise.

@@ -32,6 +32,11 @@ namespace Funke {
 		static float GetVolume(uint32_t stream);
 		static void SetLooping(uint32_t stream, bool looping);
 		static bool IsLooping(uint32_t stream);
+
+		// The AudioBuses bus it plays into.
+		static void SetBus(uint32_t stream, uint32_t bus);
+		static uint32_t GetBus(uint32_t stream);
+		static void MoveBus(uint32_t from, uint32_t to);
 	};
 
 }

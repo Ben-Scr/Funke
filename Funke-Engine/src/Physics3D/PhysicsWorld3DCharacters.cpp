@@ -262,6 +262,23 @@ namespace Funke {
 		}
 	}
 
+	void PhysicsWorld3D::Impl::ShiftCharacters(entt::registry& registry, const glm::dvec3& delta) {
+		const auto moved = [&delta](const Vec3& position) { return Vec3(glm::dvec3(position) - delta); };
+		for (auto& [entity, record] : Characters) {
+			record.LastWorldPosition = moved(record.LastWorldPosition);
+			record.PresentedPosition = moved(record.PresentedPosition);
+			record.PreviousPosition = moved(record.PreviousPosition);
+			record.CurrentPosition = moved(record.CurrentPosition);
+			if (!record.Character || !registry.valid(entity)) continue;
+			JPH::CharacterVirtual& character = *record.Character;
+			character.SetPosition(JPH::RVec3(ToJolt(moved(FromJolt(JPH::Vec3(character.GetPosition()))))));
+			// Its contacts hold world positions, which decide what a turning platform does to it.
+			CollectCharacterIgnoredBodies(registry, entity);
+			const CharacterBodyFilter bodyFilter(BodyLayers, LayerSettings.GetCollisionMask(GetEntityPhysicsLayer(registry, entity)), CharacterIgnoredBodies);
+			character.RefreshContacts({}, {}, bodyFilter, {}, *Runtime.TempAllocator);
+		}
+	}
+
 	void PhysicsWorld3D::Impl::PresentCharacters(Scene& scene, float alpha) {
 		entt::registry& registry = scene.GetRegistry();
 		alpha = std::clamp(alpha, 0.0f, 1.0f);

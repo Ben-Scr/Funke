@@ -17,6 +17,16 @@ project "Funke-Module-Tests"
         "src/**.h"
     }
 
+    -- The part of the engine suite that holds without C# or Bolt; it needs every world module.
+    if FunkeModules.TwoD and FunkeModules.ThreeD and FunkeModules.Physics2D and FunkeModules.Physics3D then
+        files
+        {
+            path.join(ROOT_DIR, "Tests/Funke-Engine-Tests/src/EngineModulesTests.cpp"),
+            path.join(ROOT_DIR, "Tests/Funke-Engine-Tests/src/NativeScriptFaultTests.cpp"),
+            path.join(ROOT_DIR, "Tests/Funke-Engine-Tests/src/ScriptLanguageHostTests.cpp")
+        }
+    end
+
     -- Link the engine SharedLib so we can call into Funke:: functions directly
     -- (e.g. ParseInstalledPackagesFromXml).
     UseDependencySet(Dependency.EditorRuntimeCommon)

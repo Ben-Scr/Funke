@@ -1602,6 +1602,20 @@ internal static unsafe class InternalCalls
     }
     internal static bool Audio_SetOneShotVolume(ulong oneShotId, float volume) => NativeCallbacks.Bindings.Audio_SetOneShotVolume(oneShotId, volume) != 0;
     internal static bool Audio_StopOneShot(ulong oneShotId) => NativeCallbacks.Bindings.Audio_StopOneShot(oneShotId) != 0;
+    internal static uint AudioBus_Create(uint parent, float volume, float lowPassHz) => NativeCallbacks.Bindings.AudioBus_Create(parent, volume, lowPassHz);
+    internal static bool AudioBus_Configure(uint bus, uint parent, float volume, float lowPassHz)
+        => NativeCallbacks.Bindings.AudioBus_Configure(bus, parent, volume, lowPassHz) != 0;
+    internal static bool AudioBus_Destroy(uint bus) => NativeCallbacks.Bindings.AudioBus_Destroy(bus) != 0;
+    internal static bool AudioBus_IsValid(uint bus) => NativeCallbacks.Bindings.AudioBus_IsValid(bus) != 0;
+    internal static ulong Audio_PlayOneShotOnBus(ulong assetId, float volume, uint bus) => NativeCallbacks.Bindings.Audio_PlayOneShotOnBus(assetId, volume, bus);
+    internal static bool Audio_SetOneShotBus(ulong oneShotId, uint bus) => NativeCallbacks.Bindings.Audio_SetOneShotBus(oneShotId, bus) != 0;
+    internal static void AudioSource_SetBus(ulong id, uint bus) => NativeCallbacks.Bindings.AudioSource_SetBus(id, bus);
+    internal static uint AudioSource_GetBus(ulong id) => NativeCallbacks.Bindings.AudioSource_GetBus(id);
+    internal static void AudioStream_SetBus(uint stream, uint bus) => NativeCallbacks.Bindings.AudioStream_SetBus(stream, bus);
+    internal static uint AudioStream_GetBus(uint stream) => NativeCallbacks.Bindings.AudioStream_GetBus(stream);
+    internal static unsafe void WorldOrigin_Get(double* x, double* y, double* z) => NativeCallbacks.Bindings.WorldOrigin_Get(x, y, z);
+    internal static uint WorldOrigin_GetEpoch() => NativeCallbacks.Bindings.WorldOrigin_GetEpoch();
+    internal static bool WorldOrigin_Request(double x, double y, double z) => NativeCallbacks.Bindings.WorldOrigin_Request(x, y, z) != 0;
     internal static bool Audio_IsOneShotActive(ulong oneShotId) => NativeCallbacks.Bindings.Audio_IsOneShotActive(oneShotId) != 0;
     internal static bool Graphics_PresentsSrgb() => NativeCallbacks.Bindings.Graphics_PresentsSrgb() != 0;
     internal static int Renderer3D_Prewarm(ulong entityId) => NativeCallbacks.Bindings.Renderer3D_Prewarm(entityId);

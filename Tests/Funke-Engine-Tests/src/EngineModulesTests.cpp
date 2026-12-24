@@ -81,8 +81,9 @@ TEST_CASE("EngineModules: ids round-trip and missing modules are reported") {
 	}
 	CHECK_FALSE(EngineModules::FromId("Funke.4D").has_value());
 
-	const std::vector<std::string> missing = EngineModules::GetMissingModules(
-		{ "Funke.2D", "Funke.3D", "Funke.Physics2D", "Funke.Physics3D" });
+	std::vector<std::string> requested;
+	for (EngineModule module : k_AllEngineModules) requested.emplace_back(EngineModules::GetId(module));
+	const std::vector<std::string> missing = EngineModules::GetMissingModules(requested);
 	for (EngineModule module : k_AllEngineModules) {
 		const bool reported = std::find(missing.begin(), missing.end(), EngineModules::GetId(module)) != missing.end();
 		CHECK(reported == !EngineModules::IsCompiled(module));

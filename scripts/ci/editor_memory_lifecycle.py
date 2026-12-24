@@ -8,6 +8,7 @@ import itertools
 import json
 import math
 import os
+import re
 from pathlib import Path
 import shutil
 import statistics
@@ -73,6 +74,7 @@ def trend(samples, label, warmup_seconds):
     quarter = max(1, len(chosen) // 4)
     result = {}
     for key in ("privateBytes", "workingSetBytes", "managedLiveEstimateBytes", "managedCommittedBytes", "handles", "threads",
+                "nativeHeapBytes", "gpuBytes",
                 "loadedAssemblies", "pendingContextsAlive", "frameMeanMicroseconds", "frameLongestMicroseconds"):
         values = [s.get(key, -1) for s in chosen]
         if min(values) < 0:
@@ -82,6 +84,12 @@ def trend(samples, label, warmup_seconds):
                        "firstQuarterMedian": statistics.median(values[:quarter]),
                        "lastQuarterMedian": statistics.median(values[-quarter:]), "max": max(values)}
     return {"samples": len(chosen), "metrics": result}
+
+
+def memory_owners(text):
+    """Bytes in use per owner from the console command memory.report; owners it cannot measure are left out."""
+    return {f"{name[0].lower()}{name[1:]}Bytes": round(float(mib) * 1024 * 1024)
+            for name, mib in re.findall(r"^(NativeHeap|Gpu|Arenas): ([\d.]+) MiB used", text, re.MULTILINE)}
 
 
 def count_errors(log):
@@ -170,6 +178,8 @@ def run(args):
         if not result.get("ok"):
             raise RuntimeError(str(result))
         sample = json.loads(result["output"])
+        if "post-gc" in label:
+            sample.update(memory_owners(call("exec", {"command": "memory.report"}).get("output", "")))
         sample.update(label=label, cycle=cycle, elapsed=time.monotonic() - started)
         report["samples"].append(sample)
         bridge_support.write_json(root / "report.json", report)

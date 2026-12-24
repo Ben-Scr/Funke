@@ -226,6 +226,8 @@ def bundle_component(relative: Path, include_native_sdk: bool = False) -> str | 
         return None
     if relative.suffix.lower() in SKIP_SUFFIXES or relative.name.lower() == ".git":
         return None
+    if ".locked-" in lowered[-1]:  # An output a running program held during a local build (Build.ps1).
+        return None
     if len(lowered) == 1 and lowered[0] in SKIP_ROOT_FILES:
         return None
     if lowered[:2] in (("enginesdk", "packages"), ("enginesdk", "platforms")):
@@ -241,6 +243,10 @@ def bundle_component(relative: Path, include_native_sdk: bool = False) -> str | 
         return "Templates"
     if lowered == ("funke.exe",):
         return "CLI"
+    # C# scripting is one component: ScriptCore for the editor, the SDK and the exported runtimes, and the compiler.
+    if (lowered[0] == "scriptcompiler" or lowered[-1].startswith("funke-scriptcore.")
+            or lowered[:2] == ("enginesdk", "funke-scriptcore")):
+        return "CSharp"
     return "Core"
 
 
@@ -253,7 +259,7 @@ def copy_bundle(bundle: Path, output: Path, include_native_sdk: bool = False) ->
         raise ValueError("Bundle is incomplete: " + ", ".join(missing))
     if not (bundle / "EngineSDK" / "templates").is_dir():
         raise ValueError("Bundle is missing project templates")
-    counts = {"Core": 0, "CLI": 0, "Templates": 0}
+    counts = {"Core": 0, "CSharp": 0, "CLI": 0, "Templates": 0}
     for path in sorted(bundle.rglob("*")):
         relative = path.relative_to(bundle)
         component = bundle_component(relative, include_native_sdk)
@@ -268,10 +274,11 @@ def copy_bundle(bundle: Path, output: Path, include_native_sdk: bool = False) ->
             shutil.copy2(path, destination)
             counts[component] += 1
     if not all(counts.values()):
-        raise ValueError("Bundle must contain core files, CLI and at least one project template")
+        raise ValueError("Bundle must contain core files, C# scripting, CLI and at least one project template")
     manifest["capabilities"]["nativeDevelopment"] = include_native_sdk
     (output / "Core/EngineSDK" / sdk_manifest.MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    sdk_manifest.validate_sdk(output / "Core/EngineSDK", require_binary=not include_native_sdk, require_templates=False)
+    sdk_manifest.validate_sdk(output / "Core/EngineSDK", require_binary=not include_native_sdk, require_templates=False,
+                              require_managed=False)
     return counts
 
 

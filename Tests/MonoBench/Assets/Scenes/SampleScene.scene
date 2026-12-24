@@ -6,6 +6,9 @@
     { "name": "Camera", "Transform2D": { "posX": 0, "posY": 0, "rotation": 0, "scaleX": 1, "scaleY": 1 }, "Camera2D": { "orthoSize": 5, "zoom": 1 } },
     { "name": "Bench", "Transform2D": { "posX": -6, "posY": -3.5, "rotation": 0, "scaleX": 3, "scaleY": 2 },
       "SpriteRenderer": { "sortOrder": 0, "sortLayer": 0, "r": 1, "g": 0, "b": 1, "a": 1 },
-      "Scripts": [ { "className": "MonoBench", "type": "Managed" } ] }
+      "Scripts": [ { "className": "MonoBench", "type": "Managed" } ] },
+    { "name": "PackageProbe", "uuid": "8800000000000000022", "Transform2D": { "posX": 60, "posY": 60, "rotation": 0, "scaleX": 1, "scaleY": 1 },
+      "Scripts": [ { "className": "MonoBenchExtras.PackageProbe", "type": "Managed" } ],
+      "ScriptFields": { "MonoBenchExtras.PackageProbe": [ { "name": "Amount", "type": "int", "value": "7" } ] } }
   ]
 }

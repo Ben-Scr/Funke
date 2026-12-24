@@ -359,6 +359,19 @@ namespace Funke {
 		m_IsInitialized = false;
 	}
 
+	void Renderer3D::ShiftOrigin(const glm::dvec3& delta) {
+		if (!m_Gpu) return;
+		for (auto& probe : m_Gpu->ReflectionProbes) {
+			probe.Position -= delta;
+			probe.LastPosition -= delta;
+		}
+		for (auto& volume : m_Gpu->LightVolumes) {
+			volume.Center -= delta;
+			volume.LastCenter -= delta;
+		}
+		for (auto& set : m_Gpu->IndirectSets) set.HistoryOrigin = glm::vec3(glm::dvec3(set.HistoryOrigin) - delta);
+	}
+
 	size_t Renderer3D::PurgeUnusedMeshes(std::chrono::milliseconds maxIdle) {
 		if (!m_Gpu) return 0;
 		GpuState& gpu = *m_Gpu;

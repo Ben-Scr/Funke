@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Scene/WorldOrigin.hpp"
 #include "Scene/SceneManagerInternal.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneExtensions.hpp"
@@ -276,6 +277,9 @@ namespace Funke {
 		}
 
 		if (!suspendLifecycle) {
+			// A new game world starts at zero again; a scene added to a running one joins its coordinates.
+			if (!additive) WorldOrigin::Request(glm::dvec3(0.0)) && WorldOrigin::ApplyPending();
+			else WorldOrigin::AdoptScene(*newScene);
 			try {
 				newScene->AwakeSystems(&awakenedSystemCount);
 			}
@@ -387,6 +391,8 @@ namespace Funke {
 					return false;
 				}
 
+				// The snapshot holds coordinates of the running game; activation expects authored ones.
+				WorldOrigin::ReleaseScene(restoredScene);
 				if (wasDirty) {
 					restoredScene.MarkDirty();
 				}

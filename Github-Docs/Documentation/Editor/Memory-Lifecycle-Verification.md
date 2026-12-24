@@ -438,3 +438,53 @@ and `EngineShutdownRetentionProbe` (`ApplicationLifecycleTests.cpp`). Each runs
 in its own child process, started by the `... runs in an isolated process` cases,
 because allocator shutdown is permanent for the process. With
 `FUNKE_MEMORY_REPORT=1`, shutdown prints the retained byte count.
+
+## Three-hour soak, 23 December 2026
+
+One Release Editor (Direct3D 12, hidden window, frame rate capped) ran `editor_memory_lifecycle.py --mode mixed` for 10,800 seconds: play for 20 seconds, stop, edit the script, recompile, reload. It completed 533 cycles and exited with code 0. The log held no error, critical or exception line. Other programs, builds and a nearly full disk ran on the machine at the same time, so frame times and the resident set are not evaluated.
+
+```powershell
+python scripts/ci/editor_memory_lifecycle.py --editor <Funke-Editor.exe> --root <new folder> --mode mixed --duration 10800 --warmup 900 --play-seconds 20 --collect-every 8 --hidden-window --timeout 11400
+```
+
+Values after a forced collection, median of the first and last quarter once the 15-minute warmup had passed:
+
+| Value | First quarter | Last quarter | Trend per hour |
+| --- | ---: | ---: | ---: |
+| Private memory | 646.7 MiB | 668.2 MiB | +9.0 MiB |
+| Live managed memory | 17.3 MiB | 20.6 MiB | +1.6 MiB |
+| Handles | 746 | 743 | -0.5 |
+| Threads | 49 | 49 | -0.3 |
+| Loaded assemblies | 47 | 47 | 0 |
+| Unloaded script contexts still alive | 2 | 2 | 0 |
+
+Script contexts are released: 533 reloads never left more than eight waiting, and after a collection never more than four. The scene and script registries were empty after every stop.
+
+### What the growth consists of
+
+Two dense follow-up runs (70 and 400 cycles without the 20-second play time) attribute it. Graphics memory stayed at 32.8 MiB. Everything outside the native heap, the managed heap and graphics memory showed no trend.
+
+| Owner | Evidence | Limit |
+| --- | --- | --- |
+| Roslyn's static syntax node cache | The difference of two heap dumps 50 reloads apart consists of `Microsoft.CodeAnalysis` syntax nodes; `gcroot` ends in one static `GreenNode[]`. No Funke type grew. | Fixed number of slots; growth per reload fell from about 12 KB to 7 KB during the soak |
+| .NET's records of recompiled methods | Native heap blocks whose first field points into `coreclr.dll`, 2.4 MB after 240 reloads. A plain .NET program that loads and unloads the same assembly 600 times stops growing after 200. | None documented; the increase per reload shrinks |
+| Log panel and Editor Bridge log | 1.6 MB of log text after 240 reloads | 20,000 entries and 4,000 lines |
+| Text layouts of log rows | 1.6 MB after 240 reloads; every time stamp is a new text | 16 MiB, oldest first (`TextLayout::Cache`) |
+
+A scene-only run of 300 switches showed no trend. The harness now records native heap and graphics memory (`memory.report`) after each forced collection.
+
+**Not covered:** longer than three hours, projects with many assets or packages, Linux and macOS.
+
+## Memory by owner, 23 December 2026
+
+`memory.report` ([Debug statistics](Debug-Statistics.md)) in the engine tests on Windows and Linux (x86_64, WSL):
+
+| Build | Native heap before / with 16 MiB more / after | After 10 and 50 scene cycles | One reading |
+| --- | ---: | ---: | ---: |
+| Windows Release | 0.91 / 16.94 / 0.94 MiB | 3.10 / 3.10 MiB | 0.12 ms |
+| Windows Debug | 1.79 / 18.02 / 1.82 MiB | 5.22 / 5.22 MiB | 0.46 ms |
+| Linux Release | 0.60 / 16.70 / 0.63 MiB | 2.41 / 2.41 MiB | 0.003 ms |
+
+The figures of different systems do not compare: Windows adds up its process heaps (`HeapSummary`), Linux asks `mallinfo` and does not see blocks that `malloc` maps directly. The macOS code path has not been built or run yet.
+
+The Windows Debug build also reports the tracked `new` of `Funke-Engine.dll` (1.05 MiB); Release says that this owner is unknown instead of showing zero.

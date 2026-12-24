@@ -57,6 +57,13 @@ public sealed class AudioStream : IDisposable
         set { if (m_Handle != 0) InternalCalls.AudioStream_SetLoop(m_Handle, value); }
     }
 
+    /// <summary>The <see cref="AudioBus"/> it plays into, also while playing.</summary>
+    public AudioBus Bus
+    {
+        get => m_Handle != 0 ? new AudioBus(InternalCalls.AudioStream_GetBus(m_Handle)) : default;
+        set { if (m_Handle != 0) InternalCalls.AudioStream_SetBus(m_Handle, value.Id); }
+    }
+
     /// <summary>Starts or resumes playback; restarts from the beginning when the stream had ended.</summary>
     public bool Play() => m_Handle != 0 && InternalCalls.AudioStream_Play(m_Handle);
     /// <summary>Stops playback but keeps the position.</summary>

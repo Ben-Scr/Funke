@@ -1,0 +1,3 @@
+- C# scripting is an optional component of the Windows setup. Without it, Funke needs no .NET SDK and creates, opens and exports projects that use Bolt or C++ scripts.
+- Opening or exporting a project whose script language is not installed now says what to install. Before, a missing Bolt SDK or C# runtime only appeared in the log or as a failed build.
+- An engine refuses a `Funke-ScriptCore` of another engine version or interop layout before it starts .NET, and names both values.

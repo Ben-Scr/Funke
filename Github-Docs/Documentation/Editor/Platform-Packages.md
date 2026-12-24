@@ -55,6 +55,7 @@ Requirements: Python 3.10+, CMake, Ninja, the Android SDK with build-tools and t
 
 | Option | Meaning |
 |---|---|
+| `abi` | Processor architecture. Only `arm64-v8a` is supported, which is also the default; see [Architectures](#architectures). |
 | `keystore`, `keyAlias`, `keystorePassword`, `keyPassword` | Release signing. Without a keystore the APK is signed with a generated debug key — fine for testing, not for stores. |
 | `orientation` | Raw `android:screenOrientation` value that overrides the project's **Mobile > Orientation** setting; normally leave it empty. |
 | `backgroundAudio` | `true` declares the foreground media service (and its permissions) that `Audio.PlayInBackground` uses to keep playing with the app in the background. |
@@ -73,6 +74,17 @@ Requirements: Python 3.10+, CMake, Ninja, the Android SDK with build-tools and t
 Packages can read further options, for example `admobAppId` for [Funke.Ads](#ads-and-other-java-libraries-from-packages).
 
 The APK contains the engine, SDL3 and the Mono runtime as native libraries; game content is unpacked to private storage on first launch. The builder targets Android 16 (API 36), declares `android:appCategory="game"`, and keeps the classic back button with `enableOnBackInvokedCallback="false"`. Its native build enables 16 KB page support. Before publishing, check Google's [target API requirements](https://developer.android.com/google/play/requirements/target-sdk) and [16 KB compatibility guidance](https://developer.android.com/guide/practices/page-sizes), including every third-party native library added by packages.
+
+### Architectures
+
+| ABI | Status |
+|---|---|
+| `arm64-v8a` | Supported; exported games have run on a Pixel 9a. |
+| `x86_64` | Not supported. It has not been built or run yet, so games do not start on the emulator of an Intel or AMD PC; use a phone, or an emulator on an ARM machine. |
+| `armeabi-v7a`, `x86` | Not supported: the engine and its .NET runtime are built for 64-bit devices only. |
+| `riscv64` | Not supported: there is no .NET runtime pack for it. |
+
+Another value in `abi` ends the build with this reason before anything is compiled. Before packaging, the builder also reads the header of every native library, including those of Mono and of packages' AARs, and stops if one was built for another architecture or an AAR has libraries only for other architectures.
 
 ### Publishing on Google Play
 
@@ -151,8 +163,37 @@ The output is a folder with `index.html`. Serve it through `http://localhost` fo
 | `dotnetSdk` | .NET 11 SDK with `wasm-tools` for games with C#. |
 | `debugSymbols` | `true` keeps DWARF debug information for browser debugging; the `.wasm` grows roughly tenfold. Function names in stack traces are kept either way. |
 | `trimDotnet` | C# games. On by default: the .NET library is trimmed to what the game's assemblies use. `false` ships the whole library (about 20 MB more). |
+| `threads` | Games without C#. `true` also builds a player with worker threads; see [Worker threads](#worker-threads). Off by default. |
 | `optimizeSize` | `true` compiles the engine with `-Os` instead of `-O3`. The engine `.wasm` becomes about 16 % smaller (UI showcase: 14.5 MB to 12.2 MB, 3.0 MB to 2.7 MB with Brotli), and engine code runs somewhat slower. The first export with this option builds the engine once more into its own cache. |
 | `precompress` | C# games. `true` writes `.br` and `.gz` copies next to every `_framework` file, for servers that serve precompressed files (nginx `gzip_static`/`brotli_static`, IIS, ASP.NET static files). It adds about two minutes to the export, and the browser only gets the smaller download if the server is set up for it. |
+
+### Worker threads
+
+By default a Web build has one thread and the job system runs jobs one after another. With the option `threads` set to `true`, the export holds two players: the sequential one, and one in `threads/` whose job system and asset decoding use up to 8 Web Workers. `index.html` picks one at startup:
+
+- **The page is cross-origin isolated:** the threaded player starts. Browsers only allow shared memory between threads on such pages. Serve the game over HTTPS (or `localhost`) with these two headers on every file:
+
+  ```
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  ```
+
+  Everything the page loads from other sites then needs a `Cross-Origin-Resource-Policy` or CORS header, and a page that embeds the game in an iframe must be isolated as well. Some hosts offer this as a setting (itch.io: "SharedArrayBuffer support").
+- **It is not:** the sequential player starts, and the browser console says why. The game behaves the same, only slower where it relies on jobs.
+
+Game code asks `JobSystem.IsParallel` (C++ `JobSystem::IsParallel()`) instead of checking for the platform.
+
+Measured with native C++ jobs in Chrome 159 on a Ryzen 9 7900X (8 workers, median of 5 page loads, `scripts/ci/web_threads_lane.py`):
+
+| Work | Plain loop | Jobs, isolated page | Jobs, other page |
+|---|---|---|---|
+| Heavy per item (Mandelbrot rows) | 9.5 ms | 1.2 ms (7.9× faster) | 9.6 ms |
+| Light per item | 0.75 ms | 0.21 ms (3.5× faster) | 1.1 ms |
+| A few thousand trivial items | below 0.01 ms | 0.09 ms | below 0.01 ms |
+
+Small loops cost more as jobs than as a plain loop, as on desktop. The second player adds about 8 MB to the upload; a visitor downloads only one of the two. The first export with this option compiles the engine a second time.
+
+Limits: C# games cannot use the option, because the .NET runtime for the browser is single-threaded; the export stops with that message. 3D physics steps on one thread in every Web build. Only Chrome has been measured.
 
 ### Download size of C# games
 
@@ -166,6 +207,8 @@ Measured on the UI showcase (Funke.UI, `_framework` folder):
 | Trimmed (default) | 38 | 20.0 MB | 6.2 MB | 4.7 MB |
 | Trimmed + `optimizeSize` | 38 | 17.7 MB | 5.6 MB | 4.3 MB |
 
+A small 2D game without UI (`Tests/MonoBench`) drops from 189 files and 36.7 MB (11.0 MB Brotli) to 45 files and 17.4 MB (4.7 MB Brotli). Its run times, start on a local server and memory stayed the same, and all compatibility checks gave the same results in both exports; see the [measurements](../Scripting/Mono-Interpreter-Measurements-2026-12.md#android-and-the-trimmed-web-export-23-december-2026).
+
 Of the remaining size, `dotnet.native.wasm` (the engine, SDL, the Mono runtime and native package code) is 14.5 MB, and the managed assemblies are about 5 MB. The engine part of the `.wasm` cannot be trimmed this way. Serve `.wasm` and `.js` files compressed: a host that applies gzip or Brotli on the fly cuts the download to about a third.
 
 Things to know about Web builds:
@@ -177,7 +220,7 @@ Things to know about Web builds:
 - C# Web exports split runtime content files larger than 128 MiB into download parts under `game/__funke_parts/`. The loader reconstructs the original files using `funke-content.json` before starting the engine; asset bundle compression stays unchanged. This avoids itch.io's 200 MB limit per extracted file. Upload a ZIP with `index.html` at its root, and still check the host's total-size, file-count and path-length limits. Native-only Web exports do not use this content loader.
 - While a text field is edited, a hidden text area holds the page's focus, so IME composition, pasted text (Ctrl+V), emoji pickers and phone on-screen keyboards reach the field. Copying (Ctrl+C, `Application.ClipboardString`) also writes to the system clipboard; reading it only sees text pasted into the game. On phones the keyboard opens when the field is tapped.
 - `VideoPlayer` uses the browser's `<video>` element; see [Video files](../Scripting/Scripting.md).
-- The game runs on the browser's frame loop and has no threads; the job system runs jobs one after another.
+- The game runs on the browser's frame loop. Jobs run one after another on the main thread, except in games without C# exported with [worker threads](#worker-threads). `Schedule` has then already done the work when it returns, so `Complete()`, dependencies and awaiting a handle work unchanged.
 - `LoadSceneAsync`, `PreloadSceneAsync` and `AssetManager.LoadAsync` work without threads: the preparation that runs on workers elsewhere runs on the main thread, one scene file, one batch of prefabs or one asset decode per frame. The frame loop keeps running between those steps, progress and cancellation work as on desktop, and a failed load leaves the loaded scenes untouched. A single large file or image still blocks for its own parse or decode time.
 
 ## Screen orientation on phones and tablets

@@ -308,6 +308,31 @@ namespace Funke {
 		}
 	}
 
+	void PhysicsWorld3D::Impl::ShiftBodies(entt::registry& registry, const glm::dvec3& delta) {
+		const auto moved = [&delta](const Vec3& position) { return Vec3(glm::dvec3(position) - delta); };
+		JPH::BodyInterface& bodies = System.GetBodyInterface();
+		for (auto& [owner, record] : Bodies) {
+			for (const JPH::BodyID id : { record.Id, record.Sensor }) {
+				if (id.IsInvalid()) continue;
+				const Vec3 position = moved(FromJolt(JPH::Vec3(bodies.GetPosition(id))));
+				bodies.SetPosition(id, JPH::RVec3(ToJolt(position)), JPH::EActivation::DontActivate);
+			}
+			record.PreviousPosition = moved(record.PreviousPosition);
+			record.CurrentPosition = moved(record.CurrentPosition);
+			for (glm::mat4* world : { &record.LastWorld, &record.PresentedWorld }) (*world)[3] = glm::vec4(moved(Vec3((*world)[3])), 1.0f);
+		}
+		for (auto& [key, joint] : Joints) {
+			if (joint.Connected == entt::null) joint.ConnectedAnchor = moved(joint.ConnectedAnchor);
+			// The world is Jolt's fixed body at zero with an invalid id: this moves only the anchor on its side.
+			if (joint.Constraint && joint.BodyB.IsInvalid()) joint.Constraint->NotifyShapeChanged(JPH::BodyID(), ToJolt(Vec3(delta)));
+		}
+		for (auto& pair : Shared->ActivePairs | std::views::values) {
+			const Simulation::BodyOwner* owner = Shared->FindBodyOwner(pair.A);
+			if (owner && owner->World == this) pair.Point = moved(pair.Point);
+		}
+		(void)registry;
+	}
+
 	bool PhysicsWorld3D::Impl::IsEnabled(const entt::registry& registry, EntityHandle entity) const {
 		return !registry.any_of<DisabledTag, InheritedDisabledTag>(entity);
 	}

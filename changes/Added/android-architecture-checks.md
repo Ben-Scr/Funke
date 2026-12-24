@@ -1,0 +1,1 @@
+- **Android exports check the processor architecture.** The new build option `abi` accepts only what is supported (`arm64-v8a`) and explains every other choice before anything compiles. A native library built for another architecture, or a package library without an arm64 version, now stops the export instead of crashing on the phone.

@@ -133,7 +133,11 @@ def _extract(artifact: android_maven.Artifact, file: Path, abi: str) -> Library:
         library.package = ET.parse(library.manifest).getroot().get("package", "")
     if (root / "R.txt").is_file() and (root / "R.txt").stat().st_size > 0:
         library.r_txt = root / "R.txt"
-    library.native_libs = sorted((root / "jni" / abi).glob("*.so")) if (root / "jni" / abi).is_dir() else []
+    library.native_libs = sorted((root / "jni" / abi).glob("*.so"))
+    others = sorted({p.parent.name for p in (root / "jni").glob("*/*.so")})
+    if others and not library.native_libs:
+        raise BuilderError(f"{artifact.coordinate} has native libraries only for {', '.join(others)}, not for the "
+                           f"exported architecture {abi}; the app would crash when it loads them.")
     if (root / "assets").is_dir():
         library.assets = root / "assets"
     return library

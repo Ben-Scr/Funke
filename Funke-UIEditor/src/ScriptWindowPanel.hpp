@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstring>
 #include <unordered_map>
+#include <utility>
 
 namespace Funke::UIEditor {
 	// EditorGUI calls return immediately. Retain the last document event until the script
@@ -19,7 +20,17 @@ namespace Funke::UIEditor {
 		using Row = Kit::Property;
 		using Type = Kit::PropertyType;
 		inline static thread_local ScriptWindowPanel* s_Current = nullptr;
+		// How a row without a value looks. The grid draws every other row.
+		enum class Look : uint8_t { Property, Text, Muted, Wrapped, Button, Selectable, Separator };
+		struct RowStyle {
+			Look Kind = Look::Property;
+			bool Joined = false, Selected = false;
+			uint8_t Indent = 0;
+			bool operator==(const RowStyle&) const = default;
+		};
+		using Styles = std::unordered_map<uint64_t, RowStyle>;
 		Kit::PropertyGrid m_Grid;
+		Styles m_Styles, m_NextStyles;
 		std::string m_Type, m_Title, m_Key;
 		std::function<bool()> m_Open, m_Focused;
 		bool m_Drawn = false, m_HasPointer = false, m_Hovered = false;
@@ -31,6 +42,7 @@ namespace Funke::UIEditor {
 		std::vector<std::string> m_Ids;
 		std::vector<bool> m_Disabled;
 		unsigned m_Indent = 0;
+		bool m_SameLine = false;
 		Row m_Overflow;
 
 		static void Section(const std::string& title) {
@@ -44,8 +56,9 @@ namespace Funke::UIEditor {
 			if (i < old.size() && old[i].Title == title) section.Expanded = old[i].Expanded;
 		}
 
-		static Row& Add(const char* label, Type type) {
+		static Row& Add(const char* label, Type type, Look look = Look::Property, bool selected = false) {
 			auto& self = *s_Current;
+			const bool sameLine = std::exchange(self.m_SameLine, false);
 			if (self.m_Next.empty() || self.m_Next.back().Rows.size() == 120) Section(self.m_Title);
 			auto& section = self.m_Next.back();
 			if (section.Rows.size() >= 120) { self.m_Overflow = {}; return self.m_Overflow; }
@@ -58,7 +71,99 @@ namespace Funke::UIEditor {
 			for (const auto& id : self.m_Ids) path += id + "\n";
 			path += std::to_string(int(type)) + ":" + text;
 			row.Tag = std::hash<std::string>{}(path + "\n" + std::to_string(self.m_Occurrence[path]++));
+			if (look != Look::Property) {
+				auto& style = self.m_NextStyles[row.Tag];
+				style = { look, false, selected, uint8_t(self.m_Indent) };
+				// Only buttons and text share a line; a value field keeps the grid's own row.
+				if (sameLine && section.Rows.size() > 1 && Inline(look)) {
+					const auto previous = self.m_NextStyles.find(section.Rows[section.Rows.size() - 2].Tag);
+					style.Joined = previous != self.m_NextStyles.end() && Inline(previous->second.Kind);
+				}
+			}
 			return row;
+		}
+
+		static bool Inline(Look look) { return look == Look::Button || look == Look::Text || look == Look::Muted; }
+
+		const RowStyle* StyleOf(int s, int r) const {
+			const auto& rows = m_Grid.Sections[size_t(s)].Rows;
+			if (size_t(r) >= rows.size()) return nullptr;
+			const auto found = m_Styles.find(rows[size_t(r)].Tag);
+			return found == m_Styles.end() ? nullptr : &found->second;
+		}
+
+		void BuildItem(UI::WidgetTree& tree, Key parent, int s, int r, const RowStyle& style, bool shared) {
+			const Row& row = m_Grid.Sections[size_t(s)].Rows[size_t(r)];
+			const bool button = style.Kind == Look::Button || style.Kind == Look::Selectable;
+			UI::Widget item;
+			item.Id = button ? m_Grid.ActionKey(s, r) : m_Grid.RowKey(s, r);
+			item.Parent = parent;
+			item.Type = button ? UI::Kind::Button : UI::Kind::Text;
+			item.FontSize = m_Grid.FontSize;
+			item.AlignY = .5f;
+			item.Foreground = row.ReadOnly || style.Kind == Look::Muted ? m_Grid.MutedTextColor : m_Grid.TextColor;
+			item.Overflow = style.Kind == Look::Wrapped || (style.Kind == Look::Muted && !shared) ? UI::TextOverflow::Wrap : UI::TextOverflow::Ellipsis;
+			item.Align = style.Kind == Look::Button ? UI::TextAlign::Center : UI::TextAlign::Left;
+			item.Height = item.Overflow == UI::TextOverflow::Wrap ? -1.f : style.Kind == Look::Selectable ? m_Grid.RowHeight - 8 : m_Grid.RowHeight - 2;
+			if (shared) {
+				item.Width = -1;
+				item.MaxWidth = std::max(40.f, m_Width - 48);
+			}
+			if (button) {
+				item.Padding = style.Kind == Look::Selectable ? 8.f : 4.f;
+				item.Radius = 8;
+				item.BorderWidth = -1;
+				item.Options = row.ReadOnly ? uint32_t(UI::Disabled) : 0u;
+				item.Background = style.Kind == Look::Button ? m_Grid.FieldColor
+					: style.Selected ? (m_Grid.AccentColor & 0xffffff00u) | 0x60u : m_Grid.FieldColor & 0xffffff00u;
+			}
+			tree.Add(item, button ? row.ActionLabel : row.Text, {}, button ? row.ActionLabel : row.Text);
+		}
+
+		// Returns true for rows the grid draws.
+		bool BuildRow(UI::WidgetTree& tree, Key parent, int s, int r) {
+			const RowStyle* style = StyleOf(s, r);
+			if (!style || style->Kind == Look::Property) return true;
+			if (style->Joined) return false;
+			if (style->Kind == Look::Separator) {
+				UI::Widget space, line;
+				space.Id = m_Grid.RowKey(s, r) + 30;
+				space.Parent = parent;
+				space.Height = 13;
+				tree.Add(space);
+				line.Id = m_Grid.RowKey(s, r) + 31;
+				line.Parent = space.Id;
+				line.Type = UI::Kind::Box;
+				line.Height = 1;
+				line.AlignY = .5f;
+				line.Background = m_Grid.LineColor;
+				tree.Add(line);
+				return false;
+			}
+			const RowStyle* next = StyleOf(s, r + 1);
+			const bool shared = style->Kind == Look::Button || (next && next->Joined);
+			UI::Widget line;
+			line.Id = m_Grid.RowKey(s, r) + 30;
+			line.Parent = parent;
+			line.Type = UI::Kind::Row;
+			line.Height = -1;
+			tree.Add(line);
+			UI::Widget indent;
+			indent.Id = m_Grid.RowKey(s, r) + 31;
+			indent.Parent = line.Id;
+			indent.Type = UI::Kind::Spacer;
+			indent.Width = m_Grid.Indent + 18.f * style->Indent + (style->Kind == Look::Selectable ? 0.f : 8.f);
+			tree.Add(indent);
+			UI::Widget items;
+			items.Id = m_Grid.RowKey(s, r) + 27;
+			items.Parent = line.Id;
+			items.Type = shared ? UI::Kind::Wrap : UI::Kind::Column;
+			items.Height = -1;
+			items.Gap = 6;
+			tree.Add(items);
+			BuildItem(tree, items.Id, s, r, *style, shared);
+			for (int other = r + 1; next && next->Joined; next = StyleOf(s, ++other)) BuildItem(tree, items.Id, s, other, *next, true);
+			return false;
 		}
 
 		static const Row* Event(const Row& row) {
@@ -69,22 +174,26 @@ namespace Funke::UIEditor {
 
 		static void Text(const char* text, int style) {
 			if (style == int(EditorGuiTextStyle::Heading)) { Section(text ? text : ""); return; }
-			auto& row = Add("", Type::Label);
+			auto& row = Add("", Type::Label, style == int(EditorGuiTextStyle::Disabled) ? Look::Muted
+				: style == int(EditorGuiTextStyle::Wrapped) ? Look::Wrapped : Look::Text);
 			row.Text = row.Tooltip = text ? text : "";
 			row.ReadOnly |= style == int(EditorGuiTextStyle::Disabled);
 		}
 
-		static int Button(const char* label, float, float) {
-			auto& row = Add(label, Type::Label);
-			row.ActionLabel = row.Name;
+		static int Action(const char* label, Look look, bool selected = false) {
+			auto& row = Add(label, Type::Label, look, selected);
+			const std::string text = label ? label : "";
+			row.ActionLabel = text.substr(0, text.find("##"));
 			row.Name.clear();
 			return Event(row) != nullptr;
 		}
 
+		static int Button(const char* label, float, float) {
+			return Action(label, Look::Button);
+		}
+
 		static int Selectable(const char* label, int selected) {
-			auto& row = Add(label, Type::Label);
-			row.ActionLabel = selected ? "Selected" : "Select";
-			return Event(row) != nullptr;
+			return Action(label, Look::Selectable, selected != 0);
 		}
 
 		static float Value(Row& row, float value) {
@@ -151,7 +260,9 @@ namespace Funke::UIEditor {
 			case EditorGuiLayoutOp::EndDisabled: if (!self.m_Disabled.empty()) self.m_Disabled.pop_back(); break;
 			case EditorGuiLayoutOp::Indent: if (self.m_Indent < 24) ++self.m_Indent; break;
 			case EditorGuiLayoutOp::Unindent: if (self.m_Indent) --self.m_Indent; break;
-			case EditorGuiLayoutOp::Separator: case EditorGuiLayoutOp::Spacing: Text("", 0); break;
+			case EditorGuiLayoutOp::SameLine: self.m_SameLine = true; break;
+			case EditorGuiLayoutOp::Separator: Add("", Type::Label, Look::Separator); break;
+			case EditorGuiLayoutOp::Spacing: Text("", 0); break;
 			default: break;
 			}
 		}
@@ -193,6 +304,8 @@ namespace Funke::UIEditor {
 					if (x.Tag != y.Tag || x.Text != y.Text || x.Values[0] != y.Values[0] || x.Min != y.Min || x.Max != y.Max
 						|| x.Choices != y.Choices || x.ReadOnly != y.ReadOnly || x.ActionLabel != y.ActionLabel || x.Name != y.Name
 						|| x.Step != y.Step) return true;
+					const auto before = m_Styles.find(x.Tag), after = m_NextStyles.find(y.Tag);
+					if ((before == m_Styles.end() ? RowStyle{} : before->second) != (after == m_NextStyles.end() ? RowStyle{} : after->second)) return true;
 				}
 			}
 			return false;
@@ -209,6 +322,7 @@ namespace Funke::UIEditor {
 			m_Drawn = false;
 			m_Events.clear();
 			m_Grid.Sections.clear();
+			m_Styles.clear();
 		}
 
 	public:
@@ -224,7 +338,9 @@ namespace Funke::UIEditor {
 
 		~ScriptWindowPanel() override { Close(); }
 		void Apply(const Kit::Palette& palette) override { m_Grid.Apply(palette); }
-		void Build(UI::WidgetTree& tree, Key content) override { m_Grid.Build(tree, content); }
+		void Build(UI::WidgetTree& tree, Key content) override {
+			m_Grid.Build(tree, content, {}, [this](UI::WidgetTree& target, Key parent, int s, int r) { return BuildRow(target, parent, s, r); });
+		}
 		void BuildPopup(UI::WidgetTree& tree, Key overlay) override { m_Grid.BuildPopup(tree, overlay); }
 		bool HandleEvent(UI::Document& doc, const UI::Event& event) override { return m_Grid.HandleEvent(doc, event); }
 		void ListParts(std::vector<std::pair<std::string, Key>>& parts) override {
@@ -253,7 +369,9 @@ namespace Funke::UIEditor {
 			m_Ids.clear();
 			m_Disabled.clear();
 			m_Next.clear();
+			m_NextStyles.clear();
 			m_Indent = 0;
+			m_SameLine = false;
 			static const EditorGuiBackend backend{ Text, Button, Toggle, Slider, Vertical, Number, Edit, Progress, Layout, PushId, Query, Popup, Selectable };
 			struct Scope {
 				const EditorGuiBackend* previous = ScriptEditorGui::GetBackend();
@@ -267,6 +385,7 @@ namespace Funke::UIEditor {
 			m_Events.clear();
 			if (Changed()) {
 				m_Grid.Sections.swap(m_Next);
+				m_Styles.swap(m_NextStyles);
 				m_Host.Invalidate();
 			}
 		}

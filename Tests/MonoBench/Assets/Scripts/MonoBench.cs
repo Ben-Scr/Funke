@@ -4,11 +4,13 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Funke;
+using Funke.Jobs;
 
 // QAL-021: identical C# workloads for the desktop JIT and the Mono targets. Every result is one log line
 // "MONOBENCH {json}"; scripts/ci/mono_bench_lane.py collects them. The workload code has no platform
@@ -83,6 +85,7 @@ public class MonoBench : EntityScript
 
         m_CyclesPerSecond = CalibrateCycles();
         Culture.Run(Emit);
+        Reflection.Run(Emit);
 
         m_Transform = Entity.Create("InteropTarget", new Vector3(60, 60, 0)).Transform2D;   // off screen
         m_Save = BenchSave.Create(JsonRecords);
@@ -228,7 +231,18 @@ public class MonoBench : EntityScript
 #if FUNKE_WEB || FUNKE_ANDROID || FUNKE_IOS
     private static ulong ThreadCycles() => 0;
     private static double CalibrateCycles() => 0;
-    private static void AddProcessMemory(Dictionary<string, object?> memory) { }
+    private static void AddProcessMemory(Dictionary<string, object?> memory)
+    {
+#if FUNKE_ANDROID
+        foreach (string line in File.ReadLines("/proc/self/status"))
+            if (line.StartsWith("VmHWM:", StringComparison.Ordinal))
+                memory["peakWorkingSetBytes"] = long.Parse(line.Split(' ', StringSplitOptions.RemoveEmptyEntries)[1].Trim(), CultureInfo.InvariantCulture) * 1024;
+        // utime and stime are fields 14 and 15 in 100 Hz ticks; the name before ')' may hold spaces.
+        string stat = File.ReadAllText("/proc/self/stat");
+        string[] fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+        memory["processCpuMs"] = (long.Parse(fields[11], CultureInfo.InvariantCulture) + long.Parse(fields[12], CultureInfo.InvariantCulture)) * 10.0;
+#endif
+    }
 #else
     [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentThread();
     [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
@@ -358,6 +372,94 @@ internal static class Workloads
 
 // Culture-sensitive formatting and persisted data. Invariant checks carry a fixed expected value and must match on
 // every target; "observed" checks record what the platform's current culture does, which legitimately differs.
+// QAL-022: what a trimmed class library could lose. Every value has a fixed result, so a type or member the trimmer
+// removed shows up as a failed check instead of a later crash in a game.
+internal static class Reflection
+{
+    private struct AddJob : IJobFor
+    {
+        public AtomicInt Sum;
+        public void Execute(int index) => Sum.Add(index);
+    }
+
+    private sealed class Hidden
+    {
+        private int m_Value = 3;
+        private int Twice() => m_Value * 2;
+    }
+
+    public static void Run(Action<Dictionary<string, object?>> emit)
+    {
+        CultureInfo inv = CultureInfo.InvariantCulture;
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        void Check(string key, Func<string> actual, string? expected)
+        {
+            string value;
+            try { value = actual(); }
+            catch (Exception e) { value = "throws:" + e.GetType().Name; }
+            emit(new Dictionary<string, object?>
+            {
+                ["kind"] = "culture", ["key"] = "reflection." + key, ["value"] = value, ["expected"] = expected,
+                ["ok"] = expected == null ? null : value == expected,
+            });
+        }
+        static Type Package() => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("MonoBenchExtras.PackageProbe"))
+            .FirstOrDefault(t => t != null) ?? throw new TypeLoadException("PackageProbe");
+
+        Check("package.script", () => (string)Package().GetMethod("State", all)!.Invoke(null, null)!, "started amount=7");
+        Check("package.attribute", () => (string)Package().GetCustomAttributes(false).Select(a => a.GetType().GetProperty("Text")?.GetValue(a))
+            .First(t => t != null)!, "kept");
+        Check("script.by-name", () => Activator.CreateInstance(typeof(MonoBench).Assembly.GetType("BenchMover")!)!.GetType().BaseType!.Name, "EntityScript");
+        Check("private.members", () =>
+        {
+            object hidden = Activator.CreateInstance(typeof(Hidden), true)!;
+            typeof(Hidden).GetField("m_Value", all)!.SetValue(hidden, 21);
+            return Convert.ToString(typeof(Hidden).GetMethod("Twice", all)!.Invoke(hidden, null), inv)!;
+        }, "42");
+        Check("generic.construction", () =>
+        {
+            var map = (System.Collections.IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(typeof(string), typeof(BenchRecord)))!;
+            map["a"] = new BenchRecord { Id = 4 };
+            return JsonSerializer.Serialize(map.Keys) + map.Count.ToString(inv);
+        }, "[\"a\"]1");
+        Check("json.collections", () => JsonSerializer.Serialize(JsonSerializer.Deserialize<Dictionary<string, HashSet<Guid?>>>(
+            "{\"a\":[\"00000000-0000-0000-0000-000000000001\",null]}")), "{\"a\":[\"00000000-0000-0000-0000-000000000001\",null]}");
+        Check("typeconverter", () => (string)System.ComponentModel.TypeDescriptor.GetConverter(typeof(int)).ConvertToInvariantString(12)!, "12");
+        Check("regex", () => System.Text.RegularExpressions.Regex.Replace("a1b22", "[0-9]+", "#"), "a#b#");
+        Check("exception.text", () =>
+        {
+            try { return new Dictionary<string, int>()["x"].ToString(inv); }
+            catch (KeyNotFoundException e) { return e.Message; }
+        }, "The given key 'x' was not present in the dictionary.");
+        // Jobs without worker threads (Web): completion, dependencies and nested loops must not wait for another thread.
+        Check("jobs.dependency", () =>
+        {
+            string order = "";
+            JobHandle first = Job.Schedule(() => order += "a");
+            JobHandle second = Job.Schedule(() => order += "b", first);
+            Job.Schedule(() => order += "c", Job.CombineDependencies(first, second)).Complete();
+            return order;
+        }, "abc");
+        Check("jobs.parallel-for", () =>
+        {
+            var sum = new AtomicInt();
+            Job.ParallelFor(10, _ => Job.ParallelFor(100, i => sum.Add(i)));
+            Job.ScheduleParallelFor(new AddJob { Sum = sum }, 100).Complete();
+            return sum.Value.ToString(inv);
+        }, "54450");
+        Check("jobs.exception", () =>
+        {
+            JobHandle failing = Job.Schedule(() => throw new InvalidOperationException("expected"));
+            try { failing.Complete(); return "no exception"; }
+            catch (Exception e) { return e.GetBaseException().Message + " " + failing.IsFaulted.ToString(inv); }
+        }, "expected True");
+        // The capability a game reads; false in Web builds.
+        Check("jobs.is-parallel", () => JobSystem.IsParallel == (JobSystem.WorkerCount > 0) ? JobSystem.IsParallel.ToString(inv) : "inconsistent", null);
+        // Not referenced by any assembly: the documented limit of trimming.
+        Check("library.by-name", () => Type.GetType("System.Xml." + "XmlDocument, System.Private.Xml") != null ? "found" : "missing", null);
+    }
+}
+
 internal static class Culture
 {
     public sealed class Probe

@@ -1,0 +1,4 @@
+- C# jobs with a dependency, a cancellation token or a delegate no longer rely on a second thread in Web builds, where nothing could run them while the game waited. They now run at once on the calling thread, in order.
+- Switching the Web option `trimDotnet` to `false` after a trimmed export no longer ships a mix of trimmed and whole .NET library files that stopped at startup with "Your mono runtime and class libraries are out of sync".
+- C# `Job.Schedule` and `ScheduleParallelFor` with a job struct no longer stop a Web game at the first call. The Web runtime cannot call native functions with typed function-pointer parameters; exports now warn about packages that declare one.
+- .NET error messages in Web builds show their text again instead of keys such as `Arg_KeyNotFoundWithKey`.

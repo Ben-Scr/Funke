@@ -1,0 +1,1 @@
+- On Linux and macOS, rebuilding the engine updates the built-in fonts, icons and textures next to each program. From the second build on they were copied into a nested `FunkeAssets/FunkeAssets` folder instead, so changes to them had no effect and games exported from such a build carried a few unused licence files.

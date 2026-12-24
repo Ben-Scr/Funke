@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Audio/AudioStreams.hpp"
 
+#include "Audio/AudioBuses.hpp"
 #include "Audio/AudioManager.hpp"
 #include "Audio/IAudioBackend.hpp"
 
@@ -16,6 +17,7 @@ namespace Funke {
 		struct StreamSlot {
 			ma_sound Sound{};
 			float LengthSeconds = 0.0f;
+			uint32_t Bus = 0;
 		};
 
 		std::unordered_map<uint32_t, std::unique_ptr<StreamSlot>> s_Streams;
@@ -164,6 +166,24 @@ namespace Funke {
 	bool AudioStreams::IsLooping(uint32_t stream) {
 		const StreamSlot* slot = Find(stream);
 		return slot && ma_sound_is_looping(&slot->Sound);
+	}
+
+	void AudioStreams::SetBus(uint32_t stream, uint32_t bus) {
+		StreamSlot* slot = Find(stream);
+		if (!slot || slot->Bus == bus) return;
+		slot->Bus = bus;
+		AudioBuses::Route(&slot->Sound, bus);
+	}
+
+	uint32_t AudioStreams::GetBus(uint32_t stream) {
+		const StreamSlot* slot = Find(stream);
+		return slot ? slot->Bus : AudioBuses::Output;
+	}
+
+	void AudioStreams::MoveBus(uint32_t from, uint32_t to) {
+		for (auto& [id, slot] : s_Streams) {
+			if (slot->Bus == from) SetBus(id, to);
+		}
 	}
 
 }

@@ -190,6 +190,18 @@ internal static partial class ScriptInstanceManager
         catch (Exception ex) { ScriptExceptionLog.Report("Input.MouseMove handler", ex); }
     }
 
+    // Nothing here may allocate much or collect: the caller compares readings.
+    [UnmanagedCallersOnly]
+    public static unsafe void QueryManagedMemory(ulong* heapBytes, ulong* committedBytes)
+    {
+        try
+        {
+            *heapBytes = (ulong)GC.GetTotalMemory(false);
+            *committedBytes = (ulong)Math.Max(0, GC.GetGCMemoryInfo().TotalCommittedBytes);
+        }
+        catch (Exception ex) { ScriptExceptionLog.Report("memory report", ex); }
+    }
+
     [UnmanagedCallersOnly]
     public static void RaiseGamepadConnection(int connected, uint instanceId, int slot)
     {

@@ -13,6 +13,3 @@
 ## K4 · Sehr hoch
 
 - <a id="task-qal-015"></a>[QAL-015 – Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-015)
-- <a id="task-qal-020"></a>[QAL-020 – Web-Jobausführung transparent machen und optionalen Threadmodus entwickeln](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-020)
-- <a id="task-qal-022"></a>[QAL-022 – Optionales Web-Trimming mit nachgewiesener Script-/Reflectionkompatibilität anbieten](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-022)
-- <a id="task-qal-024"></a>[QAL-024 – Desktop-Crossexport über explizite Zielbuilder statt stiller Hostannahmen ermöglichen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-024)

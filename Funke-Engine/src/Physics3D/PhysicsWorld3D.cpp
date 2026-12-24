@@ -388,6 +388,19 @@ namespace Funke {
 		for (const auto& [world, scene] : worlds) world->WriteBackToScene(*scene);
 	}
 
+	void PhysicsWorld3D::ShiftOrigin(std::span<const std::pair<PhysicsWorld3D*, Scene*>> worlds, const glm::dvec3& delta) {
+		for (const auto& [world, scene] : worlds) world->m_Impl->ShiftBodies(scene->GetRegistry(), delta);
+		std::vector<const Simulation*> optimized;
+		for (const auto& [world, scene] : worlds) {
+			const Simulation* simulation = world->m_Impl->Shared.get();
+			if (std::ranges::find(optimized, simulation) != optimized.end()) continue;
+			optimized.push_back(simulation);
+			// Bodies moved one by one leave the tree with boxes spanning both places.
+			world->m_Impl->System.OptimizeBroadPhase();
+		}
+		for (const auto& [world, scene] : worlds) world->m_Impl->ShiftCharacters(scene->GetRegistry(), delta);
+	}
+
 	void PhysicsWorld3D::SyncFromScene(Scene& scene, float dt) {
 		m_Impl->Sync(scene, dt);
 	}

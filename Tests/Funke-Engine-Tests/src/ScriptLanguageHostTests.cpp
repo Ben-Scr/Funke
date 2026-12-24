@@ -65,16 +65,19 @@ namespace {
 TEST_CASE("ScriptHosts: C#, native C++ and Bolt register themselves and claim only their own script types") {
 	ScriptLanguageHost* managed = ScriptHosts::Find(ScriptType::Managed);
 	ScriptLanguageHost* native = ScriptHosts::Find(ScriptType::Native);
-	REQUIRE(managed);
+	// Funke-Module-Tests runs this file in builds without C# or Bolt too.
+	REQUIRE((managed != nullptr) == EngineModules::IsCompiled(EngineModule::CSharp));
 	REQUIRE(native);
-	CHECK(managed->GetModule() == EngineModule::CSharp);
 	// Native C++ scripts need no script language module.
 	CHECK_FALSE(native->GetModule().has_value());
-	// A script of unknown language is offered to C# first.
-	CHECK(managed->AdoptsUnknownScripts());
 	CHECK(native->AdoptsUnknownScripts());
-	const auto hosts = ScriptHosts::All();
-	CHECK(std::find(hosts.begin(), hosts.end(), managed) < std::find(hosts.begin(), hosts.end(), native));
+	if (managed) {
+		CHECK(managed->GetModule() == EngineModule::CSharp);
+		// A script of unknown language is offered to C# first.
+		CHECK(managed->AdoptsUnknownScripts());
+		const auto hosts = ScriptHosts::All();
+		CHECK(std::find(hosts.begin(), hosts.end(), managed) < std::find(hosts.begin(), hosts.end(), native));
+	}
 	CHECK(ScriptHosts::Find(ScriptType::Unknown) == nullptr);
 	CHECK(RunsOnLanguageHost(ScriptType::Bolt));
 	CHECK_FALSE(RunsOnLanguageHost(ScriptType::Managed));

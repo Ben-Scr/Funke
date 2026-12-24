@@ -49,4 +49,5 @@ if(FUNKE_MONO_PACKAGE)
 endif()
 target_link_libraries(main PRIVATE android log)
 # SDLActivity resolves SDL_main by name.
-target_link_options(main PRIVATE "-Wl,--export-dynamic-symbol=SDL_main" "-Wl,--gc-sections")
+# -Bsymbolic: the engine calls itself directly instead of through the PLT.
+target_link_options(main PRIVATE "-Wl,--export-dynamic-symbol=SDL_main" "-Wl,--gc-sections" "-Wl,-Bsymbolic")

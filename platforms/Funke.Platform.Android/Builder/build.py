@@ -58,13 +58,15 @@ from funke_platform_sdk.deps import CMakeToolchain, build_dawn, build_sdl3  # no
 from funke_platform_sdk.orientation import ANDROID_SCREEN_ORIENTATION, project_orientation  # noqa: E402
 from funke_platform_sdk.tools import set_log_file  # noqa: E402
 
+import android_abi  # noqa: E402
 import android_bundle  # noqa: E402
 import android_libraries  # noqa: E402
 import android_manifest  # noqa: E402
 import android_toolchain  # noqa: E402
 
-ABI = "arm64-v8a"
-RID = "android-arm64"
+TARGET = android_abi.SUPPORTED[android_abi.DEFAULT]
+ABI = TARGET.name
+RID = TARGET.rid
 MONO_PACKAGE = "Funke.ScriptRuntime.Mono"
 
 
@@ -82,8 +84,9 @@ def describe() -> dict:
         "displayName": "Android",
         "hosts": ["windows", "macos", "linux"],
         "artifact": "aab or apk",
-        "architectures": [ABI],
+        "architectures": list(android_abi.SUPPORTED),
         "options": {
+            "abi": "processor architecture; " + ", ".join(android_abi.SUPPORTED) + " is the only one supported",
             "orientation": "raw android:screenOrientation value; overrides the project's Mobile > Orientation setting",
             "backgroundAudio": "true declares the foreground media service Audio.PlayInBackground needs (keeps playing with the app closed)",
             "notifications": "true declares what Notifications.Schedule needs: the alarm receiver (also restores reminders after a reboot) and the POST_NOTIFICATIONS permission",
@@ -502,7 +505,7 @@ def _precompile_scripts(request: BuildRequest, tc: android_toolchain.AndroidTool
     strip = next(tc.ndk.glob("toolchains/llvm/prebuilt/*/bin/llvm-strip*"), None)
     if not clang or not strip:
         raise BuilderError(f"clang / llvm-strip not found in the NDK ({tc.ndk}); needed for AOT.")
-    target = f"--target=aarch64-linux-android{android_toolchain.MIN_SDK}"
+    target = f"--target={TARGET.triple}{android_toolchain.MIN_SDK}"
     # --no-relax: lld would turn the PLT entries' adrp+add into nop+adr, and Mono decodes and patches
     # exactly that instruction sequence at runtime. 16 KB pages: Android 15+ devices may use them.
     link_flags = ["-shared", "-Wl,-Bsymbolic", "-Wl,--no-relax", "-Wl,-z,max-page-size=16384"]
@@ -530,7 +533,7 @@ def _precompile_scripts(request: BuildRequest, tc: android_toolchain.AndroidTool
                  "arguments on arm64; test the game before shipping.")
     images = mono_aot.precompile(
         inputs, [p.stem for p in game_assemblies] + ["Funke-ScriptCore"], mono_runtime.fetch_aot_compiler(RID),
-        triple="aarch64-linux-android", llvm=llvm, link=link,
+        triple=TARGET.triple, llvm=llvm, link=link,
         image_name=lambda assembly: f"libaot-{assembly}.so", cache_dir=platform_cache("Android", "aot"),
         link_key=" ".join([target, *link_flags]))
     shutil.rmtree(inputs, ignore_errors=True)
@@ -562,10 +565,12 @@ def _debug_keystore(tc: android_toolchain.AndroidToolchain) -> tuple[Path, str, 
 
 
 def build(request: BuildRequest) -> Path:
+    # First: an unsupported architecture must fail before Dawn, SDL or the engine compile.
+    target = android_abi.resolve(request.option("abi"))
     request.output_dir.mkdir(parents=True, exist_ok=True)
     work = platform_cache("Android", "work", hashlib.sha256(str(request.project_root.resolve()).encode()).hexdigest()[:10])
     set_log_file(work / "build.log")
-    bolt_args = prepare_bolt(request, work / "bolt", "android-arm64")
+    bolt_args = prepare_bolt(request, work / "bolt", target.bolt)
     emit_log(f"Build log: {work / 'build.log'}")
 
     emit_progress(0.02, "Checking the Android toolchain")
@@ -688,6 +693,7 @@ def build(request: BuildRequest) -> Path:
     for library in contributions.libraries:
         for path in library.native_libs:
             native_libs.setdefault(path.name, path)
+    android_abi.verify_libraries(native_libs, target)
     # "assets/..." -> file. Added here rather than with aapt2 -A, which silently drops dot-files such as .funke/
     # that the payload listing requires.
     asset_files: dict[str, Path] = {}

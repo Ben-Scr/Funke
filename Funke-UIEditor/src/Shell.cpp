@@ -28,6 +28,7 @@
 #include "Core/Platform.hpp"
 #include "Core/Platform/Win32BuildProgressWindow.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
+#include "Scripting/ScriptLanguageComponents.hpp"
 #include "Scripting/ScriptSystem.hpp"
 #include "Core/Window.hpp"
 #include "Core/Engine.hpp"
@@ -1266,6 +1267,8 @@ namespace Funke::UIEditor {
 				if ((m_ScenePoll += dt) >= .5f) {
 					m_ScenePoll = 0;
 					CheckProjectChange();
+					CheckScriptLanguages();
+					if (m_Dialog) return;
 					if (!SettingsWindows::ChangingPackages()) {
 						const bool pending = EditorRestart::HasPending();
 						ProjectSettingsReload::SyncRestartReasons(m_LaunchRenderBackend);
@@ -1520,6 +1523,29 @@ namespace Funke::UIEditor {
 					reasons += reason.Text;
 				}
 				return reasons;
+			}
+
+			// Once per session: a project whose script language this installation lacks opens, but its scripts cannot run.
+			void CheckScriptLanguages() {
+				const FunkeProject* project = ProjectManager::GetCurrentProject();
+				if (m_ScriptLanguagesChecked || !project) return;
+				m_ScriptLanguagesChecked = true;
+				std::string problems;
+				bool bolt = false;
+				for (const EngineModule language : { EngineModule::CSharp, EngineModule::Bolt }) {
+					const std::string problem = ScriptLanguageComponents::GetProjectProblem(*project, language);
+					if (problem.empty()) continue;
+					if (!problems.empty()) problems += "\n\n";
+					problems += problem;
+					bolt |= language == EngineModule::Bolt;
+				}
+				if (problems.empty()) return;
+				DialogSpec dialog;
+				dialog.Title = "A script language of this project is not installed";
+				dialog.Message = problems + "\n\nYou can edit scenes and assets until then. Scripts in this language do not run and the project cannot be exported.";
+				if (bolt) dialog.Buttons.push_back({ "Get the Bolt SDK", [] { Platform::OpenUrl(ScriptLanguageComponents::k_BoltSdkUrl); } });
+				dialog.Buttons.push_back({ "OK", {} });
+				ShowDialog(std::move(dialog));
 			}
 
 			void ShowReloadPrompt() {
@@ -3008,7 +3034,7 @@ namespace Funke::UIEditor {
 			std::string m_DialogText, m_Title;
 			bool m_GameFocused = false, m_GameVisible = false, m_CursorReleased = false;
 			int m_LastCursorMode = 0;
-			bool m_DialogFocus = false, m_QuitConfirmed = false, m_SeenDirty = false, m_SeenBuilding = false, m_SeenPendingPlay = false;
+			bool m_DialogFocus = false, m_QuitConfirmed = false, m_SeenDirty = false, m_SeenBuilding = false, m_SeenPendingPlay = false, m_ScriptLanguagesChecked = false;
 			// Project > Project Settings is enabled once a panel or window answers "window.projectsettings".
 			bool m_HasProjectSettings = false;
 			SplashPreview m_Splash;

@@ -10,7 +10,7 @@ namespace Funke {
 
 		ma_engine_config headless = ma_engine_config_init();
 		headless.noDevice = MA_TRUE;
-		headless.channels = 2;
+		headless.channels = m_HeadlessChannels;
 		headless.sampleRate = 48000;
 #ifdef FNK_PLATFORM_ANDROID
 		// Android can disconnect a stopped AAudio stream. Keep sounds and their

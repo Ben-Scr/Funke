@@ -3,6 +3,7 @@
 #include "Scripting/ScriptComponent.hpp"
 #include "Scene/SceneDefinition.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Scene/WorldOrigin.hpp"
 #include "EditorContext.hpp"
 #include "Preferences.hpp"
 #include "Gui/PrefabInspector.hpp"
@@ -51,6 +52,7 @@
 #include "Video/VideoPlayers.hpp"
 #if FUNKE_WITH_AUDIO
 #include "Audio/AudioManager.hpp"
+#include "Audio/AudioBuses.hpp"
 #include "Audio/AudioStreams.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
 #include "Systems/AudioUpdateSystem.hpp"
@@ -1730,6 +1732,8 @@ namespace Funke::UIEditor {
 #if FUNKE_WITH_AUDIO
 		AudioStreams::CloseAll();
 		AudioManager::StopAllOneShots();
+		WorldOrigin::Reset();
+		AudioBuses::DestroyAll();
 #endif
 		try {
 			ScriptEngine::OnPlayModeExited();

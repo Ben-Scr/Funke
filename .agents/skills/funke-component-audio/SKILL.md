@@ -100,7 +100,7 @@ public class Turret : EntityScript
 
 ## Mixer groups
 
-`AudioMixer.Attach(source, AudioMixer.Music)` makes a source follow the Music group; `AudioMixer.PlayOneShot(clip, AudioMixer.Sfx)` plays a one-shot at the SFX level. The package writes `AudioSource.Volume` (the value at attach time becomes the source's own level), so after attaching, change the level with `AudioMixer.SetSourceVolume`, not `source.Volume`. Everything else: `funke-package-audiomixer`.
+`AudioMixer.Attach(source, AudioMixer.Music)` makes a source follow the Music group; `AudioMixer.PlayOneShot(clip, AudioMixer.Sfx)` plays a one-shot at the SFX level. Change the level of an attached source with `AudioMixer.SetSourceVolume` (published 1.1.1 overwrites `source.Volume`). Without the package, `AudioBus.Create(parent, volume, lowPassHz)` with `source.Bus`, `stream.Bus` and `clip.StartOneShot(volume, bus)` gives you raw mixing buses. Everything else: `funke-package-audiomixer`.
 
 ## Testing
 

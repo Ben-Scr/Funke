@@ -20,6 +20,8 @@ Choose the recommended installation to start with the engine and templates. Full
 | Tween | Tweening and animation helpers |
 | Networking | Networking helpers |
 
+**C# scripting** is on in the recommended and full installation. Without it setup does not install the .NET SDK, and Funke creates, opens and exports projects that use Bolt or C++ scripts. A project with C# still opens, but its scripts do not run until you run setup again and select the component. The optional packages above need it. Bolt is not part of setup; see [Bolt](../Scripting/Bolt.md).
+
 Selecting a package in setup makes it available on the computer. To use it, open a project and add it in the editor's **Package Manager**. Each project chooses its own packages; setup does not change existing projects. The .NET SDK compiles the selected package's sources when the editor adds it to the project.
 
 The current installer does not include Android, Web or iOS export toolchains. See [Platform Packages](Platform-Packages.md) for those exports. Native C++ packages and scripts have additional development-tool requirements.

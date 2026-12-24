@@ -170,14 +170,16 @@ class InstallerPayloadTests(unittest.TestCase):
                      "Funke-Engine.pdb", "Funke-Launcher.log", "imgui.ini", "Funke-UIEditor.exe", "EngineSDK/.git",
                      "EngineSDK/Funke-Engine", "EngineSDK/External", "EngineSDK/bin"):
             self.assertFalse((output / "Core" / name).exists(), name)
-        sdk_manifest.validate_sdk(output / "Core/EngineSDK", require_binary=True, require_templates=False)
+        sdk_manifest.validate_sdk(output / "Core/EngineSDK", require_binary=True, require_templates=False, require_managed=False)
+        self.assertTrue((output / "CSharp/EngineSDK/Funke-ScriptCore/Funke-ScriptCore.dll").is_file())
+        self.assertFalse(list((output / "Core").rglob("Funke-ScriptCore.*")))
 
     def test_native_sdk_is_opt_in_and_declared_in_manifest(self):
         bundle = self.root / "bundle"
         make_bundle(bundle, native=True)
         output = self.root / "native-payload"
         payload.copy_bundle(bundle, output, include_native_sdk=True)
-        manifest = sdk_manifest.validate_sdk(output / "Core/EngineSDK", require_templates=False)
+        manifest = sdk_manifest.validate_sdk(output / "Core/EngineSDK", require_templates=False, require_managed=False)
         self.assertTrue(manifest["capabilities"]["nativeDevelopment"])
         self.assertTrue((output / "Core/EngineSDK/Funke-Engine/src/Funke.hpp").is_file())
         self.assertTrue((output / "Core/EngineSDK" / sdk_manifest.NATIVE_CATALOG).is_file())

@@ -3,19 +3,14 @@
 #include "Scene/Entity.hpp"
 #include "Scene/SceneSystem.hpp"
 #include "Scripting/NativeScriptHost.hpp"
-#include "Serialization/FileWatcher.hpp"
 #include "Core/Export.hpp"
 #include "Utils/Process.hpp"
-#include <atomic>
 #include <string>
-#include <memory>
 #include <cstddef>
 #include <functional>
-#include <chrono>
 #include <vector>
 
 namespace Funke {
-	struct ScriptSystemProcessTaskState;
 	struct Collision2D;
 	struct Collision3D;
 	enum class CollisionPhase3D : int;
@@ -44,9 +39,6 @@ namespace Funke {
 		static void DispatchCollisionExit2D(const Collision2D& collision);
 		// Body-owner entities receive OnCollision*3D, or OnTrigger*3D when either side is a trigger.
 		static void DispatchCollision3D(const Collision3D& collision, CollisionPhase3D phase);
-
-		void SetCoreAssemblyPath(const std::string& path) { m_CoreAssemblyPath = path; }
-		void SetUserAssemblyPath(const std::string& path) { m_UserAssemblyPath = path; }
 
 		/// Suppress file watcher polling (e.g. while a script is being created/renamed)
 		void SetRecompileSuppressed(bool suppressed) { m_SuppressRecompile = suppressed; }
@@ -99,65 +91,11 @@ namespace Funke {
 			const std::vector<std::string>& configureOptions = {});
 
 	private:
-		void RebuildAndReloadScripts(const std::vector<std::string>* changedPaths = nullptr);
-		void RebuildAndReloadNativeScripts();
-		// Editor: rebuilds when the C# defines change (another build profile platform, profile or custom defines).
-		void PollScriptDefines();
-		static void TeardownManagedScripts(Scene& scene);
-		static void TeardownNativeScripts(Scene& scene);
-
-		// The C# and native C++ hosts (ScriptBuiltInHosts.cpp) work on the state below; ScriptSystem.cpp reaches
-		// them only through ScriptHosts.
-		friend class ManagedScriptLanguageHost;
-		friend class NativeScriptLanguageHost;
-		static void StartManagedRuntime();
-		static void StartManagedProject(ScriptSystem* system);
-		static void AwakeManagedScene(Scene& scene, bool firstScene);
-		static void FinishManagedRebuild(ScriptSystem* system);
-		static void ShutdownManaged();
-		static void StartNativeProject(ScriptSystem* system);
-		static void FinishNativeRebuild(ScriptSystem* system);
-		static void ShutdownNative();
-
 		static inline bool m_SuppressRecompile = false;
 		static inline bool m_AutoRecompileEnabled = true;
-
-		static inline std::string m_CoreAssemblyPath;
-		static inline std::string m_UserAssemblyPath;
-		static inline std::string m_SandboxProjectPath;
-		static inline std::string m_ManagedBuildOutputPath;
-		static inline std::string m_NativeProjectDirectory;
 		static inline Scene* m_LastScene = nullptr;
 		static inline ScriptSystem* m_PollingOwner = nullptr;
 		static inline std::size_t m_ActiveSystemCount = 0;
-
-		// C# hot-reload
-		static inline FileWatcher m_ScriptWatcher;
-		static inline std::shared_ptr<ScriptSystemProcessTaskState> m_RebuildTask;
-		static inline bool m_RebuildQueued = false;
-		static inline std::vector<std::string> m_ManagedChangedPaths;
-		static inline bool m_ManagedSourceRescanRequired = false;
-		static inline std::string m_ManagedRebuildError;
-		static inline std::string m_ManagedRebuildWarnings;
-		static inline std::string m_NativeRebuildError;
-		static inline uint64_t m_CompletedRebuildCount = 0;
-		// Defines of the last C# build started (failed ones too, so a broken #if branch is not rebuilt in a loop)
-		// and of the one running; the latter goes into the <assembly>.defines stamp when it loads.
-		static inline std::string m_ScriptDefines;
-		static inline std::string m_BuildingScriptDefines;
-		static inline std::chrono::steady_clock::time_point m_LastDefinesPoll{};
-
-		// C++ native scripts
-		static NativeScriptHost m_NativeHost;
-		static inline FileWatcher m_NativeWatcher;
-		static inline std::string m_NativeSourceDirectory;
-		static inline std::string m_NativeDLLPath;
-		static inline std::string m_NativeTargetName;
-		static inline std::shared_ptr<ScriptSystemProcessTaskState> m_NativeRebuildTask;
-		static inline bool m_NativeRebuildQueued = false;
-
-		// Guards OnPreRender's queued-rebuild dispatch: a rebuild mid-teardown races LoadUserAssembly/NativeHost::LoadDLL.
-		static inline std::atomic<bool> m_TeardownInProgress{false};
 	};
 
 } // namespace Funke

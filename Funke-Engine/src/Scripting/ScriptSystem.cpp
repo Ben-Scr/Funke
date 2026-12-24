@@ -2,6 +2,7 @@
 #include "Scripting/ScriptSystem.hpp"
 #include "Scripting/ScriptLanguageHost.hpp"
 #include "Scripting/ScriptSystemInternal.hpp"
+#include "Scripting/ScriptBuiltInHostsInternal.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
@@ -27,7 +28,7 @@
 #include <string>
 
 // Scheduling only: which script gets which event, in which order. Everything a script language does with it
-// lives behind ScriptLanguageHost (C# and native C++ in ScriptBuiltInHosts.cpp, Bolt in BoltScriptHost.cpp).
+// lives behind ScriptLanguageHost (ManagedScriptHost.cpp, NativeScriptLanguageHost.cpp, BoltScriptHost.cpp).
 
 namespace Funke {
 
@@ -44,6 +45,11 @@ namespace Funke {
 				s_HostRebuildStarted = std::chrono::steady_clock::now();
 			}
 		}
+
+		// Counted for C#, native and self-compiling hosts alike.
+		uint64_t s_CompletedRebuilds = 0;
+		// Guards queued rebuilds: one that loads its library in the middle of a teardown would race it.
+		std::atomic<bool> s_TeardownInProgress{ false };
 
 		// The per-frame walks used to visit every ScriptComponent, and every entity holding a C# IComponent has one
 		// (an Inspector entry): 100k pooled entities cost ~25 ms a frame. They now walk cached lists of the entities
@@ -103,6 +109,11 @@ namespace Funke {
 			return nullptr;
 		}
 	}
+
+	ScriptSystemInternal::TeardownGuard::TeardownGuard() { s_TeardownInProgress.store(true, std::memory_order_release); }
+	ScriptSystemInternal::TeardownGuard::~TeardownGuard() { s_TeardownInProgress.store(false, std::memory_order_release); }
+	bool ScriptSystemInternal::IsTeardownInProgress() { return s_TeardownInProgress.load(std::memory_order_acquire); }
+	void ScriptSystemInternal::CountCompletedRebuild() { ++s_CompletedRebuilds; }
 
 	void BumpScriptListGeneration() { s_ScriptListGeneration.fetch_add(1, std::memory_order_relaxed); }
 	uint64_t GetScriptListGeneration() { return s_ScriptListGeneration.load(std::memory_order_relaxed); }
@@ -210,6 +221,24 @@ namespace Funke {
 		return false;
 	}
 
+	bool ScriptSystem::ReloadManagedAssemblies()
+	{
+		ScriptLanguageHost* host = ScriptHosts::Find(ScriptType::Managed);
+		return host && host->ReloadProgram();
+	}
+
+	bool ScriptSystem::IsScriptRebuildRunning() const
+	{
+		const ScriptLanguageHost* host = ScriptHosts::Find(ScriptType::Managed);
+		return host && host->GetRunningRebuildStart().has_value();
+	}
+
+	bool ScriptSystem::IsNativeRebuildRunning() const
+	{
+		const ScriptLanguageHost* host = ScriptHosts::Find(ScriptType::Native);
+		return host && host->GetRunningRebuildStart().has_value();
+	}
+
 	std::string ScriptSystem::GetLastRebuildOutput()
 	{
 		return ScriptHosts::RebuildErrors();
@@ -222,7 +251,7 @@ namespace Funke {
 
 	uint64_t ScriptSystem::GetCompletedRebuildCount()
 	{
-		return m_CompletedRebuildCount;
+		return s_CompletedRebuilds;
 	}
 
 	float ScriptSystem::GetActiveRebuildElapsedSeconds() const
@@ -319,7 +348,7 @@ namespace Funke {
 
 	void ScriptSystem::CreateScriptInstancesNow(Scene& scene, EntityHandle root)
 	{
-		if (!Application::GetIsPlaying() || m_TeardownInProgress
+		if (!Application::GetIsPlaying() || IsTeardownInProgress()
 			|| !scene.IsValid(root) || !scene.IsSystemEnabled<ScriptSystem>()) {
 			return;
 		}
@@ -482,7 +511,7 @@ namespace Funke {
 
 		if (s_HostRebuildFrame && *s_HostRebuildFrame != Time::GetFrameCount()) {
 			s_HostRebuildFrame.reset();
-			if (ScriptHosts::ReloadQueuedScripts()) ++m_CompletedRebuildCount;
+			if (ScriptHosts::ReloadQueuedScripts()) ++s_CompletedRebuilds;
 		}
 
 		for (ScriptLanguageHost* host : ScriptHosts::All()) host->FinishRebuilds(*this);

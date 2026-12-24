@@ -49,7 +49,11 @@ namespace Funke {
 
 		int ResolveAutoWorkerCount(int requested) {
 			if (requested > 0) {
+#if defined(__EMSCRIPTEN__)
+				return std::min(requested, 8);
+#else
 				return std::min(requested, 32);
+#endif
 			}
 
 			unsigned int hw = std::thread::hardware_concurrency();
@@ -59,6 +63,10 @@ namespace Funke {
 #if FUNKE_WITH_SCRIPTING
 			// Cap at hw-2: leaves headroom for the .NET ThreadPool (Funke.Jobs) and main thread on 4-core hosts.
 			autoCount = std::min(autoCount, static_cast<int>(hw) - 2);
+#endif
+#if defined(__EMSCRIPTEN__)
+			// The page starts a fixed number of Web Workers (PTHREAD_POOL_SIZE in the Web CMakeLists).
+			autoCount = std::min(autoCount, 8);
 #endif
 			if (autoCount < 2)  autoCount = 2;
 			if (autoCount > 16) autoCount = 16;

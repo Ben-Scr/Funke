@@ -29,6 +29,7 @@
 #include "Serialization/Path.hpp"
 #include "Scripting/ScriptSystem.hpp"
 #include "Scripting/BoltScriptHost.hpp"
+#include "Scripting/ScriptLanguageComponents.hpp"
 #include "Scripting/ScriptType.hpp"
 #include "Utils/Hash.hpp"
 #include "Utils/Process.hpp"
@@ -1136,7 +1137,8 @@ namespace Funke::GameBuilder {
 		}
 		std::vector<std::string> requiredFiles{ GetRuntimeExecutableFilename(), GetEngineRuntimeFilename(),
 			SDL3SharedLibraryFilename() };
-		if (result.Variant.find("-nocsharp") == std::string::npos) {
+		// Without the C# component no runtime profile has ScriptCore; CheckPrerequisites stops C# projects first.
+		if (installation.ManagedProjects && result.Variant.find("-nocsharp") == std::string::npos) {
 			requiredFiles.insert(requiredFiles.end(), { "Funke-ScriptCore.dll", "Funke-ScriptCore.runtimeconfig.json",
 				"Funke-ScriptCore.deps.json" });
 #if defined(FNK_PLATFORM_WINDOWS)
@@ -1624,6 +1626,13 @@ namespace Funke::GameBuilder {
 				FNK_ERROR_TAG("Build", "Project Assets directory not found at {}", c.Project->AssetsDirectory);
 				c.Fail("Project Assets missing");
 				return false;
+			}
+			for (const EngineModule language : { EngineModule::CSharp, EngineModule::Bolt }) {
+				if (const std::string problem = ScriptLanguageComponents::GetProjectProblem(*c.Project, language); !problem.empty()) {
+					FNK_ERROR_TAG("Build", "{}", problem);
+					c.Fail(problem);
+					return false;
+				}
 			}
 			c.HasNativeScripts = c.Project->HasNativeScriptSources();
 			c.Installation = FunkeProject::GetEngineInstallation();

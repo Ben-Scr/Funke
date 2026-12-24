@@ -64,6 +64,23 @@ Frame timing, geometry and active shaders describe the **last completed engine f
 
 `ProcessMemory` is set on Windows, Linux, Android, macOS and iOS; Web leaves it unset. Address-map and stack measurements have only a Windows implementation; other platforms leave those flags unset. **Always check `AvailableMetrics`/`Has(...)` for optional measurements**: an unavailable zero must not be presented as a successful measurement.
 
+## Memory by owner
+
+The console command `memory.report` (also `funke editor exec "memory.report"`) and `Funke::Diagnostics::CaptureMemoryReport()` in `Diagnostics/MemoryReport.hpp` list memory by owner. Each line names its source and what it leaves out. A domain nothing can measure says `unknown` with the reason; it never shows 0.
+
+| Domain | Windows | Linux | macOS, iOS | Android | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Process` | Working set, private commit | `VmRSS`, `RssAnon` + `VmSwap` | `resident_size`, `phys_footprint` | as Linux | unknown |
+| `NativeHeap` | `HeapSummary` over all process heaps | `mallinfo2` (glibc 2.33 or newer) | `malloc_zone_statistics` | `mallinfo` | unknown |
+| `TrackedNew` | Debug builds: `new` in `Funke-Engine.dll` | unknown | unknown | unknown | unknown |
+| `Arenas` | Frame and persistent arena, part of `NativeHeap` | same | same | same | same |
+| `Gpu` | Dawn's estimate for textures and buffers | same | same | same | unknown |
+| `ManagedHeap` | .NET garbage collector | same | Mono | Mono | Mono |
+
+The domains overlap and leave gaps (driver memory, thread stacks, mapped files, the .NET runtime itself). Do not add them up or subtract them from the process figure to find a leak. Compare the same domain between equal points of a repeated cycle.
+
+`NativeHeap` needs no replaced allocator and no special build, so it works in Release. It costs nothing until it is asked for. A build with a sanitizer or a preloaded allocator reports it as unknown. To find where memory was allocated, use the sanitizer build (premake `--sanitize` on Linux: AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer), a Tracy capture, or a Windows Debug build with `FUNKE_MEMORY_REPORT=1`. Measured results are in [Memory lifecycle verification](../Editor/Memory-Lifecycle-Verification.md).
+
 ## Loaded assets
 
 These are counts of successfully loaded cache entries, not the number of registered files or the sum of references. Invalid entries and pending font bakes are excluded. Cache unload/invalidation/clear is reflected at the next snapshot; repeated loads of the same cache key do not increase counts. Runtime-generated objects count where their manager owns a valid entry.

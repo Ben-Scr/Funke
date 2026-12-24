@@ -291,6 +291,8 @@ def publish_browser_app(sdk: DotnetWasmSdk, work_dir: Path, *, app_name: str, ma
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The browser SDK turns this on, which leaves keys such as "Arg_KeyNotFoundWithKey" in players' logs instead of error texts. -->
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <WasmBuildNative>true</WasmBuildNative>
     <RunAOTCompilation>false</RunAOTCompilation>
@@ -328,8 +330,11 @@ def publish_browser_app(sdk: DotnetWasmSdk, work_dir: Path, *, app_name: str, ma
     shutil.rmtree(publish_dir, ignore_errors=True)
     # The SDK does not recompile runtime.c when only its generated trampoline tables change, which would
     # leave the previous game's signatures in the binary.
-    for stale in (project_dir / "obj").glob("*/*/wasm"):
-        shutil.rmtree(stale, ignore_errors=True)
+    # Its converted assemblies are only compared by date: after switching trimDotnet or the SDK, an older library file
+    # would lose against the converted copy of the last build, and Mono stops with "class libraries are out of sync".
+    for folder in ("wasm", "webcil"):
+        for stale in (project_dir / "obj").glob(f"*/*/{folder}"):
+            shutil.rmtree(stale, ignore_errors=True)
     env = _dotnet_env(sdk)
     emit_log(f".NET {sdk.sdk_version} WebAssembly relink (Emscripten {sdk.emscripten_version})")
     run([str(sdk.dotnet), "publish", str(project_dir / "FunkeWebHost.csproj"), "-c", "Release",

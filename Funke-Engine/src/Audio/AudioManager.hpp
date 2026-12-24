@@ -84,15 +84,20 @@ namespace Funke {
 		using OneShotId = uint64_t;
 
 		// Deferred one-shots expire after 200 ms; overflow keeps the highest-priority, oldest requests.
-		static OneShotId PlayOneShot(const AudioHandle& audioHandle, float volume = 1.0f);
+		static OneShotId PlayOneShot(const AudioHandle& audioHandle, float volume = 1.0f, uint32_t bus = 0);
 		// From a world position: quieter with distance from the listener and panned to its side. Not started when it
 		// would be silent there (beyond MaxDistance with Linear rolloff).
 		static OneShotId PlayOneShotAt(const AudioHandle& audioHandle, const glm::vec3& position, float volume = 1.0f,
-			const AudioSpatialSettings& settings = {});
+			const AudioSpatialSettings& settings = {}, uint32_t bus = 0);
 		// Replaces the one-shot's own volume (not multiplied with the earlier one). False once it finished, was stopped,
 		// expired in the queue or its clip was unloaded.
 		static bool SetOneShotVolume(OneShotId id, float volume);
+		static bool SetOneShotBus(OneShotId id, uint32_t bus);
 		static bool StopOneShot(OneShotId id);
+		// Brings a playing source's sound to the bus of its component (AudioBuses).
+		static void UpdateSourceBus(const AudioSourceComponent& source);
+		// Playing and queued sounds of one bus continue on another.
+		static void MoveBus(uint32_t from, uint32_t to);
 		// Queued and playing ones, for the end of a play session.
 		static void StopAllOneShots();
 		// Queued or playing.
@@ -103,6 +108,8 @@ namespace Funke {
 		static const AudioListenerState& GetListener() { return s_Listener; }
 		// Brings a playing source's sound in line with the component: spatial on/off, settings, position.
 		static void UpdateSourceSpatial(const AudioSourceComponent& source);
+		// Moves the listener and every queued or playing spatial sound; use AudioUpdateSystem::ShiftOrigin.
+		static void ShiftOrigin(const glm::dvec3& delta);
 
 		struct SpatialSoundInfo {
 			std::string Name;
@@ -141,6 +148,7 @@ namespace Funke {
 			std::unique_ptr<AudioHrtf> Hrtf;
 			uint64_t HrtfEndFrame = 0;
 			OneShotId OneShot = 0;
+			uint32_t Bus = 0;
 			// Stopped by PauseAudioSource; the play cursor can still be 0 then.
 			bool Paused = false;
 		};
@@ -166,6 +174,7 @@ namespace Funke {
 			bool Spatial = false;
 			AudioSpatialSettings Settings;
 			OneShotId OneShot = 0;
+			uint32_t Bus = 0;
 
 			bool operator<(const SoundRequest& other) const {
 				return Priority == other.Priority ? RequestTime > other.RequestTime : Priority < other.Priority;
@@ -231,6 +240,7 @@ namespace Funke {
 		// spatial: the request's position and settings; null = a plain 2D one-shot.
 		static bool StartOneShotInstance(const SoundRequest& request);
 		static OneShotId RequestOneShot(SoundRequest request);
+		static void ApplyBus(SoundInstance& instance, uint32_t bus);
 		static void ApplySpatial(SoundInstance& instance, bool spatial, const AudioSpatialSettings& settings,
 			const glm::vec3& position, const glm::vec3& velocity);
 

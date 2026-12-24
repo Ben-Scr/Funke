@@ -14,6 +14,7 @@ with the wasm-tools workload: the engine is compiled with that SDK's Emscripten 
 
 from __future__ import annotations
 
+import dataclasses
 import glob
 import hashlib
 import json
@@ -138,6 +139,40 @@ def _flag(request: BuildRequest, name: str, default: bool) -> bool:
     return default if not value else value in ("1", "true", "yes")
 
 
+THREADS_DIR = "threads"
+_SCRIPT_TAG = re.compile(r"<script[^>]*\bsrc=\"?index\.js\"?[^>]*>\s*</script>")
+# Shared memory needs a cross-origin isolated page. Without it the same page starts the sequential player and says why.
+_THREAD_LOADER = """<script>
+    (() => {
+      const threads = self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
+      Module.funkeThreads = threads;
+      if (!threads) {
+        console.warn('Funke: jobs run sequentially: this page is not cross-origin isolated. Threads need HTTPS (or ' +
+          'localhost) and the headers "Cross-Origin-Opener-Policy: same-origin" and "Cross-Origin-Embedder-Policy: require-corp".');
+      }
+      const code = threads ? 'threads/' : '';
+      Module.locateFile = (path) => (path.endsWith('.data') ? '' : code) + path;
+      const script = document.createElement('script');
+      script.src = code + 'index.js';
+      script.onerror = () => Module.funkeReportError('The game code could not be loaded (' + script.src + ').');
+      document.body.appendChild(script);
+    })();
+  </script>"""
+
+
+def _add_threaded_player(site: Path, threaded: Path) -> None:
+    """Puts the pthread build next to the sequential one; the page picks the one the browser can run."""
+    if (threaded / "index.data").read_bytes() != (site / "index.data").read_bytes():
+        raise BuilderError("The threaded and the sequential Web build packed different content.")
+    page, count = _SCRIPT_TAG.subn(lambda _: _THREAD_LOADER, (site / "index.html").read_text(encoding="utf-8"))
+    if count != 1:
+        raise BuilderError("The Web page has no single index.js script tag to replace with the thread loader.")
+    (site / THREADS_DIR).mkdir()
+    for name in ("index.js", "index.wasm"):
+        shutil.copy2(threaded / name, site / THREADS_DIR / name)
+    (site / "index.html").write_text(page, encoding="utf-8")
+
+
 def _drop_stale_pch(build_dir: Path, cache_dir: Path) -> None:
     """Precompiled headers record the sysroot headers' timestamps, which CMake does not track; after
     Emscripten reinstalls its sysroot every PCH would fail with "has been modified"."""
@@ -162,6 +197,8 @@ def describe() -> dict:
                     "dotnetSdk": "path to a .NET 11+ SDK with wasm-tools, for C# games (defaults to <engine>/vendor/dotnet11)",
                     "debugSymbols": "true keeps DWARF debug info for browser debugging (makes the .wasm about 10x larger)",
                     "trimDotnet": "false ships the whole .NET library instead of only the parts the game's assemblies use (C# games)",
+                    "threads": "true also builds a player with worker threads for jobs and asset decoding (games without C#); "
+                               "it is used on cross-origin isolated pages, others run the sequential player",
                     "optimizeSize": "true compiles the engine with -Os: a smaller .wasm (about 15%) that runs somewhat slower",
                     "precompress": "true writes .br/.gz copies of the .NET files for servers that serve precompressed files (C# games)"},
     }
@@ -223,6 +260,12 @@ def _toolchain(emsdk: Path, ninja: Path) -> CMakeToolchain:
     )
 
 
+def _threaded(toolchain: CMakeToolchain) -> CMakeToolchain:
+    """Same compiler with pthreads: every object of a shared-memory module must be built with them."""
+    return dataclasses.replace(toolchain, key=toolchain.key + "-threads",
+                               configure_args=[*toolchain.configure_args, "-DCMAKE_C_FLAGS=-pthread", "-DCMAKE_CXX_FLAGS=-pthread"])
+
+
 def _build_emdawnwebgpu(engine_root: Path, toolchain: CMakeToolchain) -> Path:
     """Dawn's emdawnwebgpu_pkg (port file + webgpu headers) from the engine's Dawn checkout."""
     source = engine_root / "External" / "dawn"
@@ -256,6 +299,11 @@ def build(request: BuildRequest) -> Path:
         raise BuilderError("Ninja not found.")
     assemblies = _game_assemblies(request.content_dir)
     managed = bool(assemblies)
+    threads = _flag(request, "threads", False)
+    if threads and managed:
+        raise BuilderError("The Web build option 'threads' does not work for games with C# scripts: the engine needs the "
+                           "browser's main thread for WebGPU and input, and .NET's threaded runtime moves C# off it. "
+                           "Remove the option; jobs then run sequentially.")
     emsdk = None if managed else find_emsdk(request.engine_root, request.options.get("emsdk"))
     if not emsdk:
         emit_progress(0.02, "Checking the .NET WebAssembly SDK")
@@ -279,6 +327,8 @@ def build(request: BuildRequest) -> Path:
 
     emit_progress(0.05, "SDL3 for the Web")
     sdl3 = build_sdl3(request.engine_root, toolchain, shared=False)
+    threaded_toolchain = _threaded(toolchain) if threads else None
+    threaded_sdl3 = build_sdl3(request.engine_root, threaded_toolchain, shared=False) if threads else None
     emit_progress(0.15, "WebGPU (emdawnwebgpu)")
     pkg = _build_emdawnwebgpu(request.engine_root, toolchain)
 
@@ -310,8 +360,9 @@ def build(request: BuildRequest) -> Path:
         # Replaces CMake's -O3 (Release) / -O2 (RelWithDebInfo); measured -16% on dotnet.native.wasm.
         args += ["-DCMAKE_C_FLAGS_RELEASE=-Os -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELEASE=-Os -DNDEBUG",
                  "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-Os -g -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-Os -g -DNDEBUG"]
-    _drop_stale_pch(build_dir, Path(toolchain.env["EM_CACHE"]) if toolchain.env and toolchain.env.get("EM_CACHE")
-                    else emsdk / "upstream" / "emscripten" / "cache")
+    emscripten_cache = (Path(toolchain.env["EM_CACHE"]) if toolchain.env and toolchain.env.get("EM_CACHE")
+                        else emsdk / "upstream" / "emscripten" / "cache")
+    _drop_stale_pch(build_dir, emscripten_cache)
     if managed:
         return _build_managed(request, toolchain, cmake, build_dir, args, sdl3, port, sdk, dotnet_wasm,
                               mono_package, assemblies, work, native_packages.targets)
@@ -320,23 +371,35 @@ def build(request: BuildRequest) -> Path:
     shell.write_text((PACKAGE_ROOT / "Template" / "shell.html").read_text(encoding="utf-8")
                      .replace("@APP_NAME@", request.app_name.replace("<", "&lt;")), encoding="utf-8")
     args += [f"-DFUNKE_CONTENT_DIR={request.content_dir.as_posix()}", f"-DFUNKE_SHELL_FILE={shell.as_posix()}"]
-    run(toolchain.configure_command(cmake, PACKAGE_ROOT / "Native", build_dir, args), env=toolchain.env,
-        label="CMake configure (web)")
-    # The content is preloaded at link time; relink every build so asset changes are picked up.
-    for stale in build_dir.glob("index.*"):
-        stale.unlink()
-    run([str(cmake), "--build", str(build_dir), "--target", "index", "--parallel"], env=toolchain.env,
-        label="Compile engine (WebAssembly)")
+
+    def build_player(tools: CMakeToolchain, folder: Path, extra: list[str], label: str) -> None:
+        run(tools.configure_command(cmake, PACKAGE_ROOT / "Native", folder, args + extra), env=tools.env,
+            label=f"CMake configure ({label})")
+        # The content is preloaded at link time; relink every build so asset changes are picked up.
+        for stale in folder.glob("index.*"):
+            stale.unlink()
+        run([str(cmake), "--build", str(folder), "--target", "index", "--parallel"], env=tools.env,
+            label="Compile engine (WebAssembly)")
+        for suffix in (".html", ".js", ".wasm", ".data"):
+            if not (folder / f"index{suffix}").is_file():
+                raise BuilderError(f"Emscripten did not produce index{suffix}")
+
+    build_player(toolchain, build_dir, [], "web")
+    threaded_dir = build_dir.with_name(build_dir.name + "-threads")
+    if threads:
+        emit_progress(0.60, "Compiling the threaded engine")
+        _drop_stale_pch(threaded_dir, emscripten_cache)
+        build_player(threaded_toolchain, threaded_dir, [f"-DFUNKE_SDL3_DIR={threaded_sdl3.as_posix()}", "-DFUNKE_WEB_THREADS=ON"],
+                     "web, threads")
 
     emit_progress(0.92, "Packaging")
     site = request.output_dir / re.sub(r"[^A-Za-z0-9._-]", "_", request.app_name)
     shutil.rmtree(site, ignore_errors=True)
     site.mkdir(parents=True)
     for suffix in (".html", ".js", ".wasm", ".data"):
-        produced = build_dir / f"index{suffix}"
-        if not produced.is_file():
-            raise BuilderError(f"Emscripten did not produce index{suffix}")
-        shutil.copy2(produced, site / produced.name)
+        shutil.copy2(build_dir / f"index{suffix}", site / f"index{suffix}")
+    if threads:
+        _add_threaded_player(site, threaded_dir)
     emit_log(f"Web build: {site / 'index.html'} (serve the folder over http; file:// cannot load WebAssembly)")
     return site / "index.html"
 

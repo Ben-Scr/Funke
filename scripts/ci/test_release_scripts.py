@@ -41,7 +41,9 @@ FULL_SERIALIZER = REPO_ROOT / "Funke-Engine/src/Serialization/SceneSerializer.cp
 DATA_ASSET_MANAGER = REPO_ROOT / "Funke-Engine/src/Scripting/DataAssetManager.cpp"
 SCRIPT_SYSTEM = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptSystem.cpp"
 # The C# and native C++ hosts carry the build, watch and reload code ScriptSystem.cpp used to hold.
-SCRIPT_BUILT_IN_HOSTS = sorted((REPO_ROOT / "Funke-Engine/src/Scripting").glob("ScriptBuiltInHosts*.cpp"))
+SCRIPT_BUILT_IN_HOSTS = [REPO_ROOT / "Funke-Engine/src/Scripting" / name for name in (
+    "ManagedScriptHost.cpp", "NativeScriptLanguageHost.cpp", "NativeScriptBuild.cpp", "ScriptBuiltInHostsShared.cpp")]
+MANAGED_SCRIPT_RUNTIME = REPO_ROOT / "Funke-Engine/src/Scripting/ManagedScriptRuntime.cpp"
 SCRIPT_LANGUAGE_HOST = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptLanguageHost.cpp"
 BOLT_SCRIPT_HOST = REPO_ROOT / "Funke-Engine/src/Scripting/BoltScriptHost.cpp"
 SCRIPT_ENGINE_HEADER = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptEngine.hpp"
@@ -60,12 +62,13 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
         for tooling_source in (source, SCRIPT_SYSTEM.read_text(encoding="utf-8")):
             self.assertNotIn("kEnableHotReload", tooling_source)
             self.assertNotIn("#if FUNKE_WITH_EDITOR", tooling_source)
+        self.assertIn("const bool canCompile = managedScripting && ScriptEngine::IsInitialized();", source)
         self.assertIn(
-            "if (managedScripting && Application::IsEditor() && std::filesystem::exists(csproj))",
+            "if (canCompile && Application::IsEditor() && std::filesystem::exists(csproj))",
             source,
         )
         self.assertIn(
-            "if (managedScripting && Application::IsEditor() && std::filesystem::exists(sandboxCsproj))",
+            "if (canCompile && Application::IsEditor() && std::filesystem::exists(sandboxCsproj))",
             source,
         )
         self.assertEqual(
@@ -91,7 +94,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
 
     def test_managed_assembly_load_failure_is_observable(self) -> None:
         header = SCRIPT_ENGINE_HEADER.read_text(encoding="utf-8")
-        engine = SCRIPT_ENGINE_SOURCE.read_text(encoding="utf-8")
+        engine = MANAGED_SCRIPT_RUNTIME.read_text(encoding="utf-8") + SCRIPT_ENGINE_SOURCE.read_text(encoding="utf-8")
         system = script_built_in_host_source()
 
         self.assertIn("static bool LoadUserAssembly(const std::string& path);", header)
@@ -133,7 +136,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
         joined = joined.split("std::string ScriptHosts::RebuildErrors()", 1)[1].split("return errors;", 1)[0]
         self.assertIn("for (ScriptLanguageHost* host : All())", joined)
         self.assertIn("host->RebuildErrors()", joined)
-        for host_error in ("ScriptSystem::m_ManagedRebuildError", "ScriptSystem::m_NativeRebuildError"):
+        for host_error in ("m_ManagedRebuildError", "m_NativeRebuildError"):
             self.assertIn(f"std::string RebuildErrors() override {{ return {host_error}; }}", source)
         self.assertIn(
             "std::string RebuildErrors() override { return BoltScriptHost::RebuildErrors(); }",

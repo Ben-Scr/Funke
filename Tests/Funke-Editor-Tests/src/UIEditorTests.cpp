@@ -745,8 +745,14 @@ TEST_CASE("Custom effects reject moves outside the list and stop at the componen
 	CHECK(pp.CustomCount == pp.MaxCustomEffects);
 }
 
-#ifdef FNK_PLATFORM_WINDOWS
 #include "Editor/NativeFileDrag.hpp"
+
+TEST_CASE("UIEditor Linux asset drags offer percent-encoded file URIs") {
+	CHECK(Funke::NativeFileDrag::FormatUriList({ "/home/a/Fl\u00fcgel 100%#.png", "/b/c-d_e.f~" })
+		== "file:///home/a/Fl%C3%BCgel%20100%25%23.png\r\nfile:///b/c-d_e.f~\r\n");
+}
+
+#ifdef FNK_PLATFORM_WINDOWS
 
 TEST_CASE("UIEditor native asset drags offer a Unicode file list and a copy operation") {
 	using namespace Funke::NativeFileDrag;

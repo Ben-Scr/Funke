@@ -588,17 +588,18 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<byte*, int, ulong*, int, int> Ecb_Playback;
 
     // ── JobSystem (appended for binary compat) ──────────────────────
+    // The callbacks travel as void*: Mono on the Web cannot call through a signature that has function-pointer parameters.
     public delegate* unmanaged<
-        delegate* unmanaged<void*, void>,   // work(context)
+        void*,                              // delegate* unmanaged<void*, void> work(context)
         void*,                              // context
-        delegate* unmanaged<void*, void>,   // releaseContext(context) (called on Release)
+        void*,                              // delegate* unmanaged<void*, void> releaseContext(context) (called on Release)
         ulong> JobSystem_Enqueue;
 
     public delegate* unmanaged<
         int, int, int,                                 // begin, end, batchSize
-        delegate* unmanaged<void*, int, int, void>,    // work(context, lo, hi)
+        void*,                                         // delegate* unmanaged<void*, int, int, void> work(context, lo, hi)
         void*,                                         // context
-        delegate* unmanaged<void*, void>,              // releaseContext(context)
+        void*,                                         // delegate* unmanaged<void*, void> releaseContext(context)
         ulong> JobSystem_ParallelFor;
 
     public delegate* unmanaged<ulong, void> JobSystem_Wait;
@@ -1397,6 +1398,19 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong, ulong, float*, void> MaterialInstance_Set;
     public delegate* unmanaged<ulong, ulong, float*, int> MaterialInstance_Get;
     public delegate* unmanaged<ulong, ulong, void> MaterialInstance_Reset;
+    public delegate* unmanaged<uint, float, float, uint> AudioBus_Create;
+    public delegate* unmanaged<uint, uint, float, float, int> AudioBus_Configure;
+    public delegate* unmanaged<uint, int> AudioBus_Destroy;
+    public delegate* unmanaged<uint, int> AudioBus_IsValid;
+    public delegate* unmanaged<ulong, float, uint, ulong> Audio_PlayOneShotOnBus;
+    public delegate* unmanaged<ulong, uint, int> Audio_SetOneShotBus;
+    public delegate* unmanaged<ulong, uint, void> AudioSource_SetBus;
+    public delegate* unmanaged<ulong, uint> AudioSource_GetBus;
+    public delegate* unmanaged<uint, uint, void> AudioStream_SetBus;
+    public delegate* unmanaged<uint, uint> AudioStream_GetBus;
+    public delegate* unmanaged<double*, double*, double*, void> WorldOrigin_Get;
+    public delegate* unmanaged<uint> WorldOrigin_GetEpoch;
+    public delegate* unmanaged<double, double, double, int> WorldOrigin_Request;
 
 }
 

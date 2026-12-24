@@ -96,6 +96,19 @@ A Bolt-only project ran its script in the runtime with the Fast-JIT compiler and
 
 Native C++ scripts need neither module.
 
+### Installing a script language
+
+Both hosts are part of `Funke-Engine`; what an installation can leave out are the files a language needs beside it:
+
+| Language | Component | Where it comes from |
+| --- | --- | --- |
+| C# | `Funke-ScriptCore` for the editor, the SDK and the exported runtimes, `ScriptCompiler`, and the .NET 10 SDK | **C# scripting** in the Windows setup, on by default. The Linux and macOS packages always contain it |
+| Bolt | Bolt desktop SDK | [Bolt releases](https://github.com/Ben-Scr/Bolt-Language/releases), or `BOLT_SDK_ROOT` |
+
+Without a component, projects that do not use the language open, run and export as usual, and new projects are created without C#. A project that uses the missing language still opens: the editor says once what to install, scripts of that language do not run, and an export stops with the same message. Bolt counts as used only if `Assets` contains a `.bolt` file. C# counts as used while its module is on, which it is in projects from before the language modules; remove `Funke.Scripting.CSharp` under **Engine Modules** if such a project has no C#.
+
+`Funke-ScriptCore.runtimeconfig.json` records the engine version and interop layout it was built for (`Funke.EngineVersion`, `Funke.InteropLayout`). An engine of another version or layout refuses it before .NET starts and names both values. The Bolt compiler is refused when its host ABI differs.
+
 ## One world per entity
 
 2D and 3D world components remain mutually exclusive, including physics components owned by their separate modules. Rect Transform 2D conflicts with world renderers, cameras and physics but can coexist with either world transform for a [world-space UI canvas](World-Space-UI.md). Transform 2D and Transform 3D cannot coexist. Supported add/paste/command-buffer APIs enforce these rules. Legacy mixed data remains loadable with diagnostics and without creating an incompatible body.
@@ -120,24 +133,34 @@ The managed `NativeBindings` field order and signatures remain unchanged. Native
 
 | Host | Runs | Where |
 | --- | --- | --- |
-| C# | `ScriptType::Managed`, and scripts of unknown language whose class it has | `ScriptBuiltInHosts.cpp` |
+| C# | `ScriptType::Managed`, and scripts of unknown language whose class it has | `ManagedScriptHost.cpp`, runtime and assembly loading in `ManagedScriptRuntime.cpp` |
 | Bolt | `ScriptType::Bolt` | end of `BoltScriptHost.cpp` |
-| Native C++ | `ScriptType::Native`, and scripts of unknown language C# did not take | `ScriptBuiltInHosts.cpp` |
+| Native C++ | `ScriptType::Native`, and scripts of unknown language C# did not take | `NativeScriptLanguageHost.cpp`, CMake builds in `NativeScriptBuild.cpp` |
 
 A dispatch-style host such as Bolt keeps its own state per script and only implements `Dispatch`; the interface defaults cover it. C# and native C++ keep one object per `ScriptInstance` and also implement the instance hooks (`TryCreateInstance`, `OnInstanceCreated`, `SetInstanceEnabled`, `PrepareRemoval`, `CreateInstancesNow`), the scene hooks (`StartRuntime`, `StartProject`, `AwakeScene`, `TeardownScene`) and the rebuild hooks. The current scene for bindings is `ScriptContext`. A package can add a language with `ScriptHosts::Register` and remove it with `ScriptHosts::Unregister`.
 
-The split moved the C# and native code without changing it. On December 9, 2026 three probe projects logged every callback on the runtime built before the split and on the one after it, and the logs were identical: 81 lines for the C# lifecycle (awake, enable, start, update, disable, add and remove during play, instantiate, destroy, quit), 19 for 2D and 3D collisions and triggers, 10 for native C++ scripts. A changed C# script was recompiled, reloaded and run in the editor, and the editor built and loaded a native script library. Hot reload while Play mode is running was not exercised.
+The split moved the C# and native code without changing it. On December 9, 2026 three probe projects logged every callback on the runtime built before the split and on the one after it, and the logs were identical: 81 lines for the C# lifecycle (awake, enable, start, update, disable, add and remove during play, instantiate, destroy, quit), 19 for 2D and 3D collisions and triggers, 10 for native C++ scripts. A changed C# script was recompiled, reloaded and run in the editor, and the editor built and loaded a native script library. On December 23, 2026 the two hosts were separated and their state moved out of `ScriptSystem`; the same kind of comparison passed again, with projects that are now part of the repository (see below).
 
 `EngineModules.json` lists the languages under `scripting` with their compile guard and source list:
 
 | Language | Guard | Sources left out with the guard at 0 |
 | --- | --- | --- |
-| C# | `FUNKE_WITH_CSHARP` | `src/Scripting/DotNetHost.*`, and the engine links no `nethost` library |
+| C# | `FUNKE_WITH_CSHARP` | `src/Scripting/DotNetHost.*`, `ManagedScriptCompiler.cpp`, `ManagedScriptHost.cpp`, `ManagedScriptRuntime.cpp`, and the engine links no `nethost` library |
 | Bolt | `FUNKE_WITH_BOLT` | `src/Scripting/BoltScriptHost.*`, `src/Scripting/Bolt/**` and the embedded Bolt script library |
 
 Both guards default to `FUNKE_WITH_SCRIPTING`. `EngineModules::IsCompiled` reads them, so a project that enables a language the build lacks gets the usual `not_compiled` diagnostic. `EngineModules::IsScriptingModule` tells the two apart from the world modules. The .NET runtime starts only in `ScriptEngine::GetCoreEntryPoint`, and the Bolt compiler loads only in `BoltScriptHost`'s `CompilerAPI::Open`; both check `EngineModules::IsActive`. On Windows the engine delay-loads `nethost.dll`.
 
-`ScriptEngine` is still two things in one class: the C# callback table, and a facade the editor and the bindings use for scene and global systems, data assets and editor windows of every language. `ScriptBuiltInHosts.cpp` holds the C# and the native host together, and `ScriptSystem` keeps their state as static members. With `FUNKE_WITH_CSHARP=0` that code stays compiled and never starts a runtime.
+`ScriptEngine` is the facade the engine, the editor and the bindings use for scripts of every language: application, input and scene events, scene and global systems, data assets and editor windows. It asks `ScriptHosts` and, for C#, the callback table a running .NET runtime filled; without one the table is empty and those calls do nothing. Everything that boots .NET, loads or swaps the game assembly, or drives a C# instance is in the `ManagedScript*.cpp` files. A build with `FUNKE_WITH_CSHARP=0` leaves them out, and short stand-ins at the end of `ScriptEngine.cpp` answer the few calls the editor and the module loader make. Each host keeps its own state (watchers, build tasks, paths, errors); what both share is in `ScriptBuiltInHostsShared.cpp`.
+
+Three scripts check the hosts:
+
+```text
+python scripts/ci/script_host_lifecycle.py
+python scripts/ci/script_hot_reload.py
+python scripts/ci/script_host_matrix.py
+```
+
+The first runs one project per language from `Tests/Fixtures/ScriptHosts` in the runtime and compares every callback with the recorded order: 98 lines for C#, 78 for Bolt and 85 for native C++ (lifecycle, enable and disable, instantiate and destroy during play, systems, 2D and 3D contacts). The second edits a script while an editor plays it and waits until the new code runs without leaving Play mode. It turns off the editor preference that leaves Play mode on recompilation, which is on by default. The third builds the engine with and without each language, checks which sources each build compiles, and runs the part of the engine suite that holds without them; Windows CI runs it.
 
 Desktop builds select a host-less runtime with premake:
 
@@ -148,20 +171,22 @@ vendor\bin\premake5.exe --without-csharp --without-bolt vs2022
 
 The workspace id appends `-nocsharp` and `-nobolt` to the world part, for example `variant-v2-all-nobolt` or `variant-v2-2d-nocsharp-nobolt`; existing ids are unchanged. The editor always builds with both languages; desktop exports ask for the variant that matches the project (since December 13, 2026).
 
-**Measured on December 9, 2026** (Windows x64 Release, all four world modules, `Funke-Engine.dll`):
+**Measured on December 23, 2026** (Release, all four world modules):
 
-| Hosts compiled in | Engine DLL | Checked by running |
-| --- | --- | --- |
-| C# and Bolt | 23.35 MB | full test suites and the three test projects |
-| Bolt only (`--without-csharp`) | 23.33 MB | Bolt-only project ran its script; the DLL no longer references `nethost.dll` |
-| C# only (`--without-bolt`) | 21.37 MB | .NET runtime started; a Bolt script did not run |
-| Neither | 21.35 MB | an empty project and a script project started without either runtime |
+| Hosts compiled in | Windows x64 `Funke-Engine.dll` | Web: engine wasm | Web: whole export |
+| --- | --- | --- | --- |
+| C# and Bolt | 25.50 MB | not measured | not measured |
+| Bolt only | 25.38 MB | 14.6 MB | 15.7 MB |
+| C# only | 23.51 MB | 15.7 MB, includes Mono | 22.2 MB |
+| Neither | 23.40 MB | 11.2 MB | 12.4 MB |
 
-The table was measured before the script system was split into scheduler and hosts; the split added about 30 KB to each build (21.40 MB without Bolt, 21.38 MB without both).
+The Web columns are sizes before the server compresses them, from the same empty project with one script of the language. Sizes of an iOS build without the hosts are not measured; that needs a Mac.
 
-A project that enables a language the runtime lacks logs `Engine module '...' is not compiled into this engine` at startup. Leaving out the C# host saves almost nothing in the engine itself, because the binding layer is shared with Bolt and native scripts; the saving for C# is the runtime that is not shipped. The engine and editor suites run only against the full build.
+A project that enables a language the runtime lacks logs `Engine module '...' is not compiled into this engine` at startup. Leaving out the C# host saves only about 0.1 MB in the desktop engine, because the binding layer is shared with Bolt and native scripts; the saving for C# is the runtime that is not shipped. The complete engine and editor suites run only against the full build; the host matrix runs the part that holds without a language.
 
-On Android the same empty project built without either host (arm64 Release) had a 24.7 MB `libmain.so` and a 13.9 MB APK, against 27.3 MB and 14.7 MB with the Bolt host compiled in and C# already off. It started on a Pixel 9a. No Web or iOS build was measured.
+On Android the same empty project built without either host (arm64 Release) had a 24.7 MB `libmain.so` and a 13.9 MB APK, against 27.3 MB and 14.7 MB with the Bolt host compiled in and C# already off. It started on a Pixel 9a.
+
+`Scripting/ScriptLanguageComponents.cpp` answers whether an installation can run a language and what to install; the editor, the exporter and the C# host ask it. The hosts are not separate packages on purpose. They use engine internals that are not exported, and as DLLs of their own they would take 0.1 MB (C#) and 2 MB (Bolt) out of the engine while adding two binaries that must match it exactly. Publishing them in the package registry is worth another look once the C# binding table is generated from a single description and the host interface has stayed the same over several releases. Neither is the case: the interop layout went from 67 on December 9 to 88 on December 23, 2026.
 
 CMake takes `funke_add_engine(... SCRIPTING csharp bolt)`, or `SCRIPTING none`; without the argument it reads the cache variable `FUNKE_SCRIPT_LANGUAGES`. Platform builders pass that variable from the build request through `BuildRequest.cmake_module_args()`, and `modules_key` gives a build without a language its own cache.
 

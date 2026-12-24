@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Project/EngineSdk.hpp"
 #include "Project/FunkeProject.hpp"
 #if FUNKE_WITH_SCRIPTING
 #include "Scripting/ScriptLanguageHost.hpp"
@@ -1642,7 +1643,10 @@ namespace Funke {
 			if (!project.WriteManagedDefinesProps()) {
 				return fail("Could not write managed IntelliSense definitions");
 			}
-			if (File::Exists(project.CsprojPath)
+			// Without the C# component the project still opens; ScriptLanguageComponents says what to install.
+			const auto installation = FunkeProject::GetEngineInstallation();
+			const bool managedInstalled = !installation.IsValid() || installation.ManagedProjects;
+			if (managedInstalled && File::Exists(project.CsprojPath)
 				&& File::ReadAllText(project.CsprojPath).find("Funke-ScriptCore") != std::string::npos
 				&& !ConfigurePackages(project, &toolingError))
 			{

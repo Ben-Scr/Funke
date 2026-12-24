@@ -1,0 +1,1 @@
+- `scripts\dev\Test.ps1 -Suite CSharp -Filter "*Name*"` accepts the same wildcards as the native suites, and a filter that matches no C# test now fails instead of reporting ok.

@@ -101,9 +101,17 @@ internal static unsafe class JobNativeDispatch
         else
         {
             // Native owns the context even when registration fails and the guarded binding returns zero.
-            id = parallel
-                ? bindings.JobSystem_ParallelFor(begin, end, batchSize, &JobRangeEntrypoint, ptr, &ReleaseContext)
-                : bindings.JobSystem_Enqueue(&JobEntrypoint, ptr, &ReleaseContext);
+            delegate* unmanaged<void*, void> release = &ReleaseContext;
+            if (parallel)
+            {
+                delegate* unmanaged<void*, int, int, void> run = &JobRangeEntrypoint;
+                id = bindings.JobSystem_ParallelFor(begin, end, batchSize, run, ptr, release);
+            }
+            else
+            {
+                delegate* unmanaged<void*, void> run = &JobEntrypoint;
+                id = bindings.JobSystem_Enqueue(run, ptr, release);
+            }
             if (id == 0)
             {
                 var failed = new NativeJobState();

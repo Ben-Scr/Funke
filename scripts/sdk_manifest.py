@@ -104,9 +104,9 @@ def require_directory(root: Path, relative: str) -> None:
         raise ValueError(f"SDK directory missing: {relative}")
 
 
-def validate_runtime(sdk: Path, relative: str, platform: str, *, variant: str = "") -> None:
+def validate_runtime(sdk: Path, relative: str, platform: str, *, variant: str = "", managed: bool = True) -> None:
     runtime = contained_path(sdk, relative)
-    managed = "-nocsharp" not in variant
+    managed = managed and "-nocsharp" not in variant
     for name in (*PLATFORMS[platform], *SCRIPT_CORE_FILES):
         if not managed and (name in SCRIPT_CORE_FILES or name == "nethost.dll"):
             continue
@@ -117,7 +117,8 @@ def validate_runtime(sdk: Path, relative: str, platform: str, *, variant: str = 
 
 
 def validate_sdk(sdk: Path, *, require_runtimes: bool = True, require_binary: bool = False,
-                 require_templates: bool = True) -> dict:
+                 require_templates: bool = True, require_managed: bool = True) -> dict:
+    """require_managed=False: the C# files are staged elsewhere, as an installer component of their own."""
     require_file(sdk, MANIFEST)
     manifest = json.loads((sdk / MANIFEST).read_text(encoding="utf-8-sig"))
     if not isinstance(manifest, dict) or type(manifest.get("schemaVersion")) is not int or manifest["schemaVersion"] != 1:
@@ -142,7 +143,7 @@ def validate_sdk(sdk: Path, *, require_runtimes: bool = True, require_binary: bo
         raise ValueError("Standalone SDK requires Development and Release runtimes")
     runtime_paths = []
     for configuration, relative in runtimes.items():
-        validate_runtime(sdk, relative, platform)
+        validate_runtime(sdk, relative, platform, managed=require_managed)
         if configuration == "Release" and any((sdk / relative / name).exists() for name in
                                                ("Tracy.dll", "libTracy.so", "libTracy.dylib")):
             raise ValueError("Release runtime contains a development profiler library")
@@ -158,8 +159,8 @@ def validate_sdk(sdk: Path, *, require_runtimes: bool = True, require_binary: bo
         for configuration, relative in configurations.items():
             if configuration not in ("Development", "Release", "Debug"):
                 raise ValueError("Invalid SDK runtime variant configuration")
-            validate_runtime(sdk, relative, platform, variant=variant)
-    for name in SCRIPT_CORE_FILES:
+            validate_runtime(sdk, relative, platform, variant=variant, managed=require_managed)
+    for name in SCRIPT_CORE_FILES if require_managed else ():
         require_file(sdk, "Funke-ScriptCore/" + name)
     if require_templates:
         require_directory(sdk, "templates")

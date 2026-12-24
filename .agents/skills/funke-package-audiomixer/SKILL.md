@@ -7,13 +7,13 @@ description: "Use the Funke.AudioMixer package from C#: volume groups such as Ma
 
 ## Install and state
 
-- Published 1.1.1; source 1.1.2 fixes slider and toggle binding in both directions. The API below is the same in both.
+- Published 1.1.1; source 1.3.0. Low-pass, `GetBus` and layouts need the source version and an engine with `AudioBus`; the rest is the same in both.
 - C# only, namespace `Funke.AudioMixer`. No module needed. See `funke-packages-guide` for installing and checking.
 - The static class is `AudioMixer`, inside the namespace of the same name. After `using Funke.AudioMixer;` write `AudioMixer.SetVolume(...)`.
 
 ## Model
 
-Groups form a tree. Built in: `Master`, with children `Music` and `SFX`. The loudness of a sound is its own level times the effective volume of its group, which is the group volume times every parent volume, and 0 while the group or any parent is muted. The package does this by writing `AudioSource.Volume` and `AudioStream.Volume`; it is not a DSP mixer.
+Groups form a tree. Built in: `Master`, with children `Music` and `SFX`. The loudness of a sound is its own level times the effective volume of its group, which is the group volume times every parent volume, and 0 while the group or any parent is muted. Since 1.3.0 every group is a bus of the native audio engine (`AudioBus`) and can carry a low-pass; earlier versions wrote `AudioSource.Volume`.
 
 Group names are strings. Use the constants `AudioMixer.Master`, `AudioMixer.Music`, `AudioMixer.Sfx` (value `"SFX"`). An unknown name throws `ArgumentException`.
 
@@ -27,6 +27,9 @@ Group names are strings. Use the constants `AudioMixer.Master`, `AudioMixer.Musi
 | `GetVolumeDecibels(group)`, `SetVolumeDecibels(group, decibels)` | -80 dB and below is silence |
 | `GetEffectiveVolume(group)` | with parents and mutes applied |
 | `IsMuted(group)`, `SetMuted(group, muted)` | mute keeps the volume value |
+| `GetLowPass(group)`, `SetLowPass(group, hertz)` | muffles the group and its children above that frequency, 0 = off; not saved with the volumes |
+| `GetBus(group)` | the native `AudioBus`, for sounds you start yourself |
+| `SaveLayout()`, `LoadLayout(json)` | groups, parents, volumes, mutes and low-pass as versioned JSON; damaged or newer text throws `FormatException` |
 | `FadeVolume(group, target, seconds)` | unscaled time, runs while the game is paused, not saved |
 | `DefineSnapshot(name, params (string Group, float Volume)[] volumes)` | named set of group volumes |
 | `TransitionTo(snapshot, seconds = 0.5f)` | fades to a snapshot |
@@ -110,8 +113,8 @@ public class AudioSettings : EntityScript
 ## Rules
 
 - Attach every `AudioSource` that should obey the settings. A source that was never attached plays at its own `Volume` and ignores all groups.
-- After `Attach`, do not write `AudioSource.Volume` directly: the next mixer change overwrites it. Use `AudioMixer.SetSourceVolume`. On a source that is not attached, `SetSourceVolume` just sets `Volume`.
-- `PlayOneShot` reads the group level once, when the sound starts. A fade or mute after that does not change a one-shot that is already playing. Nothing plays when the level is 0.
+- After `Attach`, `AudioSource.Volume` stays the source's own level and may be written directly (published 1.1.1 overwrites it: use `AudioMixer.SetSourceVolume` there, which works in both).
+- A one-shot follows its group while it plays (1.2.0 and later; 1.1.1 reads the level once). Nothing starts while the level is 0.
 - `BindSlider` sets the slider's `MinValue` to 0 and `MaxValue` to 1 itself. A bound slider also moves during fades and snapshot transitions.
 - Call the unbind action in `OnDestroy`. Calling it twice is safe.
 - Saved values load on first use of the class. `AddGroup` for own groups must run before their saved volume matters, typically in the first scene's `OnStart` or a `GlobalSystem`.
@@ -123,11 +126,11 @@ public class AudioSettings : EntityScript
 
 ## Limits
 
-- No effects: no reverb, filters, compression, equalizer or sidechain. Volume and mute only.
+- One effect: a low-pass per group. No reverb, compression, equalizer or sidechain.
 - No per-group pitch or pan.
 - No automatic routing by component, tag or scene data. Routing is one `Attach` call per source in code; nothing is stored on the `AudioSource` in the scene.
 - No removal or renaming of groups.
-- Snapshots hold volumes only, not mutes.
+- Snapshots hold volumes only, not mutes or filters.
 - No spatial settings. 3D sound is set on the `AudioSource` itself, see `funke-script-visuals`.
 - The editor window type `AudioMixerWindow` is for the editor only.
 

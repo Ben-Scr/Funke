@@ -74,6 +74,8 @@ english.Core=Funke Launcher and Editor (required)
 german.Core=Funke Launcher und Editor (erforderlich)
 english.Templates=Project templates (2D and 3D)
 german.Templates=Projektvorlagen (2D und 3D)
+english.CSharp=C# scripting (installs the .NET 10 SDK if needed)
+german.CSharp=C#-Scripting (installiert bei Bedarf das .NET 10 SDK)
 english.CLI=Command-line tools
 german.CLI=Werkzeuge für die Kommandozeile
 english.OptionalPackages=Additional packages
@@ -110,6 +112,7 @@ Name: "custom"; Description: "{cm:Custom}"; Flags: iscustom
 
 [Components]
 Name: "core"; Description: "{cm:Core}"; Types: recommended full custom; Flags: fixed
+Name: "csharp"; Description: "{cm:CSharp}"; Types: recommended full
 Name: "templates"; Description: "{cm:Templates}"; Types: recommended full
 Name: "cli"; Description: "{cm:CLI}"; Types: full
 #include PayloadDir + "\Components.iss"
@@ -122,6 +125,7 @@ Source: "{#PayloadDir}\Prerequisites\vc_redist.x64.exe"; Flags: dontcopy
 Source: "{#PayloadDir}\Prerequisites\vc_redist.x86.exe"; Flags: dontcopy
 Source: "{#PayloadDir}\Prerequisites\dotnet-sdk.exe"; Flags: dontcopy
 Source: "{#PayloadDir}\Core\*"; DestDir: "{app}"; Components: core; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\CSharp\*"; DestDir: "{app}"; Components: csharp; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\Templates\*"; DestDir: "{app}"; Components: templates; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\CLI\*"; DestDir: "{app}"; Components: cli; Flags: ignoreversion recursesubdirs createallsubdirs
 #include PayloadDir + "\Files.iss"
@@ -237,7 +241,7 @@ begin
     Result := InstallPrerequisite('vc_redist.x86.exe', 'Microsoft Visual C++ Runtime (x86)');
     if Result <> '' then Exit;
   end;
-  if not HasDotNet10SDK then begin
+  if WizardIsComponentSelected('csharp') and not HasDotNet10SDK then begin
     Result := InstallPrerequisite('dotnet-sdk.exe', 'Microsoft .NET 10 SDK');
     if Result <> '' then Exit;
   end;
@@ -245,7 +249,7 @@ begin
     Result := FmtMessage(CustomMessage('PrerequisiteUnavailable'), ['Microsoft Visual C++ Runtime (x64)'])
   else if not HasVisualCppRuntime(HKLM32, 'x86') then
     Result := FmtMessage(CustomMessage('PrerequisiteUnavailable'), ['Microsoft Visual C++ Runtime (x86)'])
-  else if not HasDotNet10SDK then
+  else if WizardIsComponentSelected('csharp') and not HasDotNet10SDK then
     Result := FmtMessage(CustomMessage('PrerequisiteUnavailable'), ['Microsoft .NET 10 SDK']);
   if Result <> '' then begin
     if PrerequisiteRestartRequired then begin
@@ -254,6 +258,7 @@ begin
     end;
     Exit;
   end;
+  if not WizardIsComponentSelected('csharp') then Exit;
   SetEnvironmentVariable('PATH', DotNetDirectory + ';' + GetEnv('PATH'));
   SetEnvironmentVariable('DOTNET_ROOT_X64', DotNetDirectory);
 end;
@@ -281,8 +286,10 @@ function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoType
 begin
   Result := MemoDirInfo + NewLine + NewLine + MemoComponentsInfo;
   if MemoTasksInfo <> '' then Result := Result + NewLine + NewLine + MemoTasksInfo;
-  Result := Result + NewLine + NewLine + CustomMessage('Prerequisites') + NewLine +
-    Space + PrerequisiteStatus('Microsoft .NET 10 SDK', HasDotNet10SDK) + NewLine +
+  Result := Result + NewLine + NewLine + CustomMessage('Prerequisites') + NewLine;
+  if WizardIsComponentSelected('csharp') then
+    Result := Result + Space + PrerequisiteStatus('Microsoft .NET 10 SDK', HasDotNet10SDK) + NewLine;
+  Result := Result +
     Space + PrerequisiteStatus('Microsoft Visual C++ Runtime (x64)', HasVisualCppRuntime(HKLM64, 'x64')) + NewLine +
     Space + PrerequisiteStatus('Microsoft Visual C++ Runtime (x86)', HasVisualCppRuntime(HKLM32, 'x86')) +
     NewLine + NewLine + CustomMessage('PrerequisiteNotice');

@@ -140,6 +140,17 @@ In Debug, `Initialize()` binds the global arenas to the calling thread. Calls fr
 
 ---
 
+## Platforms without worker threads
+
+`JobSystem.IsParallel` (C++ `JobSystem::IsParallel()`) says whether jobs can run next to the calling thread. It is `false` in Web builds, except for games without C# that were exported with [worker threads](../Editor/Platform-Packages.md#worker-threads) and run on a cross-origin isolated page.
+
+Without workers every job runs immediately on the thread that schedules it. The handle is already complete when `Schedule` returns, and dependencies, `CombineDependencies`, nested loops, cancellation and exceptions behave as with workers. Two things follow:
+
+- Long work blocks the frame. Split it over several frames, for example in a coroutine, when `IsParallel` is `false`.
+- Never wait in a job for something that only happens later on the main thread.
+
+---
+
 ## Summary
 
 - The job system runs independent work across **worker threads**.

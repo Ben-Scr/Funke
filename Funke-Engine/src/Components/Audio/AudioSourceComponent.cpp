@@ -57,6 +57,11 @@ namespace Funke {
 		}
 	}
 
+	void AudioSourceComponent::SetBus(uint32_t bus) {
+		m_Bus = bus;
+		AudioManager::UpdateSourceBus(*this);
+	}
+
 	void AudioSourceComponent::SetPitch(float pitch) {
 		m_Pitch = Max(0.01f, pitch);
 

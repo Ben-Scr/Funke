@@ -11,7 +11,9 @@
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
+#include "Audio/AudioBuses.hpp"
 #include "Audio/AudioManager.hpp"
+#include "Audio/AudioStreams.hpp"
 #include "Graphics/TextureManager.hpp"
 #include "Graphics/Text/FontManager.hpp"
 #include "Graphics/Gizmo.hpp"
@@ -172,6 +174,20 @@ namespace Funke {
 		return AudioManager::IsOneShotActive(oneShotId) ? 1 : 0;
 	}
 
+	static uint32_t Funke_AudioBus_Create(uint32_t parent, float volume, float lowPassHz) { return AudioBuses::Create(parent, { volume, lowPassHz }); }
+	static int Funke_AudioBus_Configure(uint32_t bus, uint32_t parent, float volume, float lowPassHz) { return AudioBuses::Configure(bus, parent, { volume, lowPassHz }) ? 1 : 0; }
+	static int Funke_AudioBus_Destroy(uint32_t bus) { return AudioBuses::Destroy(bus) ? 1 : 0; }
+	static int Funke_AudioBus_IsValid(uint32_t bus) { return AudioBuses::IsValid(bus) ? 1 : 0; }
+	static uint64_t Funke_Audio_PlayOneShotOnBus(uint64_t assetId, float volume, uint32_t bus) {
+		const AudioHandle handle = AudioManager::LoadAudioByUUID(assetId);
+		return handle.IsValid() ? AudioManager::PlayOneShot(handle, volume, bus) : 0;
+	}
+	static int Funke_Audio_SetOneShotBus(uint64_t oneShotId, uint32_t bus) { return AudioManager::SetOneShotBus(oneShotId, bus) ? 1 : 0; }
+	static void Funke_AudioSource_SetBus(uint64_t entityID, uint32_t bus) { GET_COMPONENT(AudioSourceComponent, entityID, ); comp.SetBus(bus); }
+	static uint32_t Funke_AudioSource_GetBus(uint64_t entityID) { GET_COMPONENT(AudioSourceComponent, entityID, 0); return comp.GetBus(); }
+	static void Funke_AudioStream_SetBus(uint32_t stream, uint32_t bus) { AudioStreams::SetBus(stream, bus); }
+	static uint32_t Funke_AudioStream_GetBus(uint32_t stream) { return AudioStreams::GetBus(stream); }
+
 	// ── AudioSource ─────────────────────────────────────────────────────
 
 	static void Funke_AudioSource_Play(uint64_t entityID) {
@@ -225,7 +241,7 @@ namespace Funke {
 		}
 	}
 
-	// values: x, y, z, volume, minDistance, maxDistance, rolloff, panning, dopplerLevel, hrtf (0/1)
+	// values: x, y, z, volume, minDistance, maxDistance, rolloff, panning, dopplerLevel, hrtf (0/1), bus
 	static uint64_t Funke_Audio_PlayOneShotAt(uint64_t assetId, const float* values, int count) {
 		if (!values || count < 3) return 0;
 		const AudioHandle audio = AudioManager::LoadAudioByUUID(assetId);
@@ -238,7 +254,9 @@ namespace Funke {
 		if (count > 7) s.Panning = values[7];
 		if (count > 8) s.DopplerLevel = values[8];
 		if (count > 9) s.Hrtf = values[9] != 0.0f;
-		return AudioManager::PlayOneShotAt(audio, glm::vec3(values[0], values[1], values[2]), std::max(volume, 0.0f), s);
+		// A float holds bus ids exactly up to 16 million.
+		const uint32_t bus = count > 10 && values[10] > 0.0f ? static_cast<uint32_t>(values[10]) : 0;
+		return AudioManager::PlayOneShotAt(audio, glm::vec3(values[0], values[1], values[2]), std::max(volume, 0.0f), s, bus);
 	}
 
 	static uint64_t Funke_AudioSource_GetAudio(uint64_t entityID)
@@ -339,6 +357,16 @@ namespace Funke {
 		b.Audio_SetOneShotVolume = FNK_GUARDED_BINDING(Funke_Audio_SetOneShotVolume);
 		b.Audio_StopOneShot = FNK_GUARDED_BINDING(Funke_Audio_StopOneShot);
 		b.Audio_IsOneShotActive = FNK_GUARDED_BINDING(Funke_Audio_IsOneShotActive);
+		b.AudioBus_Create = FNK_GUARDED_BINDING(Funke_AudioBus_Create);
+		b.AudioBus_Configure = FNK_GUARDED_BINDING(Funke_AudioBus_Configure);
+		b.AudioBus_Destroy = FNK_GUARDED_BINDING(Funke_AudioBus_Destroy);
+		b.AudioBus_IsValid = FNK_GUARDED_BINDING(Funke_AudioBus_IsValid);
+		b.Audio_PlayOneShotOnBus = FNK_GUARDED_BINDING(Funke_Audio_PlayOneShotOnBus);
+		b.Audio_SetOneShotBus = FNK_GUARDED_BINDING(Funke_Audio_SetOneShotBus);
+		b.AudioSource_SetBus = FNK_GUARDED_BINDING(Funke_AudioSource_SetBus);
+		b.AudioSource_GetBus = FNK_GUARDED_BINDING(Funke_AudioSource_GetBus);
+		b.AudioStream_SetBus = FNK_GUARDED_BINDING(Funke_AudioStream_SetBus);
+		b.AudioStream_GetBus = FNK_GUARDED_BINDING(Funke_AudioStream_GetBus);
 		b.Font_LoadAsset = FNK_GUARDED_BINDING(Funke_Font_LoadAsset);
 
 

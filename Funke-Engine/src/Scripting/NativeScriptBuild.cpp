@@ -1,28 +1,16 @@
 #include "pch.hpp"
 #include "Scripting/ScriptSystem.hpp"
-#include "Scripting/ScriptBuiltInHostsInternal.hpp"
-#include "Project/NativeScriptSources.hpp"
-#include "Scripting/ScriptSystemInternal.hpp"
-#include "Scripting/ScriptEngine.hpp"
-#include "Scripting/ManagedScriptCompiler.hpp"
-#include "Core/EngineModules.hpp"
-#include "Core/Log.hpp"
-#include "Core/Application.hpp"
-#include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
-#include "Project/FunkeBuildProfile.hpp"
-#include "Project/FunkeProject.hpp"
-#include "Project/ProjectManager.hpp"
+#include "Utils/Process.hpp"
+
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
-#include <cctype>
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include <string>
-#include "Core/Platform.hpp"
-#include "Utils/StringHelper.hpp"
+#include <thread>
 
 #if defined(FNK_PLATFORM_WINDOWS)
 #define WIN32_LEAN_AND_MEAN
@@ -33,34 +21,7 @@
 #endif
 
 namespace Funke {
-	using namespace ScriptSystemInternal;
-
-	namespace ScriptSystemInternal {
-		std::filesystem::path NormalizeNativePath(std::filesystem::path path)
-		{
-			std::error_code ec;
-			if (std::filesystem::exists(path)) {
-				const std::filesystem::path canonicalPath = std::filesystem::weakly_canonical(path, ec);
-				if (!ec) {
-					return canonicalPath;
-				}
-			}
-
-			return path.lexically_normal();
-		}
-
-		bool IsTaskRunning(const std::shared_ptr<ScriptSystemProcessTaskState>& task)
-		{
-			return task && !task->Completed.load(std::memory_order_acquire);
-		}
-	}
-
 	namespace {
-		std::string GetActiveNativeBuildConfig()
-		{
-			return FunkeProject::GetActiveBuildConfiguration();
-		}
-
 		std::string TrimWhitespace(std::string value)
 		{
 			const auto first = std::find_if_not(value.begin(), value.end(), [](unsigned char ch) {
@@ -234,8 +195,6 @@ namespace Funke {
 		}
 #endif
 
-		using ScriptProcessTasks::LaunchTask;
-
 		bool NativeBuildNeedsConfigure(const std::filesystem::path& nativeProjectDirectory, const std::filesystem::path& buildDirectory)
 		{
 			std::error_code ec;
@@ -256,114 +215,6 @@ namespace Funke {
 			}
 			return false;
 		}
-	}
-
-	void ScriptSystem::PollScriptDefines()
-	{
-		if (!Application::IsEditor() || m_SandboxProjectPath.empty() || m_RebuildTask) return;
-		const auto now = std::chrono::steady_clock::now();
-		if (now - m_LastDefinesPoll < std::chrono::seconds(1)) return;
-		m_LastDefinesPoll = now;
-		const FunkeProject* project = ProjectManager::GetCurrentProject();
-		if (!project) return;
-		const std::string defines = FunkeProject::BuildManagedDefineConstants("FUNKE_EDITOR");
-		if (defines == m_ScriptDefines) return;
-
-		// IntelliSense follows too; a profile edited in the Build Profiles panel does not save project.json.
-		(void)project->WriteManagedDefinesProps();
-		const FunkeProject::EditorScriptTarget target = project->GetEditorScriptTarget();
-		FNK_INFO_TAG("ScriptSystem", "C# defines changed: scripts now compile as {}{}.",
-			FunkeBuildProfile::PlatformDisplayName(target.Platform),
-			target.ProfileName.empty() ? std::string() : " (build profile '" + target.ProfileName + "')");
-		RebuildAndReloadScripts();
-	}
-
-	void ScriptSystem::RebuildAndReloadScripts(const std::vector<std::string>* changedPaths)
-	{
-		// Drop rebuilds during shutdown — late watcher events would lock the .dll mid-teardown.
-		if (Application::IsShuttingDown()) {
-			m_RebuildQueued = false;
-			return;
-		}
-		if (changedPaths) {
-			m_ManagedChangedPaths.insert(m_ManagedChangedPaths.end(), changedPaths->begin(), changedPaths->end());
-		}
-		else {
-			m_ManagedSourceRescanRequired = true;
-		}
-		if (m_RebuildTask) {
-			m_RebuildQueued = true;
-			return;
-		}
-		if (m_SandboxProjectPath.empty()) {
-			m_RebuildQueued = false;
-			if (ProjectManager::GetCurrentProject()) {
-				m_ManagedRebuildError.clear();
-				return;
-			}
-			m_ManagedRebuildError = "Cannot rebuild C# scripts: managed project path is not configured.";
-			FNK_ERROR_TAG("ScriptSystem", "Cannot rebuild C# scripts: managed project path is not configured.");
-			return;
-		}
-
-		FNK_INFO_TAG("ScriptSystem", "Rebuilding C# scripts...");
-		m_ManagedRebuildError.clear();
-		const std::string sandboxProjectPath = m_SandboxProjectPath;
-		// Snapshot FunkeProject statics on the main thread so the worker
-		// can't race with a project reload that mutates them mid-build (M9).
-		const std::string buildConfig = FunkeProject::GetActiveBuildConfiguration();
-		if (FunkeProject* project = ProjectManager::GetCurrentProject()) {
-			m_ManagedBuildOutputPath = project->GetUserAssemblyOutputPath(buildConfig);
-		}
-		else {
-			m_ManagedBuildOutputPath = m_UserAssemblyPath;
-		}
-		const char* primarySymbol = Application::IsEditor() ? "FUNKE_EDITOR" : "FUNKE_BUILD";
-		const std::string defineConstants = FunkeProject::BuildManagedDefineConstants(primarySymbol);
-		m_ScriptDefines = defineConstants;
-		m_BuildingScriptDefines = defineConstants;
-		const std::string defineConstantsArg = "-p:DefineConstants=" + defineConstants;
-		// Codegen stays disabled: the running native layout cannot change during managed hot reload.
-		const char* codegenArg = "-p:FunkeCodegenEnabled=false";
-		const bool inProcess = ManagedScriptCompiler::EnsureLoaded();
-		ManagedScriptCompiler::Request compileRequest{
-			sandboxProjectPath, buildConfig, { codegenArg, defineConstantsArg }, m_ManagedBuildOutputPath };
-		compileRequest.ChangedPaths = std::move(m_ManagedChangedPaths);
-		compileRequest.RescanSources = m_ManagedSourceRescanRequired;
-		m_ManagedChangedPaths.clear();
-		m_ManagedSourceRescanRequired = false;
-		m_RebuildTask = LaunchTask([sandboxProjectPath, buildConfig, defineConstantsArg, codegenArg, inProcess, compileRequest]() {
-			if (inProcess) {
-				const ManagedScriptCompiler::Result compiled = ManagedScriptCompiler::Compile(compileRequest);
-				if (compiled.Status == ManagedScriptCompiler::Status::Compiled) {
-					FNK_INFO_TAG("ScriptSystem", "C# scripts compiled {} in {:.0f} ms{}", compiled.FullBuild ? "with MSBuild" : "in-process", compiled.ElapsedMs,
-						compiled.Evaluated ? " (project re-evaluated)" : "");
-					Process::Result result;
-					result.ExitCode = 0;
-					result.Output = compiled.Diagnostics;
-					return result;
-				}
-				if (compiled.Status == ManagedScriptCompiler::Status::Failed) {
-					Process::Result result;
-					result.ExitCode = 1;
-					result.Output = compiled.Diagnostics;
-					return result;
-				}
-				FNK_INFO_TAG("ScriptSystem", "Running dotnet build: {}", compiled.Message);
-			}
-			return Process::Run({
-				"dotnet",
-				"build",
-				sandboxProjectPath,
-				"-c", buildConfig,
-				"--nologo",
-				"-v", "q",
-				"-nodeReuse:false",
-				"-p:UseSharedCompilation=false",
-				codegenArg,
-				defineConstantsArg
-			}, {}, std::chrono::minutes(5));
-		});
 	}
 
 	Process::Result ScriptSystem::BuildNativeScripts(const std::string& projectDirectory,
@@ -417,63 +268,5 @@ namespace Funke {
 		Process::Result result = Process::Run(command, projectDirectory, std::chrono::minutes(5));
 		result.Output = configureResult.Output + result.Output;
 		return result;
-	}
-
-	void ScriptSystem::RebuildAndReloadNativeScripts()
-	{
-		// See RebuildAndReloadScripts — same shutdown-window race.
-		if (Application::IsShuttingDown()) {
-			m_NativeRebuildQueued = false;
-			return;
-		}
-		if (m_NativeRebuildTask) {
-			m_NativeRebuildQueued = true;
-			return;
-		}
-		if (m_NativeProjectDirectory.empty()) {
-			m_NativeRebuildQueued = false;
-			return;
-		}
-
-		FunkeProject* project = ProjectManager::GetCurrentProject();
-		const bool hasNativeScriptSources = project
-			? project->HasNativeScriptSources()
-			: NativeScriptSources::HasSourceFiles(Path::FromUtf8(m_NativeSourceDirectory));
-
-		if (!hasNativeScriptSources) {
-			m_NativeRebuildError.clear();
-			if (m_NativeHost.IsLoaded()) {
-				ForEachLoadedScene([this](Scene& loadedScene) { TeardownNativeScripts(loadedScene); });
-				m_NativeHost.UnloadDLL();
-				FNK_INFO_TAG("ScriptSystem", "Native script sources removed; unloaded native script DLL");
-			}
-			return;
-		}
-
-		if (project) {
-			project->EnsureNativeScriptProjectFiles();
-			m_NativeProjectDirectory = Path::ToUtf8(NormalizeNativePath(Path::FromUtf8(project->NativeScriptsDir)));
-			m_NativeSourceDirectory = Path::ToUtf8(NormalizeNativePath(Path::FromUtf8(project->NativeSourceDir)));
-			m_NativeTargetName = project->GetNativeScriptTargetName();
-		}
-
-		FNK_INFO_TAG("ScriptSystem", "Rebuilding native scripts...");
-		m_NativeRebuildError.clear();
-		const std::string nativeProjectDirectory = m_NativeProjectDirectory;
-		const std::string buildConfig = GetActiveNativeBuildConfig();
-		const std::string nativeTargetName = m_NativeTargetName;
-		m_NativeRebuildTask = LaunchTask([nativeProjectDirectory, buildConfig, nativeTargetName]() {
-			return BuildNativeScripts(nativeProjectDirectory, nativeTargetName, buildConfig);
-		});
-	}
-
-	bool ScriptSystem::IsScriptRebuildRunning() const
-	{
-		return IsTaskRunning(m_RebuildTask);
-	}
-
-	bool ScriptSystem::IsNativeRebuildRunning() const
-	{
-		return IsTaskRunning(m_NativeRebuildTask);
 	}
 } // namespace Funke

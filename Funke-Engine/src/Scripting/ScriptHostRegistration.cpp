@@ -12,7 +12,9 @@ namespace Funke {
 	// Order matters: a script of unknown language is offered to C# before native C++, and a scene tears its
 	// scripts down in this order.
 	void ScriptHosts::RegisterBuiltIn() {
+#if FUNKE_WITH_CSHARP
 		Register(GetManagedScriptLanguageHost());
+#endif
 #if FUNKE_WITH_BOLT
 		Register(BoltScriptHost::GetLanguageHost());
 #endif

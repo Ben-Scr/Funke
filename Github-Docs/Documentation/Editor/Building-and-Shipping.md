@@ -27,6 +27,31 @@ What the build produces:
 
 From a source checkout the editor builds the export runtime incrementally (MSBuild on Windows, `make` on Linux and macOS). It can omit unused [engine modules](../Engine-Core/Engine-Modules.md), including Box2D/Jolt independently of rendering. The first export with a new module set compiles that variant once, which takes several minutes; the progress line names the variant and says so. Later exports only recompile engine files that changed. Progress never moves backwards, and `funke build --verbose` lists the time of each step. If project assets change during an export, it stops and names the changed files. Native scripts, native engine packages or unavailable variants can require the full runtime; the exporter reports that fallback explicitly. `funke build --exact-modules` rejects a fallback containing unselected modules. A build stops when shipped content uses a component from a disabled module. New reduced variants and platform caches use `v2-` IDs; old `2d`/`3d` binaries are not reused as physics-free builds.
 
+### Linux games from Windows
+
+A desktop game is always built on its own system; nothing is cross-compiled. On Windows, `funke build` can hand the project to a Funke that runs in WSL and bring the finished Linux game back:
+
+```powershell
+funke build --project MyGame --platform Linux --worker wsl:Ubuntu --worker-engine ~/Funke --release --verify
+```
+
+| Option | Meaning |
+|---|---|
+| `--worker wsl[:<distribution>]` | The WSL distribution that builds; without a name, the default one. No other kind of worker is supported. |
+| `--worker-engine <folder>` | A Funke checkout with a finished Release build, or an installation, inside that distribution. Default: `~/Funke`. |
+| `--verify` | Runs the game on the worker for three seconds (needs `xvfb-run`; uses the software Vulkan driver) and fetches `verify.log` and `verify.png`. |
+| `--worker-accept-engine` | Builds although the worker runs another engine build than this `funke`. |
+
+The command checks the worker first and stops with `blocked:` and the reason if the distribution, Funke, the .NET SDK or the C++ compiler is missing, the machine is not x86_64, or the engine build differs. It then copies the project's sources (without `Library`, `Builds`, `bin`, `obj` and native build folders), verifies every file by SHA-256, builds the packages and the game with the worker's own `funke`, and deletes its copy after a success.
+
+The output folder (default `Builds/Linux`) receives:
+
+- `<Name>-linux-x86_64.tar.gz`: the game. It stays packed because a Windows drive cannot keep the execute permission. Unpack it on Linux.
+- `artifact.sha256`: the hash of every file in it, for `sha256sum --check` after unpacking.
+- `worker-build.json`: engine, .NET and compiler versions of the worker, the project's and the archive's hash, and whether the game ran there.
+
+The project folder is only read. The worker gets no credentials; packages that are not in the project's `Packages` folder have to be reachable from the worker. macOS games need a Mac: open the project there.
+
 Desktop exports also compile native C++ scripts, when present, in `NativeScripts/build-export` and include the resulting library alongside the C# assemblies. Release exports use the Dist native configuration with the Release gameplay define. This requires a matching native SDK/source tree, CMake and a compatible C++ compiler. Android, Web, iOS and the experimental visionOS package statically link native scripts into the player. A platform package has to advertise `nativeScripts = "1"` in its manifest. Update older installed packages before exporting. The build request supplies the project root and validated project defines. The shared CMake helper compiles sources in `Assets` and `NativeScripts/Source`, skipping the desktop export shim. Each translation unit has a link anchor so the linker retains static script registrations even when the game also uses a managed Web host. Source files and headers are excluded from the shipped Assets folder. The source checkout and the target compiler are required. The experimental visionOS route depends on the iOS package and supports C++ games with C# disabled and no Bolt scripts. Xcode generation and signing require macOS.
 
 For projects with [Bolt scripts](../Scripting/Bolt.md#desktop-exports), the builder validates each retained `.bolt` source and stages the desktop compiler host and SDK notices with the player. Scene and prefab GUID references keep scripts through unused-asset pruning. For Web, Android and iOS, see the [AOT export requirements and verified limitations](../Scripting/Bolt.md#platform-package-exports).

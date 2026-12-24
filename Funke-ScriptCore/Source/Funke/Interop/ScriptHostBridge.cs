@@ -135,13 +135,15 @@ internal unsafe struct ManagedCallbacksStruct
     public delegate* unmanaged<ulong*, ulong*, int*, int, void> AssetLoadsCompleted;
     public delegate* unmanaged<int, byte*, int, byte*, int, void> PlatformEvent;
     public delegate* unmanaged<int, uint, int, void> RaiseGamepadConnection;
+    public delegate* unmanaged<double, double, double, double, double, double, void> RaiseWorldOriginShifted;
+    public delegate* unmanaged<ulong*, ulong*, void> QueryManagedMemory;
 }
 
 /// <summary>Guards the native/managed function-pointer tables against layout drift before either is touched.</summary>
 internal static class InteropHandshake
 {
     // Bump together with k_ScriptInteropLayoutVersion (ScriptGlue.hpp) on any add/remove/reorder in either table.
-    internal const int LayoutVersion = 87;
+    internal const int LayoutVersion = 90;
 
     // Codes are mirrored in ScriptEngine::LoadCoreAssembly.
     internal const int Ok = 0;
@@ -384,6 +386,8 @@ internal static class ScriptHostBridge
             managedCallbacks->PlatformEvent = &ScriptInstanceManager.PlatformEvent;
             managedCallbacks->AssetLoadsCompleted = &ScriptInstanceManager.AssetLoadsCompleted;
             managedCallbacks->RaiseGamepadConnection = &ScriptInstanceManager.RaiseGamepadConnection;
+            managedCallbacks->RaiseWorldOriginShifted = &WorldOrigin.RaiseShiftedFromNative;
+            managedCallbacks->QueryManagedMemory = &ScriptInstanceManager.QueryManagedMemory;
 
             ScriptInstanceManager.SetCoreAssembly(typeof(ScriptHostBridge).Assembly);
 

@@ -123,7 +123,7 @@ LAN discovery: `NetworkDiscovery.StartSearch()`, `StopSearch()`, `Servers`, even
 
 ## Limits
 
-- No relay, NAT punch-through or matchmaking. Internet play needs forwarded ports or a public server.
+- No hosted relay, NAT punch-through or matchmaking. Internet play needs forwarded ports, a public server or a relay you run: `NetworkSettings.Route = NetRoute.Relay` + `RelayProvider` on the host, `StartClient("relay://" + code)` on clients, join code from `NetworkManager.RelayChanged` (README section Relay, example `RelayLobby.cs`). `LocalRelayProvider` holds the signing key: development only, never in a published game.
 - No scene synchronization, client-side prediction, rollback or lag compensation.
 - No synchronized variables or RPC attributes. Besides transforms, state travels in your messages.
 - No replication of animation, physics or audio. No voice chat or host migration.

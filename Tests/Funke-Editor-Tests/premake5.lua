@@ -63,7 +63,9 @@ project "Funke-Editor-Tests"
         -- `funke test` screenshot baselines: pixel comparison and diff image.
         path.join(ROOT_DIR, "Funke-CLI/src/Commands/ScreenshotCompare.cpp"),
         -- `funke package build`: which project packages are stale for an engine binary, build error extraction.
-        path.join(ROOT_DIR, "Funke-CLI/src/Commands/PackageBuild.cpp")
+        path.join(ROOT_DIR, "Funke-CLI/src/Commands/PackageBuild.cpp"),
+        -- `funke build --worker`: worker names, refusal reasons and the project manifest.
+        path.join(ROOT_DIR, "Funke-CLI/src/Commands/WorkerBuild.cpp")
     }
 
     -- Reference package for the editor transaction restore contract, linked as a static package.

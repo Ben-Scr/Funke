@@ -84,9 +84,9 @@ try {
                 if ($NoBuild) { $csArgs += "--no-build" }
                 if ($List) { $csArgs += "--list-tests" }
                 if ($Filter) {
-                    # Plain words become a substring match on the test name.
-                    $expr = $Filter
-                    if ($Filter -notmatch '[=~&|!]') { $expr = "FullyQualifiedName~$Filter" }
+                    # Plain words become a substring match on the test name; doctest's wildcards around them are not needed.
+                    $expr = $Filter.Trim('*')
+                    if ($Filter -notmatch '[=~&|!]') { $expr = "FullyQualifiedName~$expr" }
                     $csArgs += @("--filter", $expr)
                 }
                 $out += & dotnet @csArgs 2>&1 | ForEach-Object { "$_" }
@@ -94,6 +94,11 @@ try {
             }
             if ($VerboseOutput -or $List -or $code -ne 0) { $out | Write-Host }
             else { $out | Where-Object { $_ -match 'Passed!|Failed!|error|Total tests|Bestanden|Fehler' } | Write-Host }
+            # dotnet test succeeds when a filter matches nothing.
+            if ($Filter -and -not $List -and $code -eq 0 -and -not ($out -match '\.dll \(net')) {
+                $code = 1
+                Write-Host "[test] no C# test matches '$Filter'" -ForegroundColor Red
+            }
             if ($code -ne 0) { $failed = $true; Write-Host "[test] CSharp FAILED" -ForegroundColor Red } else { Write-Host "[test] CSharp ok" -ForegroundColor Green }
             continue
         }

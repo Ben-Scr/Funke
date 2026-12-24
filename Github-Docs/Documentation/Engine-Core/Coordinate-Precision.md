@@ -1,11 +1,105 @@
-# Coordinate precision and origin policy
+# Coordinate precision and the world origin
+
+`WorldOrigin` keeps large 3D worlds precise: it moves the zero point along with the player. How to use it comes first;
+the measurements that led to it follow.
+
+## Moving the world origin
+
+Positions are floats. They get coarser with the distance from zero: 1 mm steps at 10 km, 8 mm at 100 km. `WorldOrigin`
+stores where the local zero point lies in the whole world, in doubles. When it moves, all loaded 3D content moves with
+it, so nothing changes in the world.
+
+```csharp
+using Funke;
+
+public class Traveller : EntityScript
+{
+    private Vector3 _home;   // a position the script remembers
+
+    public override void OnStart()
+    {
+        _home = Transform3D.Position;
+        WorldOrigin.Shifted += OnShifted;
+    }
+
+    public override void OnDestroy() => WorldOrigin.Shifted -= OnShifted;
+
+    // Moves the origin near the player once it is further than 512 units from zero.
+    public override void OnUpdate() => WorldOrigin.Follow(Transform3D.Position);
+
+    private void OnShifted(WorldOriginShift shift) => _home = shift.Apply(_home);
+}
+```
+
+| Member | Meaning |
+|---|---|
+| `WorldOrigin.Follow(focus, threshold, step)` | Requests a shift when `focus` is further than `threshold` (512) from zero on an axis, in multiples of `step` (256). |
+| `WorldOrigin.MoveTo(position)` | Requests one origin. Rounded to whole units, at most two billion per axis. False outside Play mode or for invalid values. |
+| `WorldOrigin.ToGlobal(local)`, `ToLocal(global)` | Converts between `Vector3` and `WorldPosition` (three doubles). |
+| `WorldOrigin.Current`, `Epoch` | The origin and the number of shifts so far. |
+| `WorldOrigin.Shifted` | Raised after everything has moved. |
+
+C++ has the same functions in `Scene/WorldOrigin.hpp` (`Request`, `ToGlobal`, `ToLocal`, `AddListener`).
+
+### Rules
+
+- **Two kinds of coordinates.** `Transform3D`, physics and audio are local. Save, send and compare places in the world as
+  `WorldPosition`. A saved `Vector3` is wrong after the next shift.
+- **When it happens.** A request waits until the start of the next frame, before the first fixed step. No script, system,
+  physics step or draw call sees a half-moved world. The last request of a frame counts.
+- **It cannot fail halfway.** An invalid request is refused before anything is touched.
+- **Remembered positions are yours.** Shift positions kept in fields, such as targets, paths and spawn points, in
+  `WorldOrigin.Shifted`. Directions, velocities and distances stay as they are.
+- **Jobs and other results that arrive later.** Note `WorldOrigin.Epoch` when a job starts. If it has changed at the end,
+  drop the result or convert it. Results in `WorldPosition` or whole chunk indices need nothing.
+- **Shaders.** World positions in WGSL are local too. A pattern drawn from the world position jumps unless its period
+  divides the step; use object coordinates or a step that fits.
+
+### What moves along
+
+| Part | On a shift |
+|---|---|
+| Transforms | Root entities with a `Transform3D` move. Children keep their local values. |
+| 3D physics | Bodies, sensors, characters, world anchors of joints and both interpolation poses. Velocity, sleep, contacts and warm starting stay; no contact event is raised. |
+| Particles | Live world-space particles and their events, on the CPU and the GPU. |
+| Audio | Listener, sources and playing one-shots, without a Doppler shift. |
+| Rendering | Reflection probes, light volumes and indirect-light history. |
+| Camera Follow Rig | Its smoothed position. |
+| Scenes | Files hold global coordinates. A scene loaded additively takes on the current origin before `OnStart`. Loading a scene non-additively and leaving Play mode go back to zero. Reloading a scene keeps the origin. |
+| `Funke.Networking` | 3D transforms and spawns carry the sender's origin, so every peer may have its own. |
+| `Funke.WorldStreaming` | Chunk scenes adopt the origin like every additive scene. Pass `Update` the global focus. |
+
+### What does not
+
+- 2D content: `Transform2D`, 2D physics and Funke.UI keep their coordinates.
+- `Funke.Navigation3D` and `Funke.Pathfinding3D`: meshes, maps and paths stay where they were built. Query them in global
+  coordinates while these are precise enough, or rebuild after a shift.
+- `NetConnection.Viewpoint` and positions in your own network messages: set or convert them yourself.
+- `AxisPrediction` works in whole millimetres of a coordinate you choose. Feed it global values.
+- Packages and native plugins that keep world positions, unless they listen to `WorldOrigin.Shifted` or `AddListener`.
+- Authored positions far out are floats in the scene file. Beyond 16,000 units they are coarser than 1 mm. Build far
+  regions as scenes near zero and place them from code.
+
+### Checked
+
+On Windows, 23 December 2026:
+
+- A character walked 22 m across three streamed chunk scenes while the origin moved 42 times, every seventh fixed step.
+  Positions of the character and four falling or resting boxes were the same to the centimetre as without shifts. The
+  screenshots at 2 s and 4 s differed as much as two runs without shifts (random particles).
+- A position saved before several shifts was loaded again at the same place.
+- Unit tests cover velocity, sleep, contacts, joints, characters, interpolation, particles, scene loading and refused
+  requests, and slow motion at 1,000 to 10,000,000 units. A networking test gives two peers different origins.
+
+Android, Web, Linux and macOS use the same code but were not run with shifts.
+
+## Investigation
 
 Measured on 9 November 2026, Windows Release/x64, AMD Radeon RX 7800 XT,
 Direct3D12. One world unit is treated as one metre in this experiment.
-This is the WLD-004 investigation and design decision, not an implemented
-world-rebasing service.
+This is the WLD-004 investigation. It describes the engine before `WorldOrigin` existed.
 
-## Current coordinate contracts
+### Coordinate contracts at the time
 
 | Subsystem | Representation and conversion | Consequence |
 |---|---|---|
@@ -17,7 +111,7 @@ world-rebasing service.
 | Persistence | Scene properties store the float transform values; `SaveData` serializes the caller's typed JSON model | JSON does not increase float accuracy. A game can explicitly save global doubles or integer chunks plus local offsets. |
 | Networking | `NetworkObjects` writes/reads `Vector3` positions, float rotations and interpolation state | Both peers need an agreed origin epoch or global chunk coordinates; existing packets have no origin-shift protocol. |
 
-## Reproducible measurements
+### Measurements
 
 `Large-coordinate physics records float resolution contact stability and slow motion`
 creates a floor and falling box at each X offset, settles for 180 fixed steps,
@@ -52,48 +146,11 @@ Run the native test above and `scripts/ci/gpu_render_test.py --backend Direct3D1
 adapter details and test results are in `artifacts/backlog-round8/precision.csv`
 and `artifacts/backlog-round8/gpu-final/precision/`.
 
-## Decision for a large-world game
+### Decision
 
-For a metre-scale game requiring submillimetre position granularity, use an
-active local volume with coordinates bounded by about ±1,024 m. At that boundary
-float spacing is approximately 0.000122 m; physics error can still be larger.
-This is a design budget, not a universal engine guarantee. A game with different
-units or tolerances must repeat the experiment at its intended scale.
+For a metre-scale game that needs positions finer than a millimetre, keep the active area within about ±1,024 units of
+zero. Float spacing there is about 0.000122 units; physics error can be larger. This is a design budget, not a guarantee.
+A game with other units or tolerances should repeat the measurement at its own scale. The defaults of
+`WorldOrigin.Follow` (512 and 256) stay inside this budget.
 
-Store authoritative world locations as 64-bit integer chunk coordinates plus
-small local offsets, or explicit doubles for non-grid worlds. Keep float engine
-transforms, physics and audio near the active origin. Trigger a shift before the
-active volume exceeds the budget (for example at 512 m, in 256 m steps). This
-combination preserves global identity while reusing existing local subsystems.
-Camera-relative rendering alone is insufficient for physics, audio and packets.
-
-## Atomic origin-shift protocol to implement
-
-1. At a fixed-step boundary, stop scene mutation/publication and join jobs that
-   read local positions. Reserve the next monotonically increasing origin epoch.
-   Record the old origin and a double/integer global delta before changing state.
-2. Precompute and validate all updates. Shift local root transforms and every
-   physics body by minus the delta, including static bodies, world-space joints,
-   query caches and both previous/current interpolation positions. Do not shift
-   child-local transforms twice. Rebuild or invalidate broad-phase/contact caches
-   through the supported physics API; preserve sleeping state where supported.
-3. Shift camera current/previous positions, particles and trails, audio sources
-   and listener history, navigation query endpoints and cached local paths.
-   Preserve linear/angular velocities, forces, time and orientation. Shift both
-   ends of every interpolation buffer; invalidate temporal render history that
-   cannot be translated. Rebuild transform and spatial-query caches.
-4. Commit origin and epoch only after every participant succeeds. On failure,
-   restore the old snapshots before resuming. Publish asset/streaming job results
-   tagged with their original epoch only after translating or rejecting them.
-   Scene callbacks must not observe a partially shifted world.
-5. Persist global coordinates and the committed epoch consistently. Network
-   payloads must carry global coordinates or an epoch plus local position; buffer
-   or reject unknown epochs and translate prediction/reconciliation history.
-   A shift is not gameplay teleportation, motion or a new collision event.
-6. Resume simulation/publication. Test positive/negative crossings, teleport,
-   save/reload, late packets/jobs, sleeping bodies, joints and audio Doppler with
-   forced failure halfway through the transaction.
-
-WLD-005 remains the separate implementation task. No origin epoch, atomic shift
-API or wire-format migration is introduced by this investigation. Mobile, Web,
-Linux and macOS have not been precision-qualified by this Windows run.
+Camera-relative rendering alone is not enough, because physics, audio and network packets use the same floats.

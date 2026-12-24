@@ -417,6 +417,18 @@ alarm.Stop();                                // IsActive is false once it finish
 
 `StartOneShot` and `StartOneShotAt` return an `AudioOneShot` handle. It stays valid while the sound is queued or playing. After it finishes, `SetVolume`, `Stop` and `IsActive` return false. This also holds after the engine reuses its voice for another sound, so an old handle never changes a newer sound.
 
+**Mixing buses** — `AudioBus` is a bus of the native audio engine. Sounds play into a bus, a bus into its parent, and each applies its volume and an optional low-pass filter to everything it carries, child buses included:
+
+```csharp
+AudioBus music = AudioBus.Create(volume: 0.8f);
+AudioBus effects = AudioBus.Create();
+source.Bus = music;                                      // AudioSource and AudioStream, also while playing
+sfx.StartOneShot(1f, effects);                           // from the first sample on; StartOneShotAt has a bus argument too
+music.Configure(AudioBus.Output, 0.8f, lowPassHz: 600f); // muffled, e.g. under water; 0 turns it off
+```
+
+Changes glide over about 10 ms instead of clicking. The low-pass falls by 12 dB per octave above its cutoff. Up to 64 buses exist at once; they are runtime objects, are not saved with a scene and end with Play mode. `Destroy` hands children and playing sounds to the parent. A `VideoPlayer`'s sound always plays to the output. Reverb, compression, sidechain and other effects are not built in. The package `Funke.AudioMixer` builds named groups with fades, saved volumes and settings widgets on these buses. Bolt has no bus API.
+
 Automated runs (`--input-script`, `--screenshot-at`, `--quit-at`, `--exec`, `--fixed-step`, `--background` or `--prefs-profile=<name>`, see [Testing](../Editor/Testing.md)) are muted by the engine whatever `MasterVolume` says; `--sound` keeps them audible. `Application.IsAutomatedRun` tells a game it runs under such a test, e.g. to skip an intro or an ad.
 
 **3D sound** — sounds that come from a place in the world. Turn on **Spatial** in an Audio Source's **3D Sound** section: the source then plays from its entity's position (Transform 3D, or Transform 2D at z 0), gets quieter with the distance to the listener and moves to the side it is on. The listener is the main Camera 3D (in 2D games the main Camera 2D), so a sound left of the view is heard on the left. Audio Sources are 2D by default, so existing scenes sound as before.

@@ -13,8 +13,12 @@
 namespace Funke {
 
 	class Scene;
+	struct WorldOriginShift;
 	class ScriptInstance;
 
+	// What the engine and the editor call on scripts of every language. Lifecycle, input and scene events, systems, data
+	// assets and editor windows go to every host in ScriptHosts and to C# through s_Callbacks, which stays empty until a
+	// runtime runs. Loading assemblies and creating C# instances live in ManagedScriptRuntime.cpp.
 	class FUNKE_API ScriptEngine {
 	public:
 		static void Init();
@@ -41,18 +45,8 @@ namespace Funke {
 		// True once after CreateScriptInstance put an instance off because the outgoing copy of the scene still owned it.
 		static bool TakeDeferredInstances();
 		static void DestroyScriptInstance(uint32_t handle);
-		static void InvokeStart(uint32_t handle);
-		static void InvokeUpdate(uint32_t handle);
-		// False when the instance's class doesn't override `callback` (a ScriptCallback bit), so the call can be skipped.
-		static bool WantsCallback(ScriptInstance& instance, uint32_t callback);
 		static void InvokeOnDestroy(uint32_t handle);
-		static void InvokeOnEnable(uint32_t handle);
 		static void InvokeOnDisable(uint32_t handle);
-		static void InvokeCollisionEnter2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
-		static void InvokeCollisionStay2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
-		static void InvokeCollisionExit2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
-		static void InvokeTrigger2D(uint32_t handle, int32_t phase, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, uint64_t selfColliderID, uint64_t otherColliderID);
-		static void InvokeCollision3D(uint32_t handle, int32_t phase, bool isTrigger, uint64_t selfEntityID, uint64_t otherEntityID, const Vec3& contactPoint, const Vec3& normal, const Vec3& relativeVelocity);
 		static bool ClassExists(const std::string& className);
 		static bool ManagedTypeNamesMatch(const std::string& left, const std::string& right);
 		static std::string ResolveManagedTypeName(const std::string& className);
@@ -104,6 +98,10 @@ namespace Funke {
 		static std::string GetSavedLanguage();
 		// Notifies scripting hosts that the active game language changed.
 		static void RaiseLanguageChanged();
+		// WorldOrigin.Shifted in C#, after everything moved.
+		static void RaiseWorldOriginShifted(const WorldOriginShift& shift);
+		// Bytes on the garbage-collected heap and committed for it. False while no C# host runs.
+		static bool TryGetManagedMemory(uint64_t& outHeapBytes, uint64_t& outCommittedBytes);
 
 		static uint32_t CreateSceneSystemInstance(const std::string& className, const std::string& sceneName, Scene* owner = nullptr);
 		static void DestroySceneSystemInstance(uint32_t handle);
@@ -124,10 +122,8 @@ namespace Funke {
 
 		// ── New lifecycle thunks (appended for binary compat) ──
 		static void InvokeAwake(uint32_t handle);
-		static void InvokeFixedUpdate(uint32_t handle);
 		static void InvokeSceneSystemAwake(uint32_t handle);
 		static void InvokeSceneSystemFixedUpdate(uint32_t handle);
-		static void InvokeGlobalSystemFixedUpdate(uint32_t handle);
 
 		// Returns JSON array of [ShowInEditor] fields; pointer valid until the next field accessor call.
 		static const char* GetSceneSystemFields(uint32_t handle);
@@ -182,6 +178,11 @@ namespace Funke {
 		// Created on first LoadCoreAssembly; a runtime boots once per process and is never torn down.
 		static std::unique_ptr<ScriptRuntimeHost> s_Host;
 		static ManagedCallbacks s_Callbacks;
+		// The table as ScriptCore delivered it; a test that replaces a callback in s_Callbacks turns batching off.
+		static ManagedCallbacks s_TrustedCallbacks;
+
+		static void ResetManagedRuntime();
+		static bool ResetManagedPlayState();
 	};
 
 } // namespace Funke

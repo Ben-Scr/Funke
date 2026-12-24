@@ -113,6 +113,14 @@ A profile's "configuration", "defines" and test switches apply unless overridden
   --profile <name>         Build profile (BuildProfiles/<name>.build)
   --output <dir>           Output folder (default: <project>/Builds/<profile>)
   --run                    Launch the built game afterwards (host desktop builds)
+
+Linux games from Windows are built by a Funke that runs in WSL:
+  --worker wsl[:<distro>]  Hand the project to that worker (with --platform Linux). The output folder receives
+                           the packed game and worker-build.json
+  --worker-engine <dir>    Built Funke checkout or installation on the worker (default: ~/Funke)
+  --worker-accept-engine   Build although the worker runs another engine build
+  --verify                 Also run the game on the worker for three seconds and fetch its log and a screenshot
+
   --json                   Print the result as JSON)", &RunBuild },
 
 			Command{ "run", "Compile the scripts and play the project in Funke-Runtime",

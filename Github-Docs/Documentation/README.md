@@ -47,6 +47,7 @@ Install optional packages through the Editor’s **Package Manager**. Check the 
 | --- | --- |
 | Declarative game UI | [Funke.UI and its C# bridge](Packages/Funke-UI.md) |
 | Tilemaps | [Funke.Tilemap2D](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Tilemap2D), [tile traversal and counters](Packages/Tilemap-Traversal.md) |
+| Behavior tree assets, editor and debugger | [Funke.BehaviorTree](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.BehaviorTree) (not published yet) |
 | Input actions and rebinding | [Funke.Input](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Input), [input and networking package contracts](Packages/Input-Networking-Contracts.md) |
 | 2D lighting | [Funke.Lighting2D](Engine-Core/Lighting-2D.md) |
 | Audio mixing | [Funke.AudioMixer](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.AudioMixer), [scripting examples](Scripting/Scripting.md#what-scripts-can-do-the-api) |

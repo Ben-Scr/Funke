@@ -162,6 +162,8 @@ namespace Funke::EngineSdk {
 			|| !readCapability("nativeDevelopment", result.NativeDevelopment)
 			|| !readCapability("sourceBuild", result.SourceBuild)) return fail("All SDK capabilities must be booleans.");
 		if (result.SourceBuild && !IsSourceRoot(result.Root)) return fail("sourceBuild requires a complete engine source tree.");
+		// An installation without the C# component has no Funke-ScriptCore folder; a damaged one has part of it.
+		if (result.ManagedProjects && !std::filesystem::exists(result.Root / "Funke-ScriptCore", ec)) result.ManagedProjects = false;
 		if (result.ManagedProjects) {
 			for (const char* file : { "Funke-ScriptCore.dll", "Funke-ScriptCore.deps.json", "Funke-ScriptCore.runtimeconfig.json" }) {
 				if (!std::filesystem::is_regular_file(result.Root / "Funke-ScriptCore" / file, ec) || ec)

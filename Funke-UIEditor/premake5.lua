@@ -79,6 +79,10 @@ project "Funke-Editor"
         files { path.join(ROOT_DIR, "Funke-EditorCore/src/Gui/MacFileDrag.mm") }
         links { "Cocoa.framework" }
 
+    -- X11 headers define None, Bool and Status.
+    filter { "files:**/X11FileDrag.cpp" }
+        FunkeNoPCH()
+
     filter { "system:macosx", "files:**.mm" }
         FunkeNoPCH()
         buildoptions { "-fobjc-arc" }

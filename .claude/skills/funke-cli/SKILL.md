@@ -144,6 +144,7 @@ Always change modules and packages with these commands. Editing the `packages` o
 
 ```powershell
 funke build --project <root> --release --json
+funke build --project <root> --platform Linux --worker wsl:Ubuntu --worker-engine "~/Funke" --verify   # Linux game from Windows, built by a Funke in WSL
 ```
 
 | Option | Effect |

@@ -358,6 +358,23 @@ namespace Funke {
 		m_Gpu.Cohorts.push_back({ births, 0.0f, 0.0f, lifeMin, lifeMax });
 	}
 
+	void ParticleSystem3DComponent::ShiftOrigin(const glm::dvec3& delta) {
+		const auto moved = [&delta](const Vec3& position) { return Vec3(glm::dvec3(position) - delta); };
+		m_EmitterWorld[3] = glm::vec4(moved(Vec3(m_EmitterWorld[3])), 1.0f);
+		for (ParticleEventRecord3D& event : m_Events) event.Position = moved(event.Position);
+		if (SimulationSpace != ParticleSpace3D::World) return;
+		for (Particle& particle : m_Particles) {
+			particle.Position = moved(particle.Position);
+			particle.Tested = moved(particle.Tested);
+		}
+		if (m_Gpu.Head == m_Gpu.Tail) return;
+		// A step of its own: the steps before it still hold births at the old coordinates.
+		ParticleGpuStep& step = m_Gpu.Steps.emplace_back();
+		step.OriginShift = glm::vec4(-Vec3(delta), 0.0f);
+		step.Range = { m_Gpu.Tail, GetGpuSpan(), m_Gpu.Head, 0u };
+		FoldGpuSteps();
+	}
+
 	void ParticleSystem3DComponent::SimulateGpu(float deltaTime, const Vec3& gravity, float damping) {
 		if (m_Gpu.Head == m_Gpu.Tail) return;
 		std::vector<ParticleGpuStep>& steps = m_Gpu.Steps;
@@ -376,6 +393,12 @@ namespace Funke {
 		while (expired < m_Gpu.Cohorts.size() && m_Gpu.Cohorts[expired].Survival() <= 0.0f) m_Gpu.Tail += m_Gpu.Cohorts[expired++].Count;
 		m_Gpu.Cohorts.erase(m_Gpu.Cohorts.begin(), m_Gpu.Cohorts.begin() + static_cast<std::ptrdiff_t>(expired));
 
+		FoldGpuSteps();
+	}
+
+	// Updates the renderer has not run (a system out of view) are merged in pairs, so the list stays short.
+	void ParticleSystem3DComponent::FoldGpuSteps() {
+		std::vector<ParticleGpuStep>& steps = m_Gpu.Steps;
 		if (steps.size() <= k_MaxGpuSteps) return;
 		size_t kept = 0;
 		for (size_t i = 0; i < steps.size(); i += 2) {
@@ -390,6 +413,9 @@ namespace Funke {
 			folded.GravityDamping.w *= first.GravityDamping.w;
 			folded.BoxHalfDelta.w = first.BoxHalfDelta.w + second.BoxHalfDelta.w;
 			folded.Misc.y = 1.0f;
+			// The shader does not shift the births of a step; those of the first one are moved here.
+			folded.OriginShift = first.OriginShift + second.OriginShift;
+			if (second.Range.w == 0 && (first.Flags.w & ParticleGpuStep::World) != 0) folded.Emitter[3] += second.OriginShift;
 			if (first.Range.w != 0) {
 				folded.Range.z = first.Range.z;
 				folded.Range.w = first.Range.w + second.Range.w;

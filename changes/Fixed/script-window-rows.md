@@ -1,0 +1,1 @@
+- **C# editor windows keep buttons on one line again.** `EditorGUI.SameLine` places buttons and text side by side and wraps them in narrow panels, `Selectable` rows are clickable and highlighted instead of showing a "Select" button, wrapped labels wrap, and `Indent` and `Separator` are visible.

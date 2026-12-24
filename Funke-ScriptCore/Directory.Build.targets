@@ -1,5 +1,19 @@
 <Project>
   <!--
+    The engine reads these from Funke-ScriptCore.runtimeconfig.json and refuses a ScriptCore of another engine version or
+    interop layout before it starts .NET (ScriptLanguageComponents.cpp).
+  -->
+  <PropertyGroup>
+    <_FunkeScriptHostBridge>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Source/Funke/Interop/ScriptHostBridge.cs'))</_FunkeScriptHostBridge>
+    <FunkeInteropLayout>$([System.Text.RegularExpressions.Regex]::Match($(_FunkeScriptHostBridge), 'const int LayoutVersion = (\d+)').Groups[1].Value)</FunkeInteropLayout>
+    <_FunkeScriptHostBridge />
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Funke.EngineVersion" Value="$(Version)" />
+    <RuntimeHostConfigurationOption Include="Funke.InteropLayout" Value="$(FunkeInteropLayout)" />
+  </ItemGroup>
+
+  <!--
     `funke api` reads Funke-ScriptCore.api.json next to the assembly. The XML doc file omits undocumented
     members, so a reflection tool writes the index after every ScriptCore build. The nested build drops the
     caller's output and platform properties, which would otherwise redirect the tool's own output.

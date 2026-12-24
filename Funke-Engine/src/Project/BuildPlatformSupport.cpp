@@ -40,6 +40,14 @@ namespace Funke {
 			return package->Name + " is installed but cannot build on this computer (supported hosts: "
 				+ package->Hosts + ").";
 		}
+		// No package adds these: a desktop game is built by the Funke that runs on that system.
+		if (platform == BuildPlatform::Linux || platform == BuildPlatform::MacOS || platform == BuildPlatform::Windows) {
+			std::string reason = displayName + " games are built on " + displayName + ". Open the project in Funke there.";
+#if defined(FNK_PLATFORM_WINDOWS)
+			if (platform == BuildPlatform::Linux) reason += " With Funke in WSL, `funke build --platform Linux --worker wsl` does it from here.";
+#endif
+			return reason;
+		}
 		return displayName + " platform support is not installed. Install the Funke.Platform."
 			+ FunkeBuildProfile::PlatformToString(platform) + " package (Package Manager > Platforms).";
 	}

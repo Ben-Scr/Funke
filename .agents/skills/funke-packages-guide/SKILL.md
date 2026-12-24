@@ -59,6 +59,7 @@ Published means listed in the registry `index.json`. Source version is the manif
 | `Funke.Navigation3D` | `Funke.Navigation3D` | Recast/Detour triangle navmeshes | no | 0.1.0, local working copy only | `funke-package-navigation` |
 | `Funke.Networking` | `Funke.Networking` | host, server, client over UDP and WebSocket, messages, networked objects | 1.0.0 | 1.0.1 | `funke-package-networking` |
 | `Funke.Input` | `Funke.InputActions` | input actions, bindings, rebinding, local players | 0.1.0 | 0.2.0 | `funke-package-input` |
+| `Funke.BehaviorTree` | `Funke.BehaviorTrees` | behavior trees as assets, editor window, debugger, `[BehaviorAction]` methods | no | 0.1.0, local working copy only | none |
 | `Funke.Physics` | `Funke.Physics` | `FastBody2D` and `FastPhysics2D`: many simple 2D bodies without rotation | no | 1.0.0 | `funke-package-fast-physics` |
 | `Funke.Ads` | `Funke.Ads` | AdMob banner, interstitial, rewarded and consent on Android | no | 1.0.0 | `funke-package-ads` |
 | `Funke.Lighting2D` | `Funke.Lighting2D` | components `Light2D`, `AmbientLight2D`, `ShadowOccluder2D`; needs `Funke.2D` | 0.1.1 | 0.1.1 plus unreleased edits | none |
@@ -73,7 +74,8 @@ For packages without a skill, read the package `README.md` and sources first.
 - Physics with rotation, joints and 3D: the modules `Funke.Physics2D` and `Funke.Physics3D`, see `funke-script-physics`. `Funke.Physics` is a different, simpler thing.
 - Saves, `PlayerPrefs`, localization, particles, animation, audio playback: engine core, see `funke-script-assets-and-saves` and `funke-script-visuals`.
 - Engine input (`Input.GetKey`, touch, gamepad): core, see `funke-script-input`. `Funke.Input` only adds named actions on top.
-- There is no package for 2D navmeshes, behaviour trees, dialogue, inventory, in-app purchases, analytics, leaderboards, store SDKs, relay servers or matchmaking. Write these in game code or add a NuGet library.
+- Behavior trees written in C# (`Funke.AI.BehaviorTree<T>`): engine core. `Funke.BehaviorTree` adds assets, the editor and the debugger.
+- There is no package for 2D navmeshes, dialogue, inventory, in-app purchases, analytics, leaderboards, store SDKs, relay servers or matchmaking. Write these in game code or add a NuGet library.
 
 ## Rules
 

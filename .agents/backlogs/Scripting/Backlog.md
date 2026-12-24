@@ -9,5 +9,3 @@
 ## K3 · Hoch
 
 - <a id="task-edt-010"></a>[EDT-010 – Nativen SDK-, Inspector- und Exportablauf auf sauberer Installation abnehmen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-010)
-- <a id="task-edt-046"></a>[EDT-046 – ScriptEngine in C#-Host und sprachneutrale Fassade trennen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-046)
-- <a id="task-edt-047"></a>[EDT-047 – C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-047)

@@ -34,6 +34,13 @@ public class AudioSource : Component
         set => InternalCalls.AudioSource_SetLoop(RequireComponent<AudioSource>(), value);
     }
 
+    /// <summary>The <see cref="AudioBus"/> it plays into, also while playing. Not saved with the scene.</summary>
+    public AudioBus Bus
+    {
+        get => new(InternalCalls.AudioSource_GetBus(RequireComponent<AudioSource>()));
+        set => InternalCalls.AudioSource_SetBus(RequireComponent<AudioSource>(), value.Id);
+    }
+
     public bool IsPlaying => InternalCalls.AudioSource_IsPlaying(RequireComponent<AudioSource>());
     public bool IsPaused => InternalCalls.AudioSource_IsPaused(RequireComponent<AudioSource>());
 

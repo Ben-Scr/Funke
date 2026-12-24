@@ -1,8 +1,10 @@
 #include "pch.hpp"
 #include "Commands.hpp"
 #include "Commands/CommandHelpers.hpp"
+#include "Commands/WorkerBuild.hpp"
 
 #include "Build/GameBuilder.hpp"
+#include "Core/Engine.hpp"
 #include "Project/BuildPlatformSupport.hpp"
 #include "Project/FunkeBuildProfile.hpp"
 #include "Project/FunkeProject.hpp"
@@ -32,6 +34,49 @@ namespace Funke::Cli {
 		}
 	}
 
+	namespace {
+		struct WorkerOptions {
+			std::optional<std::string> Spec, Engine;
+			bool AcceptOtherEngine = false;
+			bool Verify = false;
+		};
+
+		int RunWorkerBuild(FunkeProject& project, const std::string& profileName, BuildPlatform platform, const std::string& configuration,
+			const std::optional<std::string>& output, const WorkerOptions& options) {
+			std::string error;
+			const std::optional<WorkerBuild::Worker> worker = WorkerBuild::Parse(*options.Spec, error);
+			if (!worker) return Fail(error, k_ExitUsage);
+			if (platform != BuildPlatform::Linux) {
+				return Fail(std::string("a WSL worker builds Linux games, not ") + FunkeBuildProfile::PlatformToString(platform)
+					+ ". Choose the target with --platform Linux", k_ExitUsage);
+			}
+			WorkerBuild::Request request;
+			request.Target = *worker;
+			request.WorkerEngine = options.Engine.value_or("");
+			request.ProjectRoot = Path::FromUtf8(project.RootDirectory);
+			request.ProjectName = project.Name;
+			request.ProfileName = profileName;
+			request.Configuration = configuration;
+			std::error_code ignored;
+			request.OutputDirectory = std::filesystem::absolute(Path::FromUtf8(output ? *output : GameBuilder::DefaultOutputDirectory(project, profileName)), ignored);
+			request.HostFunke = std::string(Engine::GetVersionLong());
+			request.AcceptOtherEngine = options.AcceptOtherEngine;
+			request.Verify = options.Verify;
+			Note("Building " + project.Name + " (" + profileName + ", Linux" + (configuration == "default" ? std::string() : ", " + configuration) + ") on worker " + *options.Spec);
+			const WorkerBuild::Result result = WorkerBuild::Run(request);
+			if (Options().Json) {
+				Out(std::string("{\"succeeded\":") + (result.Succeeded ? "true" : "false")
+					+ ",\"blocked\":" + (result.Blocked ? "true" : "false")
+					+ ",\"message\":" + JsonQuote(result.Message)
+					+ ",\"archive\":" + JsonQuote(Path::ToUtf8(result.Archive))
+					+ ",\"report\":" + JsonQuote(Path::ToUtf8(result.Report)) + "}");
+			}
+			if (!result.Succeeded) return Fail((result.Blocked ? "blocked: " : "build failed: ") + result.Message);
+			if (!Options().Json) Out(Path::ToUtf8(result.Archive));
+			return k_ExitOk;
+		}
+	}
+
 	int RunBuild(Args& args) {
 		std::string error;
 		FunkeProject* project = OpenProject(args, error);
@@ -43,11 +88,21 @@ namespace Funke::Cli {
 		const std::optional<std::string> outputOption = args.Option("output", "o");
 		const bool runAfter = args.Flag("run");
 		const bool exactModules = args.Flag("exact-modules");
+		WorkerOptions worker;
+		worker.Spec = args.Option("worker");
+		worker.Engine = args.Option("worker-engine");
+		worker.AcceptOtherEngine = args.Flag("worker-accept-engine");
+		worker.Verify = args.Flag("verify");
 		if (!args.Finish(error)) return Fail(error, k_ExitUsage);
 		if (!project) return Fail(error);
 		if (int(release) + int(development) + int(debug) > 1) {
 			return Fail("--debug, --development and --release are exclusive", k_ExitUsage);
 		}
+
+		if (!worker.Spec && (worker.Engine || worker.AcceptOtherEngine || worker.Verify)) {
+			return Fail("--worker-engine, --worker-accept-engine and --verify belong to --worker", k_ExitUsage);
+		}
+		if (worker.Spec && (runAfter || exactModules)) return Fail("--run and --exact-modules do not work with --worker", k_ExitUsage);
 
 		std::optional<BuildPlatform> platform;
 		if (platformOption) {
@@ -60,6 +115,12 @@ namespace Funke::Cli {
 
 		const std::string profileName = GameBuilder::ResolveProfileName(*project, profileOption.value_or(""), platform, error);
 		if (profileName.empty()) return Fail(error);
+
+		if (worker.Spec) {
+			const FunkeBuildProfile profile = FunkeBuildProfile::Load(Path::ToUtf8(
+				Path::FromUtf8(project->GetBuildProfilesDirectory()) / Path::FromUtf8(profileName + std::string(FunkeBuildProfile::FileExtension))));
+			return RunWorkerBuild(*project, profileName, profile.Platform, release ? "release" : debug ? "debug" : development ? "development" : "default", outputOption, worker);
+		}
 
 		// Overrides live in the in-memory project only; GameBuilder stamps them into the shipped project.json.
 		project->ActiveBuildProfileName = profileName;

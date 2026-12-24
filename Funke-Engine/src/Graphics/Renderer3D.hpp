@@ -138,6 +138,8 @@ namespace Funke {
 
 		bool Initialize();
 		void Shutdown();
+		// The world origin moved by delta (WorldOrigin): what was captured or kept from the last frame stays usable.
+		void ShiftOrigin(const glm::dvec3& delta);
 		bool IsInitialized() const { return m_IsInitialized; }
 		// Call after frame submission, when no render pass still reads cached mesh pointers.
 		size_t PurgeUnusedMeshes(std::chrono::milliseconds maxIdle = std::chrono::seconds(2));

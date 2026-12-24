@@ -20,7 +20,30 @@
 #endif
 
 namespace Funke::NativeFileDrag {
-#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
+	// text/uri-list (RFC 2483), the form Linux desktops exchange files in: one percent-encoded file URI per line.
+	inline std::string FormatUriList(const std::vector<std::string>& absolutePaths)
+	{
+		constexpr char digits[] = "0123456789ABCDEF";
+		std::string list;
+		for (const std::string& path : absolutePaths) {
+			list += "file://";
+			for (const char character : path) {
+				const auto byte = static_cast<unsigned char>(character);
+				const bool plain = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9')
+					|| byte == '/' || byte == '-' || byte == '_' || byte == '.' || byte == '~';
+				if (plain) list += character;
+				else {
+					list += '%';
+					list += digits[byte >> 4];
+					list += digits[byte & 15];
+				}
+			}
+			list += "\r\n";
+		}
+		return list;
+	}
+
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS) || defined(FNK_PLATFORM_LINUX)
 	// Absolute paths of the entries that still exist; a file deleted since the press is left out.
 	inline std::vector<std::filesystem::path> ResolveExistingDragPaths(const std::vector<std::string>& paths)
 	{
