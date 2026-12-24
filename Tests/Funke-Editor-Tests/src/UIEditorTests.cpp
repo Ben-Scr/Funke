@@ -28,6 +28,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <regex>
 #include <array>
 #include <fstream>
 #include <iterator>
@@ -140,9 +141,14 @@ TEST_CASE("UIEditor Markdown shows the images of the repository README without r
 		height = 1080;
 		return uint64_t(7);
 	});
-	REQUIRE(images.size() == 5);
-	CHECK(images[0].filename() == "icon_256.png");
-	CHECK(images[1].filename() == "editor2.png");
+	// Read from the README, so new screenshots don't break the test.
+	const std::regex pattern(R"re((?:<img src="|\]\()(Github-Docs/[^")]+\.(?:png|gif)))re");
+	std::vector<std::string> expected, shown;
+	for (std::sregex_iterator it(readme.begin(), readme.end(), pattern), end; it != end; ++it)
+		expected.push_back(std::filesystem::path((*it)[1].str()).filename().string());
+	for (const auto& file : images) shown.push_back(file.filename().string());
+	REQUIRE_FALSE(expected.empty());
+	CHECK(shown == expected);
 	for (const auto& file : images) CHECK(std::filesystem::exists(file));
 	for (const auto& block : blocks) {
 		CHECK(block.Text.find("&lt;img") == std::string::npos);

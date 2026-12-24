@@ -65,6 +65,7 @@ namespace {
 		std::string Url;
 		std::string FirstCommit;
 		std::string HeadCommit;
+		std::string Failure = "unexpected commit ids";
 		bool Ready = false;
 		bool HasGit = false;
 
@@ -76,7 +77,7 @@ namespace {
 			if (!HasGit) return;
 			std::filesystem::create_directories(Bare);
 			std::filesystem::create_directories(Work);
-			if (!Git(Bare, { "init", "-q", "--bare" }).Succeeded() || !Git(Work, { "init", "-q" }).Succeeded()) return;
+			if (!Step(Bare, { "init", "-q", "--bare" }) || !Step(Work, { "init", "-q" })) return;
 			Url = FileUrl(Bare);
 			WriteText(Work / "funke-package.lua", ManifestText("Probe.Git", "1.0.0"));
 			WriteText(Work / "Scripts" / "Probe.cs", "// v1\n");
@@ -89,9 +90,17 @@ namespace {
 			Ready = PackageLockSources::IsCommitId(FirstCommit) && PackageLockSources::IsCommitId(HeadCommit) && FirstCommit != HeadCommit;
 		}
 
+		bool Step(const std::filesystem::path& directory, const std::vector<std::string>& args) {
+			const Process::Result result = Git(directory, args);
+			if (!result.Succeeded())
+				Failure = "git " + args.front() + " exited with " + std::to_string(result.ExitCode) + (result.TimedOut ? " (timed out)" : "")
+					+ (result.Cancelled ? " (cancelled)" : "") + ": " + result.Output;
+			return result.Succeeded();
+		}
+
 		bool Commit(const char* message) {
-			return Git(Work, { "add", "-A" }).Succeeded() && Git(Work, { "commit", "-q", "-m", message }).Succeeded()
-				&& Git(Work, { "push", "-q", "--force", Url, "HEAD:refs/heads/main" }).Succeeded();
+			return Step(Work, { "add", "-A" }) && Step(Work, { "commit", "-q", "-m", message })
+				&& Step(Work, { "push", "-q", "--force", Url, "HEAD:refs/heads/main" });
 		}
 
 		PackageLockEntry Locked(const std::string& commit, const char* version = "1.0.0") const {
@@ -175,7 +184,7 @@ TEST_CASE("Locked git package restores the pinned commit in a fresh checkout") {
 		MESSAGE("skipped: git is not on PATH for this test process");
 		return;
 	}
-	REQUIRE_MESSAGE(fixture.Ready, "could not create the local git fixture repository");
+	REQUIRE_MESSAGE(fixture.Ready, "could not create the local git fixture repository: ", fixture.Failure);
 
 	const PackageLockEntry locked = fixture.Locked(fixture.FirstCommit);
 	CHECK(PackageLockSources::Describe(locked, fixture.Project).Restorable);
@@ -224,7 +233,7 @@ TEST_CASE("Locked git restore fails cleanly for a vanished commit, a wrong versi
 		MESSAGE("skipped: git is not on PATH for this test process");
 		return;
 	}
-	REQUIRE_MESSAGE(fixture.Ready, "could not create the local git fixture repository");
+	REQUIRE_MESSAGE(fixture.Ready, "could not create the local git fixture repository: ", fixture.Failure);
 
 	SUBCASE("a commit rewritten out of history") {
 		// Commit 1.2.0, then force the branch back and prune it from the remote.
@@ -318,7 +327,7 @@ TEST_CASE("Locked local packages restore only with matching contents, all-or-not
 			MESSAGE("skipped: git is not on PATH for this test process");
 			return;
 		}
-		REQUIRE_MESSAGE(fixture.Ready, "could not create the local git fixture repository");
+		REQUIRE_MESSAGE(fixture.Ready, "could not create the local git fixture repository: ", fixture.Failure);
 		WriteText(source / "Scripts" / "Local.cs", "// edited\n");
 		const LockedSourceRestoreResult result = RestoreLockedSources({ fixture.Locked(fixture.FirstCommit), locked },
 			fixture.Project, fixture.Packages);

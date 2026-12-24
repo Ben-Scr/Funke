@@ -199,7 +199,7 @@ The honest version, before you plan a project:
 | **Android, iOS, Web** | New. They need an optional [platform package](Github-Docs/Documentation/Editor/Platform-Packages.md) and extra SDKs. iOS hasn't been verified on a device yet |
 
 - Desktop games are built on the system they run on: Windows builds Windows games, and so on. There is no cross-export between desktop platforms.
-- Projects with native C++ scripts can't be exported to Android, iOS or the web yet.
+- Native C++ scripts export to Android, iOS and the web too, but only from a source checkout and with the target's compiler. See [Building and Shipping](Github-Docs/Documentation/Editor/Building-and-Shipping.md).
 
 [Known Limitations](Github-Docs/Documentation/Known-Limitations.md) has the full list, including animation, model import, materials and text.
 
