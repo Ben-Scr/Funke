@@ -961,6 +961,28 @@ namespace Funke {
 			[](const DrawItem& item) { return item.WeightedBlended; }) - gpu.DrawItems.begin());
 
 		wgpu::TextureView depthView = target.HasDepth ? target.DepthView : gpu.EnsureOwnDepth(device, target.Width, target.Height);
+		struct FeatureScope {
+			uint32_t& Features;
+			~FeatureScope() { Features = MeshFeature_All; }
+		} featureScope{ gpu.Features };
+		if (gpu.SpecializesMeshes && !wireframe) {
+			// Everything the frame uniforms written below can switch on has to be named here.
+			uint32_t features = 0;
+			const auto need = [&features](bool needed, uint32_t bits) { if (needed) features |= bits; };
+			need(frame.Params.w >= 0.0f, MeshFeature_SunShadow);
+			need(features != 0 && frame.CascadeParams[0].w > 0.0f, MeshFeature_SoftShadow);
+			need(features != 0 && frame.ShadowParams.z > 1.5f, MeshFeature_Cascades);
+			need(std::any_of(lighting.Selected.begin(), lighting.Selected.end(), [](const Lighting3D::LightCandidate& light) {
+				return light.Type != Lighting3D::LightType::Directional; }), MeshFeature_LocalLights);
+			need(localShadowPass, MeshFeature_LocalShadows);
+			need(gpu.EnvironmentFrame.Params.x > 0.5f, MeshFeature_Environment);
+			need(gpu.EnvironmentFrame.Params.w > 0.5f, MeshFeature_ReflectionProbes);
+			need(!gpu.LightVolumeViews.empty(), MeshFeature_LightVolumes);
+			need(m_Settings.AmbientOcclusion != AmbientOcclusionQualityLevel::Off, MeshFeature_AmbientOcclusion);
+			need(m_Settings.IndirectDiffuse != IndirectDiffuseQualityLevel::Off, MeshFeature_IndirectDiffuse);
+			need(environment.FogEnabled && m_ViewOptions.Fog, MeshFeature_Fog);
+			gpu.Features = features;
+		}
 		if (!wireframe) {
 			gpu.PrepareFramePipelines(device, target.ColorFormat, target.SampleCount, !mirror
 				&& (m_Settings.AmbientOcclusion != AmbientOcclusionQualityLevel::Off || m_Settings.IndirectDiffuse != IndirectDiffuseQualityLevel::Off),

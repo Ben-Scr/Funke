@@ -1,0 +1,1 @@
+- 3D particles are culled and prepared for drawing on several threads (200 emitters: 2.3 to 1.2 ms per frame).

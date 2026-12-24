@@ -210,8 +210,54 @@ fn fs_surface_normals(in: VertexOutput) -> FnkSurfaceOutput {
 // shader (rather than mutating the shared instance buffer on the CPU)
 // avoids aliasing the filled-pass's instance data in Mixed draw mode.
 @fragment
-fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_wire_main() -> @location(0) vec4<f32> {
 	return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+
+// World sprites without a normal map (SpriteStream::Plain): vs_main and fs_main without masks and arcs, which leaves
+// the GPU a third of the interpolated data. Keep the placement in step with vs_main.
+struct PlainVertexInput {
+	@location(0) position: vec3<f32>,
+	@location(1) i_data0: vec4<f32>,
+	@location(2) i_data1: vec4<f32>,
+	@location(3) i_data2: vec4<f32>,
+	@location(4) i_data3: vec4<f32>,
+};
+
+struct PlainVertexOutput {
+	@builtin(position) clip_position: vec4<f32>,
+	@location(0) @interpolate(flat) color: vec4<f32>,
+	@location(1) uv: vec2<f32>,
+	@location(2) @interpolate(flat) surface: f32,
+};
+
+@vertex
+fn vs_plain(in: PlainVertexInput) -> PlainVertexOutput {
+	let unsheared = in.position.xy * in.i_data0.zw;
+	let scaled = vec2<f32>(unsheared.x, unsheared.y + unsheared.x * in.i_data2.y);
+	let c = cos(in.i_data2.x);
+	let s = sin(in.i_data2.x);
+	let rotated = vec2<f32>(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
+	var out: PlainVertexOutput;
+	out.clip_position = u.viewProj * vec4<f32>(rotated + in.i_data0.xy, 0.0, 1.0);
+	out.color = in.i_data1;
+	let baseUV = vec2<f32>(in.position.x + 0.5, 0.5 - in.position.y);
+	out.uv = vec2<f32>(
+		mix(in.i_data3.x, in.i_data3.z, baseUV.x),
+		mix(in.i_data3.y, in.i_data3.w, baseUV.y) + baseUV.x * in.i_data2.z
+	);
+	out.surface = in.i_data2.w;
+	return out;
+}
+
+@fragment
+fn fs_plain(in: PlainVertexOutput) -> @location(0) vec4<f32> {
+	return textureSample(t_albedo, s_albedo, in.uv) * in.color;
+}
+
+@fragment
+fn fs_surface_plain(in: PlainVertexOutput) -> FnkSurfaceOutput {
+	return fnk_surfaceOutput(textureSample(t_albedo, s_albedo, in.uv) * in.color, in.surface, true);
 }
 )WGSL";
 

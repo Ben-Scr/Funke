@@ -7,6 +7,19 @@
 #include <cstdint>
 
 namespace Funke {
+    // Cuts a world sprite out by the alpha of a second texture. World space; see Renderer2D::AddTextureMask.
+    struct SpriteTextureMask {
+        Funke::TextureHandle Texture{};
+        SpriteUVRect UvRect{};
+        Vec2 RectMin{};
+        Vec2 RectMax{};
+        Vec2 Pivot{};
+        float Rotation{ 0.0f };
+        MaskSlice Slice{};
+    };
+
+    // One quad of the 2D world. Written and read for every visible sprite every frame, so it stays small: what only the
+    // interface needs belongs into GuiInstance.
     struct Instance44 {
         Vec2 Position{};
         Vec2 Scale{ 1.0f, 1.0f };
@@ -19,17 +32,51 @@ namespace Funke {
         Funke::TextureHandle TextureHandle{};
         short SortingOrder{ 0 };
         std::uint8_t SortingLayer{ 0 };
+        // MaskTextureHandle is a normal map read with the sprite's own UVs (SceneSurface2D normals). Ignored with a
+        // TextureMask.
+        bool HasNormalMap{ false };
         SpriteUVRect UvRect{};
-        // CPU-only GuiRenderer tiebreaker; not read by any shader.
-        std::uint32_t DrawIndex{ 0 };
         // CPU-only: .material GUID with a custom Sprite2D shader; batches never mix materials.
         std::uint64_t Material{ 0 };
+        // CPU-only GuiRenderer tiebreaker; not read by any shader.
+        std::uint32_t DrawIndex{ 0 };
         // CPU-only: 1-based Mesh2DRenderer draw this marker stands for (a MeshRenderer2D in sort order); 0 = a quad.
         std::uint32_t Mesh2DDraw{ 0 };
-        // CPU-only, GuiRenderer: 1-based index of the entity's MaterialInstanceValuesComponent this pass; 0 = none.
-        std::uint32_t InstanceValues{ 0 };
         // Light groups and emission for scene effects (SceneSurface2D::EncodeTag); 0 = every group, no emission.
         std::uint32_t SurfaceTag{ 0 };
+        Funke::TextureHandle MaskTextureHandle{};
+        // From Renderer2D::AddTextureMask, valid for the view being drawn; 0 = none.
+        std::uint32_t TextureMask{ 0 };
+
+        Instance44(Vec2 pos,
+            Vec2 scale,
+            float rotation,
+            Funke::Color color,
+            Funke::TextureHandle tex,
+            short sortingOrder,
+            std::uint8_t sortingLayer,
+            std::uint32_t drawIndex = 0)
+            : Position(pos)
+            , Scale(scale)
+            , Rotation(rotation)
+            , Color(color)
+            , TextureHandle(tex)
+            , SortingOrder(sortingOrder)
+            , SortingLayer(sortingLayer)
+            , DrawIndex(drawIndex)
+        {
+        }
+
+        Instance44() = default;
+    };
+    static_assert(sizeof(Instance44) <= 104);
+
+    // A quad of the interface (GuiRenderer, ScreenOverlay).
+    struct GuiInstance : Instance44 {
+        using Instance44::Instance44;
+
+        // CPU-only, GuiRenderer: 1-based index of the entity's MaterialInstanceValuesComponent this pass; 0 = none.
+        std::uint32_t InstanceValues{ 0 };
 
         // CPU-only scissor rect for GuiRenderer UI masking; not read by any shader.
         bool HasClip{ false };
@@ -38,12 +85,8 @@ namespace Funke {
 
         // Optional texture-backed UI mask. The scissor rect above still
         // limits raster work; these fields let the sprite shader reject
-		// transparent pixels inside the mask texture.
-		bool HasTextureMask{ false };
-		Funke::TextureHandle MaskTextureHandle{};
-		// World sprites: MaskTextureHandle is a normal map read with the sprite's own UVs (SceneSurface2D normals).
-		// Ignored with a texture mask.
-		bool HasNormalMap{ false };
+        // transparent pixels inside the mask texture.
+        bool HasTextureMask{ false };
         SpriteUVRect MaskUvRect{};
         Vec2 MaskRectMin{};
         Vec2 MaskRectMax{};
@@ -89,31 +132,5 @@ namespace Funke {
             std::uint32_t EndColor{ 0 };
         };
         ArcLine Arc{};
-
-        Instance44(Vec2 pos,
-            Vec2 scale,
-            float rotation,
-            Funke::Color color,
-            Funke::TextureHandle tex,
-            short sortingOrder,
-            std::uint8_t sortingLayer,
-            std::uint32_t drawIndex = 0)
-            : Position(pos)
-            , Scale(scale)
-            , Rotation(rotation)
-            , Color(color)
-            , TextureHandle(tex)
-            , SortingOrder(sortingOrder)
-            , SortingLayer(sortingLayer)
-            , DrawIndex(drawIndex)
-        {
-        }
-
-        Instance44() = default;
-
-        Instance44(const Instance44&) = default;
-        Instance44& operator=(const Instance44&) = default;
-        Instance44(Instance44&&) noexcept = default;
-        Instance44& operator=(Instance44&&) noexcept = default;
     };
 }

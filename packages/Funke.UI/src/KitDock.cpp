@@ -16,6 +16,7 @@ namespace Funke::UI::Kit {
 			int Active = 0;
 			// Tabs that do not fit the tab bar; its overflow menu lists them.
 			std::vector<std::string> Hidden;
+			TabFit Fit;
 		};
 		struct Branch : Area {
 			bool Horizontal = false;
@@ -238,7 +239,9 @@ namespace Funke::UI::Kit {
 		std::vector<std::unique_ptr<Panel>> Panels;
 		std::vector<WindowPtr> Windows;
 		std::unordered_map<std::string, Place> Closed;
+		// The width each tab last had, and the size it wants.
 		std::unordered_map<std::string, float> TabWidths;
+		std::unordered_map<std::string, TabSize> TabSizes;
 		AreaPtr Root;
 		GroupPtr Focus;
 		std::string Dragging;
@@ -275,6 +278,8 @@ namespace Funke::UI::Kit {
 		float GrabX = 0, GrabY = 0;
 		Rect GrabRect;
 		std::string Scratch, MenuText;
+		std::vector<TabSize> Sizes;
+		std::vector<int> HiddenTabs;
 
 		Key K(std::string_view name) {
 			Scratch.assign(name);
@@ -625,7 +630,13 @@ namespace Funke::UI::Kit {
 					button.X = Lift;
 					button.ZIndex = 10;
 				} else if (source >= 0 || Settling == g) button.Options |= Animated;
-				button.Width = -1;
+				// A lifted tab keeps the size it had in the strip.
+				const bool chosen = i == g->Active;
+				const auto size = TabSizes.find(key);
+				if (size != TabSizes.end()) SizeTab(button, g->Fit, size->second, chosen);
+				else button.Width = -1;
+				const bool narrow = button.Width >= 0;
+				const bool iconOnly = g->Fit.IconsOnly && !chosen && !panel.Glyph.Empty();
 				button.Padding = 0;
 				// The shown tab reaches down to the content and takes the panel's color, so tab and panel read as one sheet.
 				// The others are as tall and sit on the same line, so every title shares one baseline. Pill tabs (round
@@ -638,10 +649,10 @@ namespace Funke::UI::Kit {
 				button.Background = lifted ? LiftColor : !active ? Self.TabColor : Self.ActiveTabColor ? Self.ActiveTabColor : Self.PanelColor;
 				button.BorderWidth = Hover == tab ? 1.5f : -1.f;
 				button.BorderColor = Self.AccentColor;
-				tree.Add(button, {}, panel.Title, panel.Tooltip);
+				tree.Add(button, {}, panel.Title, (narrow || iconOnly) && panel.Tooltip.empty() ? panel.Title : panel.Tooltip);
 				const Key line = KF("t:", key, "/row");
 				Widget content = Make(line, Kind::Row, tab);
-				content.Width = -1;
+				content.Width = narrow ? 0.f : -1.f;
 				content.Gap = 7;
 				tree.Add(content);
 				Widget left = Make(KF("t:", key, "/l"), Kind::Spacer, line);
@@ -649,20 +660,23 @@ namespace Funke::UI::Kit {
 				tree.Add(left);
 				AddIcon(tree, KF("t:", key, "/i"), line, panel.Glyph, Self.FontSize,
 					panel.IconColor ? panel.IconColor : active ? Self.TextColor : Self.MutedTextColor);
-				Widget title = Make(KF("t:", key, "/t"), Kind::Text, line);
-				title.Width = -1;
-				title.MaxWidth = Self.MaxTitleWidth;
-				title.AlignY = .5f;
-				title.FontSize = Self.FontSize;
-				title.Overflow = TextOverflow::Ellipsis;
-				title.Foreground = active ? Self.TextColor : Self.MutedTextColor;
-				title.Options = ExcludeSemantics;
-				tree.Add(title, panel.Title);
-				if (panel.Closable && !Self.m_ReadOnly) {
+				if (!iconOnly) {
+					Widget title = Make(KF("t:", key, "/t"), Kind::Text, line);
+					title.Width = narrow ? 0.f : -1.f;
+					title.MaxWidth = Self.MaxTitleWidth;
+					title.AlignY = .5f;
+					title.FontSize = Self.FontSize;
+					title.Overflow = TextOverflow::Ellipsis;
+					title.Foreground = active ? Self.TextColor : Self.MutedTextColor;
+					title.Options = ExcludeSemantics;
+					tree.Add(title, panel.Title);
+				}
+				const bool closer = panel.Closable && !Self.m_ReadOnly && (chosen || !g->Fit.Compact);
+				if (closer) {
 					const Key close = KF("x:", key);
 					Closers[close] = key;
 					Widget x = Make(close, Kind::Button, line);
-					x.Width = x.Height = std::min(30.f, th - 14);
+					x.Width = x.Height = CloseSize();
 					x.AlignY = .5f;
 					x.Radius = Self.m_Round >= 1.5f ? x.Width * .5f : 8.f;
 					x.Padding = 0;
@@ -681,7 +695,7 @@ namespace Funke::UI::Kit {
 					tree.Add(glyph, "M0 0M12 12M2 2L10 10M10 2L2 10");
 				}
 				Widget right = Make(KF("t:", key, "/r"), Kind::Spacer, line);
-				right.Width = panel.Closable ? 2.f : 7.f;
+				right.Width = closer ? 2.f : 7.f;
 				tree.Add(right);
 				// The chosen tab of the group in use carries a highlight line on top.
 				if (active && (focused || lifted)) {
@@ -704,22 +718,15 @@ namespace Funke::UI::Kit {
 			free.Options = (window ? uint32_t(PointerEvents) : 0u) | (joinable ? uint32_t(DropTarget) : 0u);
 			free.DragGroup = Self.DragGroup;
 			free.Accent = k_Quiet;
+			// Shared room goes to the tabs; a sliver stays to grab the window or to drop at the end.
+			if (g->Fit.Fills()) free.Width = FreeRoom(window);
 			tree.Add(free);
 			if (!g->Hidden.empty()) {
 				const Key more = KF("g", g->Number, "/more");
 				Overflows[more] = g;
-				Widget button = Make(more, Kind::Button, bar);
-				button.Width = -1;
-				button.Height = th - 10;
-				button.AlignY = .5f;
-				button.Padding = 9;
-				button.Radius = Self.TabRadius;
-				button.FontSize = Self.FontSize * .9f;
-				button.Background = Self.TabColor;
-				button.BorderWidth = -1;
-				button.Foreground = Self.MutedTextColor;
-				MenuText = "+" + std::to_string(g->Hidden.size()) + " \xc2\xbb";
-				tree.Add(button, MenuText, Kit::Text("dock.allTabs", "All tabs"), Kit::Text("dock.allTabs", "All tabs"));
+				AddTabOverflow(tree, more, KF("g", g->Number, "/more/row"), KF("g", g->Number, "/more/n"), KF("g", g->Number, "/more/i"),
+					KF("g", g->Number, "/more/end"), bar, g->Hidden.size(), g->Tabs.size(), th - 10, Self.m_Round >= 1.5f ? 0.f : 2.5f,
+					Self.m_Round >= 1.5f ? (th - 10) * .5f : Self.TabRadius * Self.m_Round, Self.FontSize, Self.TextColor, Kit::Text("dock.allTabs", "All tabs"));
 			}
 			if (ShowWindowClose(window)) {
 				const Key close = KF("w", g->Number, "/close");
@@ -970,7 +977,10 @@ namespace Funke::UI::Kit {
 			if (landing != Landing) {
 				Landing = landing;
 				Self.Notify();
-			} else document.SetGeometry(id, { Lift, 0, -1, tab.Height });
+			} else {
+				Widget spec;
+				document.SetGeometry(id, { Lift, 0, document.GetWidget(id, spec) ? spec.Width : -1, tab.Height });
+			}
 			return true;
 		}
 
@@ -1027,7 +1037,11 @@ namespace Funke::UI::Kit {
 			return text + (p.Glyph.Empty() ? 0 : Self.FontSize + 7) + (p.Closable ? 31.f : 14.f) + 7;
 		}
 
-		// Hides the tabs that do not fit their bar, always keeping the chosen one; true when that changed.
+		float CloseSize() const { return std::min(30.f, Self.TabHeight - 14); }
+		static float FreeRoom(const WindowPtr& window) { return window ? 24.f : 8.f; }
+
+		// Adapts the tabs to their bar and hides those that would become unreadable, always keeping the chosen one; true
+		// when the bar has to be built again.
 		bool FitTabs(Document& document, const GroupPtr& g, const WindowPtr& window) {
 			Rect bar;
 			if (g->Tabs.empty() || !document.GetBounds(KF("g", g->Number, "/bar"), bar)) return false;
@@ -1035,28 +1049,32 @@ namespace Funke::UI::Kit {
 				Rect tab;
 				if (std::find(g->Hidden.begin(), g->Hidden.end(), key) == g->Hidden.end() && document.GetBounds(KF("t:", key), tab)) TabWidths[key] = tab.Width;
 			}
-			constexpr float gap = k_TabGap;
-			float room = bar.Width - 10 - 24;
+			constexpr float gap = k_TabGap, spacing = 7;
+			float room = bar.Width - k_Lead - gap - FreeRoom(window) - 2;
 			if (ShowWindowClose(window)) room -= Self.TabHeight - 10 + gap;
-			auto width = [&](const std::string& key) {
-				auto it = TabWidths.find(key);
-				return (it != TabWidths.end() ? it->second : Estimate(key)) + gap;
-			};
-			float total = 0;
-			for (auto& key : g->Tabs) total += width(key);
-			std::vector<std::string> hidden;
-			if (total > room) {
-				room -= Self.FontSize * 3.2f + 18 + gap;
-				const std::string& active = g->Tabs[size_t(g->Active)];
-				float used = width(active);
-				for (auto& key : g->Tabs) {
-					if (key == active) continue;
-					if (used + width(key) <= room) used += width(key);
-					else hidden.push_back(key);
-				}
+			bool resized = false;
+			Sizes.clear();
+			for (auto& key : g->Tabs) {
+				const Panel& panel = Get(key);
+				TabSize size;
+				size.Width = std::min(Self.MaxTitleWidth, document.MeasureText(panel.Title, Self.FontSize)) + 4 * spacing
+					+ (panel.Glyph.Empty() ? 0 : Self.FontSize + spacing);
+				// The close button and its gap, less the wider end of a tab without one.
+				if (panel.Closable && !Self.m_ReadOnly) size.Close = CloseSize() + spacing - 5;
+				size.Width += size.Close;
+				if (!panel.Glyph.Empty()) size.Icon = Self.FontSize + 4 * spacing;
+				Sizes.push_back(size);
+				TabSize& last = TabSizes[key];
+				resized |= std::abs(last.Width - size.Width) > .5f || last.Close != size.Close || last.Icon != size.Icon;
+				last = size;
 			}
-			if (hidden == g->Hidden) return false;
-			g->Hidden = std::move(hidden);
+			const TabFit fit = Detail::FitTabs(Sizes, std::clamp(g->Active, 0, int(g->Tabs.size()) - 1), room, gap, Self.FontSize, HiddenTabs);
+			const bool same = fit == g->Fit && !(resized && fit.Fills()) && HiddenTabs.size() == g->Hidden.size()
+				&& std::equal(HiddenTabs.begin(), HiddenTabs.end(), g->Hidden.begin(), [&](int i, const std::string& key) { return g->Tabs[size_t(i)] == key; });
+			if (same) return false;
+			g->Fit = fit;
+			g->Hidden.clear();
+			for (int i : HiddenTabs) g->Hidden.push_back(g->Tabs[size_t(i)]);
 			return true;
 		}
 

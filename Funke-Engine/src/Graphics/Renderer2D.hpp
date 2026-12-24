@@ -90,6 +90,9 @@ namespace Funke {
 		static uint32_t RegisterInstanceContributor(InstanceContributor contributor);
 		// No-op on an unknown / already-removed token.
 		static void UnregisterInstanceContributor(uint32_t token);
+		// For an instance contributor while it runs: what to store in Instance44::TextureMask. Views with masks upload
+		// twice as much per sprite.
+		static uint32_t AddTextureMask(const SpriteTextureMask& mask);
 
 		// What a scene effect reads. Emission and Groups are the surface targets (SceneSurface2D) of this view, null
 		// unless an active effect's WantsSurface returned true; they match Color in size.

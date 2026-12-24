@@ -1,0 +1,1 @@
+- Updating the engine recompiles every project package source that uses a changed header. Native packages could mix old and new struct layouts, and a game using `Funke.UI` then started without its interface.

@@ -27,6 +27,8 @@ namespace Funke {
 			wgpu::Buffer Vertices;
 			wgpu::Buffer Instances;
 			wgpu::Buffer Indices;
+			// Mask half of plain instances for custom shaders; null when Instances holds full ones.
+			wgpu::Buffer Unmasked;
 			uint32_t IndexCount = 0;
 			wgpu::TextureFormat ColorFormat = wgpu::TextureFormat::Undefined;
 			wgpu::TextureFormat DepthFormat = wgpu::TextureFormat::Undefined;
@@ -35,7 +37,7 @@ namespace Funke {
 			SceneSurface2D::Targets Surface = SceneSurface2D::Targets::None;
 			bool operator==(const PassKey& other) const {
 				return Vertices.Get() == other.Vertices.Get() && Instances.Get() == other.Instances.Get()
-					&& Indices.Get() == other.Indices.Get() && IndexCount == other.IndexCount
+					&& Indices.Get() == other.Indices.Get() && Unmasked.Get() == other.Unmasked.Get() && IndexCount == other.IndexCount
 					&& ColorFormat == other.ColorFormat && DepthFormat == other.DepthFormat && SampleCount == other.SampleCount
 					&& Surface == other.Surface;
 			}
@@ -90,6 +92,7 @@ namespace Funke {
 			if (draws.empty()) return;
 			encoder.SetVertexBuffer(0, key.Vertices);
 			encoder.SetVertexBuffer(1, key.Instances);
+			if (key.Unmasked) encoder.SetVertexBuffer(2, key.Unmasked);
 			encoder.SetIndexBuffer(key.Indices, wgpu::IndexFormat::Uint16);
 			WGPURenderPipeline pipeline = nullptr;
 			WGPUBindGroup textures = nullptr, material = nullptr;

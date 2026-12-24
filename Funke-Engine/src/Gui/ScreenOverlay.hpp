@@ -8,7 +8,7 @@
 
 namespace Funke {
 	class Scene;
-	struct Instance44;
+	struct GuiInstance;
 	struct TextDrawCmd;
 	struct ScreenOverlay;
 
@@ -62,7 +62,7 @@ namespace Funke {
 		// is unknown. The renderer then draws the canvas from its last frame's buffers and skips Paint.
 		virtual uint64_t PaintToken(float, float) { return 0; }
 		// Append in paint order above the scene. Text views must survive the render pass.
-		virtual void Paint(float width, float height, std::vector<Instance44>& images,
+		virtual void Paint(float width, float height, std::vector<GuiInstance>& images,
 			std::vector<TextDrawCmd>& labels) = 0;
 	protected:
 		~ScreenOverlay() = default;

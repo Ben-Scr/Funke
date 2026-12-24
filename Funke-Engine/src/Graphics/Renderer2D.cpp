@@ -55,7 +55,9 @@
 
 namespace Funke {
 	namespace {
+		using WebGPUSpriteResources::PlainSpriteInstance;
 		using WebGPUSpriteResources::SpriteInstance;
+		using WebGPUSpriteResources::SpriteStream;
 
 		// What splits a batch, per uploaded instance in raw form; the draw loop compares these instead of
 		// dereferencing every Instance44, and only resolves handles where they differ.
@@ -67,16 +69,24 @@ namespace Funke {
 			uint32_t Unused;
 			bool operator==(const BatchKey&) const = default;
 		};
+		// What a sprite samples besides its texture.
+		TextureHandle SecondTexture(const Instance44& instance) {
+			if (const SpriteTextureMask* mask = WebGPUSpriteResources::FindWorldTextureMask(instance)) return mask->Texture;
+			return instance.HasNormalMap ? instance.MaskTextureHandle : TextureHandle{};
+		}
+
 		std::unique_ptr<BatchKey[]> g_BatchKeys;
+		size_t g_BatchKeyCapacity = 0;
 		std::vector<const Instance44*>   g_DrawList;
-		// Raw storage: a std::vector would zero every SpriteInstance on growth only for the encoder to overwrite it.
-		std::unique_ptr<SpriteInstance[]> g_GpuInstanceScratch;
-		size_t g_GpuInstanceCapacity = 0;
+		// Encoded instances, plain or full. Raw storage: a std::vector would zero it on growth only for the encoder to
+		// overwrite it.
+		std::unique_ptr<std::byte[]> g_GpuInstanceScratch;
+		size_t g_GpuInstanceBytes = 0;
 		// Retain the last encoded window for exact comparison. Only the vertex bytes
 		// are reusable. Texture, mask and material batch keys are rebuilt every draw.
 		constexpr size_t k_MaxCachedBytes = 4 * 1024 * 1024;
-		std::unique_ptr<SpriteInstance[]> g_LastUpload;
-		size_t g_LastUploadCount = 0;
+		std::unique_ptr<std::byte[]> g_LastUpload;
+		size_t g_LastUploadBytes = 0;
 		std::vector<SpriteDrawBundle::Draw> g_SpriteDraws;
 		std::array<SpriteDrawBundle, 16> g_SpriteDrawBundles;
 		size_t g_SpriteDrawBundleIndex = 0;
@@ -93,7 +103,7 @@ namespace Funke {
 		// Persistent GPU resources — survive across RenderSceneWithVP calls
 		// inside a frame and across frames. Reset on Shutdown.
 		wgpu::Buffer g_InstanceBuffer;
-		uint32_t     g_InstanceBufferCapacity = 0;  // measured in SpriteInstance units
+		uint64_t     g_InstanceBufferBytes = 0;
 
 		wgpu::Buffer g_UniformBuffer;
 		uint64_t g_InstanceSubmitSerial = UINT64_MAX;
@@ -186,39 +196,39 @@ namespace Funke {
 			return static_cast<uint32_t>(limit);
 		}
 
-		bool EnsureInstanceBuffer(wgpu::Device device, uint32_t neededInstances, uint32_t maxInstances) {
-			if (g_InstanceBufferCapacity >= neededInstances && g_InstanceBufferCapacity <= maxInstances && g_InstanceBuffer) return true;
+		bool EnsureInstanceBuffer(wgpu::Device device, uint64_t neededBytes, uint64_t maxBytes) {
+			if (g_InstanceBufferBytes >= neededBytes && g_InstanceBufferBytes <= maxBytes && g_InstanceBuffer) return true;
 
 			// Over maxBufferSize Dawn returns an error buffer (never null); caching it as the capacity would
 			// blank all sprites permanently. Refuse instead, and never grow past the limit.
-			if (neededInstances > maxInstances) {
+			if (neededBytes > maxBytes) {
 				static bool s_LoggedOverLimit = false;
 				if (!s_LoggedOverLimit) {
 					s_LoggedOverLimit = true;
 					FNK_CORE_ERROR_TAG("Renderer2D",
-						"Sprite window of {} instances exceeds the GPU buffer limit ({})",
-						neededInstances, maxInstances);
+						"Sprite window of {} bytes exceeds the GPU buffer limit ({})",
+						neededBytes, maxBytes);
 				}
 				return false;
 			}
 
-			uint64_t newCapacity = g_InstanceBufferCapacity > 0 ? g_InstanceBufferCapacity : 256;
-			while (newCapacity < neededInstances) newCapacity *= 2;
-			newCapacity = std::min<uint64_t>(newCapacity, maxInstances);
+			uint64_t newBytes = g_InstanceBufferBytes > 0 ? g_InstanceBufferBytes : 256 * sizeof(SpriteInstance);
+			while (newBytes < neededBytes) newBytes *= 2;
+			newBytes = std::min(newBytes, maxBytes);
 
 			wgpu::BufferDescriptor desc{};
-			desc.size  = newCapacity * sizeof(SpriteInstance);
+			desc.size  = newBytes;
 			desc.usage = wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst;
 			desc.label = "renderer2d-instance-vbo";
 			wgpu::Buffer buf = device.CreateBuffer(&desc);
 			if (!buf) {
 				FNK_CORE_ERROR_TAG("Renderer2D",
-					"Failed to create instance buffer (cap={})", newCapacity);
+					"Failed to create instance buffer ({} bytes)", newBytes);
 				return false;
 			}
 			g_InstanceBuffer         = std::move(buf);
-			g_LastUploadCount = 0;
-			g_InstanceBufferCapacity = static_cast<uint32_t>(newCapacity);
+			g_LastUploadBytes = 0;
+			g_InstanceBufferBytes = newBytes;
 			return true;
 		}
 
@@ -311,7 +321,7 @@ namespace Funke {
 		}
 
 		g_CustomSprites = std::make_unique<CustomSpriteDrawer>();
-		if (!g_CustomSprites->Initialize("renderer2d-custom")) {
+		if (!g_CustomSprites->Initialize("renderer2d-custom", true, true)) {
 			FNK_CORE_WARN_TAG("Renderer2D", "Custom shader resources unavailable; sprite materials draw with the standard shader");
 			g_CustomSprites.reset();
 		}
@@ -367,12 +377,12 @@ namespace Funke {
 		CustomShaderLibrary::Clear();
 		Renderer2DDetail::ClearCollectionCache(nullptr);
 		g_InstanceBuffer         = nullptr;
-		g_InstanceBufferCapacity = 0;
-		g_LastUploadCount = 0;
+		g_InstanceBufferBytes = 0;
+		g_LastUploadBytes = 0;
 		g_LastUpload.reset();
 		g_GpuInstanceScratch.reset();
 		g_BatchKeys.reset();
-		g_GpuInstanceCapacity = 0;
+		g_GpuInstanceBytes = g_BatchKeyCapacity = 0;
 		g_UniformBuffer          = nullptr;
 		g_InstanceSubmitSerial = UINT64_MAX;
 
@@ -473,6 +483,7 @@ namespace Funke {
 			};
 
 		g_DrawList.clear();
+		WebGPUSpriteResources::WorldTextureMasks().clear();
 		Mesh2DRenderer::BeginCollect();
 		struct SceneDraw {
 			Scene* Value;
@@ -631,8 +642,10 @@ namespace Funke {
 				: WebGPUSpriteResources::SpritePipelineMode::Filled;
 			// Wireframe never runs scene effects, so it never draws a surface pass.
 			const auto surfacePass = wireframePass ? SceneSurface2D::Targets::None : surface;
+			const SpriteStream stream = WebGPUSpriteResources::WorldSpriteStream(surfacePass);
+			const size_t stride = stream == SpriteStream::Plain ? sizeof(PlainSpriteInstance) : sizeof(SpriteInstance);
 			wgpu::RenderPipeline pipeline = WebGPUSpriteResources::GetSpritePipeline(
-				target.ColorFormat, target.HasDepth, pipelineMode, false, 1, surfacePass);
+				target.ColorFormat, target.HasDepth, pipelineMode, false, 1, surfacePass, stream);
 			if (!pipeline) {
 				FNK_CORE_WARN_TAG("Renderer2D",
 					"No pipeline for color-format {} (hasDepth={}) — skipping submit",
@@ -655,29 +668,36 @@ namespace Funke {
 				const size_t windowBegin = firstInstance / windowLimit * windowLimit;
 				const size_t windowEnd = windowBegin + std::min(windowLimit, n - windowBegin);
 				const size_t windowCount = windowEnd - windowBegin;
-				if (!EnsureInstanceBuffer(device, static_cast<uint32_t>(windowCount), static_cast<uint32_t>(windowLimit))) {
+				const size_t byteCount = windowCount * stride;
+				if (!EnsureInstanceBuffer(device, byteCount, uint64_t(windowLimit) * sizeof(SpriteInstance))) {
 					abortSpritePass();
 					return;
 				}
-				if (g_GpuInstanceCapacity < windowCount) {
-					g_GpuInstanceCapacity = std::max(windowCount, g_GpuInstanceCapacity * 2);
-					g_GpuInstanceScratch.reset(new SpriteInstance[g_GpuInstanceCapacity]);
-					g_BatchKeys.reset(new BatchKey[g_GpuInstanceCapacity]);
-					g_LastUploadCount = 0;
-					g_LastUpload.reset(g_GpuInstanceCapacity <= k_MaxCachedBytes / sizeof(SpriteInstance)
-						? new SpriteInstance[g_GpuInstanceCapacity] : nullptr);
+				if (g_BatchKeyCapacity < windowCount) {
+					g_BatchKeyCapacity = std::max(windowCount, g_BatchKeyCapacity * 2);
+					g_BatchKeys.reset(new BatchKey[g_BatchKeyCapacity]);
 				}
-				SpriteInstance* gpu = g_GpuInstanceScratch.get();
+				if (g_GpuInstanceBytes < byteCount) {
+					g_GpuInstanceBytes = std::max(byteCount, g_GpuInstanceBytes * 2);
+					g_GpuInstanceScratch.reset(new std::byte[g_GpuInstanceBytes]);
+					g_LastUploadBytes = 0;
+					g_LastUpload.reset(g_GpuInstanceBytes <= k_MaxCachedBytes ? new std::byte[g_GpuInstanceBytes] : nullptr);
+				}
+				std::byte* gpu = g_GpuInstanceScratch.get();
 				BatchKey* batchKeys = g_BatchKeys.get();
 				const Instance44* const* drawList = g_DrawList.data() + windowBegin;
-				auto encodeRange = [gpu, batchKeys, drawList](size_t lo, size_t hi) {
+				auto encodeAs = [batchKeys, drawList](auto* out, size_t lo, size_t hi) {
 					for (size_t k = lo; k < hi; ++k) {
 						const Instance44& instance = *drawList[k];
-						WebGPUSpriteResources::EncodeInstance44(instance, gpu[k]);
-						const TextureHandle mask = instance.HasTextureMask || instance.HasNormalMap ? instance.MaskTextureHandle : TextureHandle{};
+						WebGPUSpriteResources::EncodeInstance44(instance, out[k]);
+						const TextureHandle mask = SecondTexture(instance);
 						batchKeys[k] = { uint32_t(instance.TextureHandle.index) | uint32_t(instance.TextureHandle.generation) << 16,
 							uint32_t(mask.index) | uint32_t(mask.generation) << 16, instance.Material, instance.Mesh2DDraw, 0 };
 					}
+				};
+				auto encodeRange = [&](size_t lo, size_t hi) {
+					if (stream == SpriteStream::Plain) encodeAs(reinterpret_cast<PlainSpriteInstance*>(gpu), lo, hi);
+					else encodeAs(reinterpret_cast<SpriteInstance*>(gpu), lo, hi);
 				};
 				{
 					FUNKE_PROFILE_SCOPE("Renderer2D.Encode");
@@ -690,25 +710,20 @@ namespace Funke {
 						encodeRange(0, windowCount);
 					}
 				}
-				const size_t byteCount = windowCount * sizeof(SpriteInstance);
 				[[maybe_unused]] size_t bytesWritten = 0;
 				{
 					FUNKE_PROFILE_SCOPE("Renderer2D.WriteBuffer");
-					if (!g_LastUpload || g_LastUploadCount != windowCount || std::memcmp(g_LastUpload.get(), gpu, byteCount) != 0) {
-						g_LastUploadCount = 0;
+					if (!g_LastUpload || g_LastUploadBytes != byteCount || std::memcmp(g_LastUpload.get(), gpu, byteCount) != 0) {
+						g_LastUploadBytes = 0;
 						// Uploads in chunks under Dawn's 4 MiB staging ring: one larger write made it create (and destroy) a
 						// dedicated D3D12 staging buffer every frame, ~5 % of a frame with 100k sprites.
 						constexpr size_t k_UploadChunkBytes = size_t(1) << 20;
-						const size_t perChunk = std::max<size_t>(1, k_UploadChunkBytes / sizeof(SpriteInstance));
-						for (size_t first = 0; first < windowCount; first += perChunk) {
-							const size_t count = std::min(perChunk, windowCount - first);
-							queue.WriteBuffer(g_InstanceBuffer, first * sizeof(SpriteInstance),
-								gpu + first, count * sizeof(SpriteInstance));
-						}
+						for (size_t offset = 0; offset < byteCount; offset += k_UploadChunkBytes)
+							queue.WriteBuffer(g_InstanceBuffer, offset, gpu + offset, std::min(k_UploadChunkBytes, byteCount - offset));
 						bytesWritten = byteCount;
 						if (g_LastUpload) {
 							g_LastUpload.swap(g_GpuInstanceScratch);
-							g_LastUploadCount = windowCount;
+							g_LastUploadBytes = byteCount;
 						}
 					}
 				}
@@ -772,6 +787,8 @@ namespace Funke {
 			wgpu::RenderPipeline boundPipeline = pipeline;
 			pass.SetVertexBuffer(0, WebGPUSpriteResources::GetQuadVertexBuffer());
 			pass.SetVertexBuffer(1, g_InstanceBuffer);
+			const wgpu::Buffer unmasked = stream == SpriteStream::Plain ? WebGPUSpriteResources::GetUnmaskedBuffer() : nullptr;
+			if (unmasked) pass.SetVertexBuffer(2, unmasked);
 			pass.SetIndexBuffer(WebGPUSpriteResources::GetQuadIndexBuffer(pipelineMode),
 				wgpu::IndexFormat::Uint16);
 
@@ -787,9 +804,7 @@ namespace Funke {
 				return TextureManager::IsValid(h) ? h : defaultTexture;
 			};
 			auto resolveMaskHandle = [&](const Instance44& inst) {
-				return (inst.HasTextureMask || inst.HasNormalMap) && TextureManager::IsValid(inst.MaskTextureHandle)
-					? inst.MaskTextureHandle
-					: defaultTexture;
+				return resolveHandle(SecondTexture(inst));
 			};
 			const std::uint32_t indexCount = WebGPUSpriteResources::GetQuadIndexCount(pipelineMode);
 			// Wireframe debug view keeps the standard pipeline for every sprite.
@@ -834,6 +849,12 @@ namespace Funke {
 				const uint32_t meshDraw = first.Mesh2DDraw;
 				size_t runEnd = i + 1;
 				const BatchKey& runKey = runKeys[i - firstInstance];
+				while (meshDraw != 0 && runEnd < sceneEnd) {
+					// The marker of the first mesh supplies the surface tag of the whole run.
+					const Instance44& next = *g_DrawList[runEnd];
+					if (next.Mesh2DDraw == 0 || next.TextureHandle != runRaw || next.SurfaceTag != first.SurfaceTag) break;
+					++runEnd;
+				}
 				while (meshDraw == 0 && runEnd < sceneEnd) {
 					// Identical raw state batches without looking at the instance.
 					if (runKeys[runEnd - firstInstance] == runKey) {
@@ -847,7 +868,7 @@ namespace Funke {
 						const TextureHandle h = resolveHandle(next.TextureHandle);
 						if (h.index != runHandle.index || h.generation != runHandle.generation) break;
 					}
-					if (next.HasTextureMask || first.HasTextureMask || next.HasNormalMap || first.HasNormalMap) {
+					if (next.HasNormalMap || first.HasNormalMap || next.TextureMask != first.TextureMask) {
 						const TextureHandle m = resolveMaskHandle(next);
 						if (m.index != runMaskHandle.index || m.generation != runMaskHandle.generation) break;
 					}
@@ -890,7 +911,7 @@ namespace Funke {
 							boundPipeline = meshPipeline;
 						}
 						pass.SetBindGroup(0, bg);
-						Mesh2DRenderer::Draw(pass, meshDraw - 1, static_cast<uint32_t>(i - uploadedBegin));
+						Mesh2DRenderer::Draw(pass, meshDraw - 1, g_DrawList[runEnd - 1]->Mesh2DDraw - 1, static_cast<uint32_t>(i - uploadedBegin));
 						quadBuffersBound = false;
 						++m_DrawCallsCount;
 					}
@@ -924,7 +945,7 @@ namespace Funke {
 
 			if (!referenceSubmit) {
 				const SpriteDrawBundle::PassKey key{ WebGPUSpriteResources::GetQuadVertexBuffer(), g_InstanceBuffer,
-					WebGPUSpriteResources::GetQuadIndexBuffer(pipelineMode), indexCount, target.ColorFormat,
+					WebGPUSpriteResources::GetQuadIndexBuffer(pipelineMode), unmasked, indexCount, target.ColorFormat,
 					target.HasDepth ? wgpu::TextureFormat::Depth24PlusStencil8 : wgpu::TextureFormat::Undefined, target.SampleCount,
 					surfacePass };
 				bool reused = false;
@@ -948,7 +969,7 @@ namespace Funke {
 
 		if (Mesh2DRenderer::HasDraws()) {
 			Mesh2DRenderer::Upload(WebGPUBackend::GetDevice(), WebGPUBackend::GetQueue(),
-				RenderApi::GetPolygonMode() == PolygonMode::Wireframe);
+				RenderApi::GetPolygonMode() == PolygonMode::Wireframe, g_DrawList);
 		}
 		// World text must follow its scene's sprites and precede the next scene.
 		// Otherwise a single pass can span every scene in the current buffer window.

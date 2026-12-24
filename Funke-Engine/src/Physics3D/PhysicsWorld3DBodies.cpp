@@ -9,6 +9,8 @@
 #include "Systems/Transform3DHierarchySystem.hpp"
 #include "Project/ProjectManager.hpp"
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Core/StreamIn.h>
+#include <Jolt/Core/StreamOut.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
@@ -103,7 +105,82 @@ namespace Funke {
 			return CreateOrNull(JPH::BoxShapeSettings(half, convexRadius), entity, "box");
 		}
 
-		JPH::Ref<JPH::Shape> CreateMeshShape(const ColliderDesc& c, const Vec3& scale, bool forceConvex) {
+		// Building the tree of a triangle mesh or a hull takes milliseconds, and a level start does it for every mesh
+		// collider. Finished shapes are kept as bytes, so the next collider of the same mesh and size is a copy.
+		// Each collider needs its own shape object, since the shape's user data names the entity. Main thread.
+		class MeshShapeCache {
+		public:
+			struct Key {
+				uint64_t Mesh = 0;
+				uint32_t Revision = 0;
+				PrimitiveMeshType Primitive{};
+				bool Convex = false;
+				Vec3 Scale{ 1.0f };
+				bool operator==(const Key&) const = default;
+			};
+
+			JPH::Ref<JPH::Shape> Find(const Key& key) {
+				const auto it = std::ranges::find(m_Entries, key, &Entry::Id);
+				if (it == m_Entries.end()) return nullptr;
+				std::rotate(it, it + 1, m_Entries.end()); // Most recently used last.
+				Reader reader(m_Entries.back().Bytes);
+				JPH::Shape::ShapeResult result = JPH::Shape::sRestoreFromBinaryState(reader);
+				return result.HasError() ? nullptr : result.Get();
+			}
+
+			void Store(const Key& key, const JPH::Shape& shape) {
+				Writer writer;
+				shape.SaveBinaryState(writer);
+				if (writer.Bytes.size() > k_MaxBytes / 2) return;
+				// A reloaded mesh never comes back under its old revision.
+				std::erase_if(m_Entries, [&](const Entry& entry) {
+					const bool stale = key.Mesh != 0 && entry.Id.Mesh == key.Mesh && entry.Id.Revision != key.Revision;
+					if (stale) m_Bytes -= entry.Bytes.size();
+					return stale;
+				});
+				m_Bytes += writer.Bytes.size();
+				size_t drop = 0;
+				while (drop < m_Entries.size() && (m_Bytes > k_MaxBytes || m_Entries.size() - drop >= k_MaxEntries)) {
+					m_Bytes -= m_Entries[drop++].Bytes.size();
+				}
+				m_Entries.erase(m_Entries.begin(), m_Entries.begin() + drop);
+				m_Entries.push_back({ key, std::move(writer.Bytes) });
+			}
+
+		private:
+			static constexpr size_t k_MaxBytes = 32u << 20;
+			static constexpr size_t k_MaxEntries = 512;
+
+			struct Writer final : JPH::StreamOut {
+				std::vector<uint8_t> Bytes;
+				void WriteBytes(const void* data, size_t count) override {
+					const auto* bytes = static_cast<const uint8_t*>(data);
+					Bytes.insert(Bytes.end(), bytes, bytes + count);
+				}
+				bool IsFailed() const override { return false; }
+			};
+			struct Reader final : JPH::StreamIn {
+				explicit Reader(const std::vector<uint8_t>& bytes) : Bytes(bytes) {}
+				const std::vector<uint8_t>& Bytes;
+				size_t Position = 0;
+				bool Failed = false;
+				void ReadBytes(void* data, size_t count) override {
+					if (count > Bytes.size() - Position) { Failed = true; std::memset(data, 0, count); return; }
+					std::memcpy(data, Bytes.data() + Position, count);
+					Position += count;
+				}
+				bool IsEOF() const override { return Failed; }
+				bool IsFailed() const override { return Failed; }
+			};
+			struct Entry {
+				Key Id;
+				std::vector<uint8_t> Bytes;
+			};
+			std::vector<Entry> m_Entries;
+			size_t m_Bytes = 0;
+		};
+
+		JPH::Ref<JPH::Shape> BuildMeshShape(const ColliderDesc& c, const Vec3& scale, bool forceConvex) {
 			const MeshAsset* asset = c.CustomMesh != 0 ? MeshLibrary::Get(c.CustomMesh) : nullptr;
 			if (c.CustomMesh != 0 && !asset) return nullptr;
 			const PrimitiveMeshData& mesh = asset ? asset->Data : CachedPrimitiveMesh(c.Mesh);
@@ -141,6 +218,23 @@ namespace Funke {
 				triangles.push_back(JPH::IndexedTriangle(mesh.Indices[i], mesh.Indices[i + (reflected ? 2 : 1)], mesh.Indices[i + (reflected ? 1 : 2)], 0));
 			}
 			return CreateOrNull(JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)), c.Entity, "mesh");
+		}
+
+		JPH::Ref<JPH::Shape> CreateMeshShape(const ColliderDesc& c, const Vec3& scale, bool forceConvex) {
+			// Meshes made by code change too often to be worth a copy.
+			if (MeshLibrary::IsLiveRuntime(c.CustomMesh)) return BuildMeshShape(c, scale, forceConvex);
+			const MeshAsset* asset = c.CustomMesh != 0 ? MeshLibrary::Get(c.CustomMesh) : nullptr;
+			if (c.CustomMesh != 0 && !asset) return nullptr;
+			static MeshShapeCache s_Cache;
+			const MeshShapeCache::Key key{ c.CustomMesh, asset ? asset->Revision : 0,
+				asset ? PrimitiveMeshType{} : c.Mesh, c.Convex || forceConvex, scale };
+			if (JPH::Ref<JPH::Shape> shape = s_Cache.Find(key)) return shape;
+			JPH::Ref<JPH::Shape> shape = BuildMeshShape(c, scale, forceConvex);
+			// An offset box stands in for a flat convex mesh; its inner shape is not part of its own bytes.
+			if (shape && (shape->GetSubType() == JPH::EShapeSubType::Mesh || shape->GetSubType() == JPH::EShapeSubType::ConvexHull)) {
+				s_Cache.Store(key, *shape);
+			}
+			return shape;
 		}
 
 		// Leaf shape centred on the collider's own origin (Center is applied by the caller).

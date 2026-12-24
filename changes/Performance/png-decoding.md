@@ -1,0 +1,1 @@
+- PNG textures decode about twice as fast on PCs, which shortens loading in games with many textures. Phones and the web decode as fast as before; interlaced and 16-bit PNGs still use the previous decoder.

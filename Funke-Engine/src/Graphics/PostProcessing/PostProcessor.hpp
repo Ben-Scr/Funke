@@ -85,6 +85,7 @@ namespace Funke {
 		std::unique_ptr<Shader> m_BlitShader;
 		std::unique_ptr<Shader> m_BloomThresholdShader;
 		std::unique_ptr<Shader> m_BloomBlurShader;
+		std::unique_ptr<Shader> m_BloomResampleShader;
 		// Bloom composite, color grading, lens distortion, chromatic aberration, vignette and grain in one pass.
 		std::unique_ptr<Shader> m_CompositeShader;
 		std::unique_ptr<Shader> m_PixelatedShader;

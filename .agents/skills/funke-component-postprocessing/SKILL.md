@@ -45,8 +45,8 @@ Scene key `PostProcessing2D`; every effect is a nested object, every color is `{
 | Grain (`grain`) | `intensity` / `size` / `colored` | 0.2 / 1 / false | 0..1 / 0.3..3 |
 | Bloom (`bloom`) | `threshold` | 0.9 | luminance above which pixels glow, 0..10 |
 | | `intensity` | 5 | 0..10 |
-| | `scatter` | 0 | 0..1, widens the blur (step × 1..11) |
-| | `taps` | 80 | 7..500 blur taps per direction (capped by quality, below) |
+| | `scatter` | 0 | 0..1, widens the glow (× 1..11) |
+| | `taps` | 80 | 7..500, glow radius: about `taps / 2 × (1 + 10 × scatter)` screen pixels (capped by quality, below) |
 | | `tint` | white | |
 | Lens Distortion (`lensDistortion`) | `intensity` / `scale` / `centerX,Y` | 0 / 1 / 0.5 | −1 pincushion..1 barrel / 0.5..1.5 |
 | Pixelated (`pixelated`) | `blockSize` | 8 | 1..64 **screen** pixels per block |
@@ -139,7 +139,7 @@ public sealed class ScreenEffects : EntityScript   // on the camera entity
 
 - Any enabled effect, FXAA or Render Scale below 1 makes the scene render into an RGBA16F intermediate first.
 - Color grading, vignette, chromatic aberration, grain and lens distortion share one composite pass: a typical bloom + grade + vignette stack is bloom's passes plus one full-screen pass.
-- Bloom: threshold pass and two blur passes at half resolution, at most 25 taps per direction whatever `taps` says.
+- Bloom: a threshold pass at half resolution, then two blur passes. Wide glows are blurred at a quarter resolution or less, so a large `scatter` or `taps` stays smooth and costs no more than a small one.
 - Gaussian Blur: two passes (the first at half resolution), at most 33 taps per direction. Pixelated: its own pass. Each custom effect: one pass.
 - FXAA: one pass. MSAA 4x: multisampled colour and depth targets, memory and bandwidth heavy.
 - Phones start with automatic lighter values (MSAA, AO, SSR, indirect light, volumetric fog, soft shadows and HDR off, Post-Processing Quality Low); override them with `mobileGraphics` in `project.json` (same keys as `graphics`). A game menu that applies its own preset at startup replaces them.

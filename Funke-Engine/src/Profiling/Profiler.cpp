@@ -160,7 +160,7 @@ namespace Funke {
 
 			// GPU category
 			"GPU",
-			"GPU.QueueSubmits", "GPU.TextureUploadBytes",
+			"GPU.QueueSubmits", "GPU.TextureUploadBytes", "GPU.TexturesCreated",
 			"Text.GeometryAndSubmit", "Text.GlyphRaster", "Text.GlyphUpload", "Text.GlyphsUploaded", "Text.AtlasUploadBytes",
 			"UI.CollectAndDraw", "Physics2D.BodyTransforms",
 			"Renderer2D.InstanceCopyBytes", "Renderer2D.UploadBytes", "Renderer2D.SceneDrawGrowths",

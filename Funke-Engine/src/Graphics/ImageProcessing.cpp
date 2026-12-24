@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Graphics/ImageProcessing.hpp"
+#include "Graphics/PngDecoder.hpp"
 #include "Jobs/ParallelFor.hpp"
 #include "Serialization/File.hpp"
 
@@ -46,6 +47,7 @@ namespace Funke::ImageProcessing {
 		std::unique_ptr<ImageData> DecodeWithStb(std::span<const std::uint8_t> bytes) {
 			if (bytes.empty() || bytes.size() > static_cast<size_t>(INT32_MAX)) return nullptr;
 			int w = 0, h = 0, n = 0;
+			if (std::vector<unsigned char> rgba; DecodePngFast(bytes, false, rgba, w, h)) return std::make_unique<ImageData>(w, h, std::move(rgba));
 			unsigned char* pixels = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &n, 4);
 			if (!pixels) return nullptr;
 			std::vector<unsigned char> owned(pixels, pixels + static_cast<size_t>(w) * h * 4);

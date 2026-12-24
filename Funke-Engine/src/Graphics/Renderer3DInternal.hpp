@@ -19,6 +19,7 @@
 #include "Graphics/PostProcessing/PostProcessor.hpp"
 #include "Graphics/PrimitiveMesh.hpp"
 #include "Graphics/Shader.hpp"
+#include "Graphics/Shaders/MeshFeatures.hpp"
 #include "Graphics/SkeletalAnimation.hpp"
 #include "Graphics/SkinningCompute.hpp"
 #include "Graphics/Texture2D.hpp"
@@ -1211,6 +1212,31 @@ namespace Funke {
 		// While set, the mesh and custom shader pipeline getters below start a missing pipeline in it and return null;
 		// once it finished they return the pipeline.
 		PipelineBatch* Batch = nullptr;
+		// MeshFeature bits the mesh and custom pipeline getters below compile with: all of them, except while RenderMeshes
+		// draws a view on a device that gains from leaving out what the view does not use.
+		uint32_t Features = MeshFeature_All;
+		bool SpecializesMeshes = false;
+		struct FeaturePipelineKey {
+			uint64_t Pipeline = 0;
+			uint32_t Features = 0;
+			bool Custom = false;
+			bool operator==(const FeaturePipelineKey&) const = default;
+		};
+		struct FeaturePipelineKeyHash {
+			size_t operator()(const FeaturePipelineKey& key) const noexcept {
+				const Renderer3DDetail::FrameKeyHash hash;
+				return hash(key.Pipeline ^ hash((uint64_t(key.Features) << 1) | uint64_t(key.Custom)));
+			}
+		};
+		// Null while it compiles and when that failed: the general pipeline of MeshPipelines or CustomPipelines draws then.
+		std::unordered_map<FeaturePipelineKey, wgpu::RenderPipeline, FeaturePipelineKeyHash> FeaturePipelines;
+		// Compiled while the game runs, a few at a time. After the maps it fills.
+		PipelineBatch BackgroundPipelines;
+		// The pipeline that can draw key with Features now; nothing when CreateLitPipeline has work to do.
+		std::optional<wgpu::RenderPipeline> FindLitPipeline(const std::unordered_map<uint64_t, wgpu::RenderPipeline>& general, uint64_t key, bool custom) const;
+		// fragment is the one desc points to. program: null for the built-in shader.
+		wgpu::RenderPipeline CreateLitPipeline(std::unordered_map<uint64_t, wgpu::RenderPipeline>& general, uint64_t key,
+			const wgpu::RenderPipelineDescriptor& desc, wgpu::FragmentState& fragment, const CustomShaderProgram* program);
 		wgpu::RenderPipeline CreateCustomPipeline(std::unordered_map<uint64_t, wgpu::RenderPipeline>& cache, uint64_t key,
 			const wgpu::RenderPipelineDescriptor& desc, const CustomShaderProgram& program);
 		// Creates the pipelines this frame's materials miss together, so a cold shader cache compiles them in parallel.

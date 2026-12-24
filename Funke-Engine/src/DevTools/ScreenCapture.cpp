@@ -6,6 +6,7 @@
 #include "Serialization/Path.hpp"
 #if FUNKE_WITH_RENDER
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Graphics/RenderApi.hpp"
 #include "Profiling/Profiler.hpp"
 #if FNK_PLATFORM_HAS_THREADS
 #include "Utils/OwnedTask.hpp"
@@ -108,6 +109,11 @@ namespace Funke {
 		std::vector<std::string> pending;
 		pending.swap(g_Pending);
 #if FUNKE_WITH_RENDER
+		if (RenderApi::IsHeadless()) {
+			for (const auto& path : pending)
+				FNK_CORE_WARN_TAG("Screenshot", "A --headless run draws nothing: {} was not saved. Run without --headless for pictures.", path);
+			return;
+		}
 		FUNKE_PROFILE_SCOPE("Screenshot.Capture");
 		uint32_t width = 0;
 		uint32_t height = 0;

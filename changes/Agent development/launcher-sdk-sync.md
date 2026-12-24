@@ -1,0 +1,1 @@
+- `scripts\dev\Build.ps1` restages the Launcher's `EngineSDK` when the engine changed. Projects started from the Launcher no longer lose native packages such as `Funke.UI` after an engine-only build.

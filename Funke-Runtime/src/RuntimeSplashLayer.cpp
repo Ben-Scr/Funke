@@ -67,6 +67,8 @@ namespace Funke {
 		else {
 			m_Subtitle = SplashAssetResolve::DefaultSubtitleLine();
 		}
+		// Nobody sees it, but the startup scene still loads the way it does behind a splash.
+		if (RenderApi::IsHeadless()) m_FadeIn = m_Hold = m_FadeOut = 0.0f;
 	}
 
 	void RuntimeSplashLayer::OnDetach(Application&) {

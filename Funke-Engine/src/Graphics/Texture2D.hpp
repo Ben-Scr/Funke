@@ -70,9 +70,11 @@ namespace Funke {
 		bool CreateFromPixels(int width, int height, const uint8_t* rgba,
 			Filter filter = Filter::Point, Wrap wrapU = Wrap::Clamp, Wrap wrapV = Wrap::Clamp);
 
+		// allowReuse: the texture may start with old pixels, for callers that write all of them before anything draws it.
 		// Main thread only; publish the view only after all rows have been uploaded.
 		bool CreateForUpload(int width, int height, Filter filter = Filter::Point,
-			Wrap wrapU = Wrap::Clamp, Wrap wrapV = Wrap::Clamp, bool generateMipmaps = false);
+			Wrap wrapU = Wrap::Clamp, Wrap wrapV = Wrap::Clamp, bool generateMipmaps = false,
+			bool allowReuse = false);
 		// Call after the final row; mip generation remains one measured driver operation.
 		bool FinishUpload();
 		bool IsUploadComplete() const { return IsValid() && m_UploadedRows == m_Height && !m_UploadNeedsFinish; }
@@ -127,6 +129,8 @@ namespace Funke {
 			bool flipVertical = false, size_t maxPixels = k_MaxDecodedPixels);
 		// Drops the cached mip-generation pipelines (and their device ref); called from RenderApi::Shutdown.
 		static void ReleaseMipGenResources();
+		// Once per presented frame: lets go of freed textures that nothing took over.
+		static void TrimReusable();
 		// GPU texture slots alive in this module, including private uploads not yet published (leak checks).
 		static size_t GetLiveTextureCount();
 		// Returns the raw WGPUTextureView pointer cast to uint64_t — ImGui reinterpret-casts ImTextureID directly to WGPUTextureView, so this must not be a pool index.

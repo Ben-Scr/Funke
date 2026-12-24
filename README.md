@@ -1,75 +1,88 @@
-<p>
-  <img src="Github-Docs/Logos/icon_256.png" width="64" alt="Funke logo">
-</p>
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Github-Docs/Logos/icon_256.png">
+  <img src="Github-Docs/Logos/icon_256_dark.png" width="96" alt="Funke logo: a fox head">
+</picture>
 
 # Funke
 
-**An open source game engine for 2D and 3D, with C#, native C++ and Bolt scripting.**
+**An open source engine for 2D and 3D games.**<br>
+Script it in C#, C++ or Bolt. Export to desktop, mobile and the web.
 
-Create a native C++ script in the Asset Browser, attach it to an entity, and expose its settings in the Inspector. C# scripts can sit alongside it in the same project. Adjust a movement speed, press Play, and see how the game feels.
+[**Get started**](#getting-started) · [Documentation](Github-Docs/Documentation/README.md) · [Example games](#take-a-game-apart) · [Build from source](#build-from-source)
 
-**[Get started](#getting-started)** · [Documentation](Github-Docs/Documentation/README.md) · [C++ scripting](Github-Docs/Documentation/Scripting/Scripting.md#native-c-scripts) · [C# scripting](Github-Docs/Documentation/Scripting/Scripting.md) · [Bolt scripting](Github-Docs/Documentation/Scripting/Bolt.md)
+[![CI](https://github.com/Ben-Scr/Funke/actions/workflows/ci.yml/badge.svg)](https://github.com/Ben-Scr/Funke/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-f28c28)](LICENSE.txt)
+![Status: beta](https://img.shields.io/badge/status-beta-3b82f6)
 
-> **Beta.** The editor runs on Windows, Linux and macOS. See [Current status](#current-status) for platform support and the [known limitations](Github-Docs/Documentation/Known-Limitations.md) before choosing Funke for a project.
+<img src="Github-Docs/Preview/bell-run.gif" width="720" alt="Bell Run: a red and white ball rolls down a wooden pier and rings a golden bell">
 
-![Funke Editor: game view, camera settings and project assets](Github-Docs/Preview/Editor/editor2.png)
+<sub>This is <a href="Examples/BellRun/README.md">Bell Run</a>. The whole game is in this repository.</sub>
 
-## Explore a game
+</div>
 
-Open **[Bell Run](Examples/BellRun/README.md)** from this repository to try a small 3D physics game. Roll along a pier, ring three hinged bells and light the lighthouse. The sample includes the editable Blender source and a guide to the scene and scripts.
+*Funke* is German for "spark". It's a full game engine with its own editor: build a scene, attach a script, press **Play**, and change numbers until it feels right.
 
-The Launcher's **Asset Library** includes projects you can open in the editor and inspect:
+> [!NOTE]
+> **Funke is in beta.** The editor runs on Windows, Linux and macOS, with Windows tested the most. Check the [current status](#current-status) before you bet a project on it.
 
-- **[NeonStack](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/neon-stack-1.0.0)** — a falling-block puzzle game presented as a 3D scene.
-- **[Voxtau](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/voxtau-1.0.0)** — a fantasy voxel sandbox project.
+## Look around the editor
 
-Open a scene, find the scripts behind it, and change something. The library also includes **[FunkeBench](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/funkebench-1.0.0)**, an editable sample for exploring entity and rendering workloads.
+Here's the same game in the editor, one moment before the first bell rings. The Inspector follows the ball while it rolls: its live position, its C# script and its physics settings.
 
-These projects are distributed through the separate [Funke Asset Library](https://github.com/Ben-Scr/Funke-AssetLibrary).
+![Bell Run playing in the Funke Editor, with the ball selected and its live values in the Inspector](Github-Docs/Preview/Editor/editor2.png)
+
+Stop the game and the scene is back the way you left it. Fly over to the lighthouse, select its lamp and pick a new color.
+
+![The Editor View with the lighthouse lamp selected, showing its transform gizmo and point light settings](Github-Docs/Preview/Editor/editor.png)
+
+The editor is drawn by Funke too. Its panels are built with [Funke.UI](Github-Docs/Documentation/Packages/Funke-UI.md), the same UI package your games can use, and it comes in dark, light and liquid glass:
+
+![The Funke Editor in its Liquid glass theme, playing the menu of a 3D village game](Github-Docs/Preview/Editor/editor-liquid.png)
 
 <details>
-<summary>More screenshots</summary>
+<summary><strong>See the Launcher</strong></summary>
 
-<p>
-  <img src="Github-Docs/Preview/Editor/editor.png" width="100%" alt="Funke Editor: 3D scene editing with hierarchy, transform gizmo and Inspector">
-</p>
+<br>
 
-<p>
-  <img src="Github-Docs/Preview/Launcher/launcher.png" width="48%" alt="Funke Launcher: 2D and 3D project templates">
-  <img src="Github-Docs/Preview/Launcher/launcher2.png" width="48%" alt="Funke Launcher: Asset Library">
-</p>
+<img src="Github-Docs/Preview/Launcher/launcher.png" width="49%" alt="Funke Launcher: 2D and 3D project templates"> <img src="Github-Docs/Preview/Launcher/launcher2.png" width="49%" alt="Funke Launcher: Asset Library with NeonStack, Voxtau, FunkeBench, Aetherwild and Flat UI Kit">
 
 </details>
 
+## Take a game apart
+
+The quickest way to learn an engine is to break someone else's game. Start with **[Bell Run](Examples/BellRun/README.md)**: roll down the pier, ring three bells, light the lighthouse. Then open its scene and make the ball bouncier, the bells heavier or the ramp unfair. The editable Blender source is included.
+
+More projects are one click away in the Launcher's **Asset Library**:
+
+| Project | What's inside |
+| --- | --- |
+| **[NeonStack](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/neon-stack-1.0.0)** | A synthwave falling-block puzzle, played in 3D |
+| **[Voxtau](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/voxtau-1.0.0)** | A fantasy voxel sandbox with villages, kingdoms and caves |
+| **[Aetherwild](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/aetherwild-1.0.1)** | Voxel survival with exploration and building |
+| **[FunkeBench](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/funkebench-1.0.0)** | Benchmarks for pushing entities and rendering to the limit |
+| **[Flat UI Kit](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/flat-ui-kit-1.0.0)** | 116 UI sprites for your own menus |
+
+Made something worth sharing? The [Asset Library](https://github.com/Ben-Scr/Funke-AssetLibrary) takes community projects.
+
 ## Getting started
 
-Choose a matching desktop package from [Releases](https://github.com/Ben-Scr/Funke/releases) when available, or [build Funke from source](#build-from-source). Successful [CI runs](https://github.com/Ben-Scr/Funke/actions/workflows/ci.yml) can also provide temporary test bundles and installers. The [desktop installer guide](installer/README.md) lists the artifact names and prerequisites.
+**1. Get Funke.** Download a desktop package from [Releases](https://github.com/Ben-Scr/Funke/releases) when one is available, or [build it from source](#build-from-source). Successful [CI runs](https://github.com/Ben-Scr/Funke/actions/workflows/ci.yml) can also provide temporary test bundles and installers; the [installer guide](installer/README.md) lists their names and prerequisites.
 
-The default launcher uses Funke.UI. To use the previous launcher, run `Funke-Launcher-Legacy` (`Funke-Launcher-Legacy.exe` on Windows) beside the default executable. Both share the project list and settings.
+**2. Create a project.** Open the Launcher, choose **New Project** and pick **2D** or **3D**. You get a scene with a camera (and a sun in 3D), physics switched on, and nothing else in your way.
 
-Once the Launcher is running:
-
-1. Choose **New Project** and select **2D** for the walkthrough below.
-2. Open the project in the editor.
-3. Follow **[Your First Game](Github-Docs/Documentation/Getting-Started.md)** to add a moving player, collect a coin and export a desktop game. The walkthrough uses C#.
-
-**2D** and **3D** start with an empty scene: a camera, plus a directional light in 3D, and the matching physics module. For meshes, materials and lighting, follow the [3D guide](Github-Docs/Documentation/Engine-Core/3D.md).
+**3. Make a game.** [Your First Game](Github-Docs/Documentation/Getting-Started.md) takes you from an empty 2D scene to a moving player, a coin to collect and a desktop build you can send to a friend. Going 3D? Continue with the [3D guide](Github-Docs/Documentation/Engine-Core/3D.md).
 
 <a id="write-the-behavior-in-c-or-c"></a>
 
-## Write gameplay scripts
+## Pick your language
 
-**C# scripts** attach behavior to entities through `EntityScript`. Expose fields in the Inspector and recompile game scripts without restarting the editor.
+All three can live in the same project. Each has its own API and lifecycle; the [scripting guide](Github-Docs/Documentation/Scripting/Scripting.md) explains how they work and what happens to script state on reload.
 
-**Native C++ scripts** are created in the Asset Browser, inherit from `NativeScript` and attach to entities in the editor. Register the fields you want to edit in the Inspector; saving source changes can trigger an incremental native build and reload.
+### C#: the easy default
 
-**Bolt scripts** use `.bolt` assets. Choose **Create > Bolt Script** in the Asset Browser, attach the asset to an entity, and run it in Play with a compatible desktop compiler host. The [Bolt guide](Github-Docs/Documentation/Scripting/Bolt.md) covers setup, systems, components and export support.
-
-The languages have distinct APIs, lifecycle callbacks and toolchains. The [scripting guide](Github-Docs/Documentation/Scripting/Scripting.md) covers each workflow and explains what happens to script state during reload.
-
-### Make something move
-
-This C# script gives a 2D physics body movement through the built-in input axis:
+Create a **Dynamic Body**, attach this script, set **Gravity Scale** to `0` and turn on **Freeze Rotation**. Press Play and steer with WASD, the arrow keys or a gamepad.
 
 ```csharp
 using Funke;
@@ -91,35 +104,104 @@ public class PlayerController : EntityScript
 }
 ```
 
-Create a **Dynamic Body**, attach the script, set **Gravity Scale** to `0` and enable **Freeze Rotation**. Press Play and move with WASD, the arrow keys or a gamepad’s left stick.
+Too slow? Change **Speed** in the Inspector and play again. Edit the script and it recompiles without restarting the editor.
 
-Stop, change **Speed** in the Inspector and play again. The [full walkthrough](Github-Docs/Documentation/Getting-Started.md) adds a collectible, shows how to turn it into a prefab and takes the project through a desktop build.
+<details>
+<summary><strong>C++: for the parts that have to be fast</strong></summary>
 
-The engine itself is written in C++20. For applications that do not use the editor, the **[C++ SDK guide](Funke-Engine/README.md)** explains how to build directly against it.
+<br>
 
-## Shape the rest of the game
+Create a **C++ Script** in the **Project** panel, save it and attach it like any other script. Public fields show up in the Inspector. Saving can trigger an incremental native build and reload.
 
-| Area | What you can work with |
+```cpp
+#include <Funke/Scripting.hpp>
+
+using namespace Funke;
+
+class Glider : public NativeScript {
+public:
+    float Speed = 4.0f;
+
+    void Update() override {
+        auto& transform = GetComponent<Transform2DComponent>();
+        transform.SetPosition(transform.LocalPosition + Input::GetAxis() * (Speed * Time::GetDeltaTime()));
+    }
+};
+
+REGISTER_SCRIPT(Glider)
+```
+
+Read more about [native scripts](Github-Docs/Documentation/Scripting/Scripting.md#native-c-scripts), or skip the editor and build your own application on the [C++ SDK](Funke-Engine/README.md).
+
+</details>
+
+<details>
+<summary><strong>Bolt: compiled, with a C#-like syntax</strong></summary>
+
+<br>
+
+Create a **Bolt Script**, attach it and press Play. You need a compatible desktop compiler; the [Bolt guide](Github-Docs/Documentation/Scripting/Bolt.md) covers setup and exports.
+
+```bolt
+import Funke
+
+public class Mover : EntityScript
+{
+    [ShowInEditor("Movement speed")]
+    private float speed = 4.0f;
+
+    public override void OnUpdate()
+    {
+        if (HasComponent<Transform2D>())
+            Transform2D.Position = Transform2D.Position + Vector2.Right * (speed * Time.DeltaTime);
+    }
+}
+```
+
+</details>
+
+## What's in the box
+
+| | |
 | --- | --- |
-| **Scenes and objects** | Parent-child hierarchies, editable components and reusable prefabs. [Scenes](Github-Docs/Documentation/Engine-Core/Scenes.md) · [Editor](Github-Docs/Documentation/Editor/Editor.md) |
-| **2D and 3D** | Sprites, 3D meshes, materials and lights, with Box2D for 2D physics and Jolt for 3D physics. [2D physics](Github-Docs/Documentation/Engine-Core/Physics-2D.md) · [3D](Github-Docs/Documentation/Engine-Core/3D.md) · [3D physics](Github-Docs/Documentation/Engine-Core/Physics-3D.md) |
-| **Animation and UI** | Keyframe clips, Animator state machines and UI canvases, including UI placed in the game world. [Animation](Github-Docs/Documentation/Engine-Core/Animation.md) · [World-space UI](Github-Docs/Documentation/Engine-Core/World-Space-UI.md) |
-| **Custom rendering** | WGSL shaders for meshes, sprites and post-processing, with editable material properties. [Custom shaders](Github-Docs/Documentation/Engine-Core/Custom-Shaders.md) |
-| **Tools and automation** | The `funke` CLI for creating, validating and building projects, plus an Editor Bridge for controlling an open editor. [Command line](Github-Docs/Documentation/Editor/Command-Line.md) · [Editor Bridge](Github-Docs/Documentation/Editor/Editor-Bridge.md) |
+| **Worlds** | [Scenes](Github-Docs/Documentation/Engine-Core/Scenes.md), reusable prefabs and [variants](Github-Docs/Documentation/Editor/Prefab-Variants.md), background loading |
+| **Physics** | [Box2D](Github-Docs/Documentation/Engine-Core/Physics-2D.md) for 2D and [Jolt](Github-Docs/Documentation/Engine-Core/Physics-3D.md) for 3D |
+| **Light and looks** | [Materials, shadows, reflections, ambient occlusion and indirect light](Github-Docs/Documentation/Engine-Core/3D.md), plus bloom, color grading and other screen effects |
+| **Effects** | 2D and 3D particles, including [particles simulated on the GPU](Github-Docs/Documentation/Engine-Core/3D.md#gpu-particles) |
+| **Your own shaders** | [WGSL](Github-Docs/Documentation/Engine-Core/Custom-Shaders.md) for meshes, sprites, UI, skies, screen effects and [compute](Github-Docs/Documentation/Engine-Core/Custom-Shaders.md#compute-shaders) |
+| **Animation** | [Clips, state machines, layers and blend trees](Github-Docs/Documentation/Engine-Core/Animation.md) |
+| **UI and sound** | Canvases on screen or [in the world](Github-Docs/Documentation/Engine-Core/World-Space-UI.md), [translations](Github-Docs/Documentation/Engine-Core/Localization.md) and [spatial audio](Github-Docs/Documentation/Engine-Core/Spatial-Audio.md) |
 
-Additional features are available through the editor's **Package Manager**. For example, [Funke.Tilemap2D](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Tilemap2D) provides tilemaps with C++ and C# APIs, while [Funke.Input](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Input) adds input actions and saved rebinding for C# projects.
+Missing something? The **Package Manager** adds [tilemaps](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Tilemap2D), [2D lighting](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Lighting2D), [multiplayer](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Networking), [tweens](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Tween), [input rebinding](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Input) and more from the [package registry](https://github.com/Ben-Scr/Funke-PackageRegistry). You can also [write your own](Github-Docs/Documentation/Packages/Writing-Packages.md). Each package lists its own requirements and limits.
 
-Browse the [package registry](https://github.com/Ben-Scr/Funke-PackageRegistry), or follow [Writing Packages](Github-Docs/Documentation/Packages/Writing-Packages.md) to add your own native or managed functionality. Each package documents its requirements and current limits.
+## Let a script play your game
+
+The `funke` command line can drive an open editor. It starts the game, holds down keys and takes screenshots without touching your mouse or moving a window. This is Bell Run's first bell, rung from a terminal:
+
+```powershell
+funke editor play
+funke editor key W --hold 2
+funke editor screenshot first-bell.png
+funke editor stop
+```
+
+It's handy for tests. It also works for AI agents: `funke mcp` offers the same controls as an MCP server, so an agent can play your game, look at it and fix what it finds. See the [Editor Bridge](Github-Docs/Documentation/Editor/Editor-Bridge.md), the [MCP server](Github-Docs/Documentation/Editor/MCP-Server.md) and the full [command line](Github-Docs/Documentation/Editor/Command-Line.md).
 
 ## Current status
 
-Funke is in beta. The main things to know when planning a project are:
+The honest version, before you plan a project:
 
-- **Desktop exports target the editor's own platform.** Windows exports Windows games, Linux exports Linux games, and macOS exports macOS games. Cross-export between desktop platforms is not available.
-- **Linux and macOS have had less testing than Windows.** The editor targets Windows x64, Linux x64, and macOS on Apple Silicon and Intel. macOS has been [checked on Apple Silicon](Github-Docs/Documentation/Editor/macOS-Verification-2026-12.md); Intel Macs are untested.
-- **Android, iOS and Web exports use optional platform packages.** They require additional SDKs and have separate runtime and testing limits. Projects containing native C++ scripts cannot currently be exported to those targets.
+| Target | State |
+| --- | --- |
+| **Windows x64** | The most tested platform, for both the editor and exported games |
+| **Linux x64** | Editor and games run, with far less testing than Windows |
+| **macOS** | [Checked on Apple Silicon](Github-Docs/Documentation/Editor/macOS-Verification-2026-12.md). Intel Macs are untested |
+| **Android, iOS, Web** | New. They need an optional [platform package](Github-Docs/Documentation/Editor/Platform-Packages.md) and extra SDKs. iOS hasn't been verified on a device yet |
 
-See [Known Limitations](Github-Docs/Documentation/Known-Limitations.md) for details, including animation, model import, materials and text rendering. The [platform package guide](Github-Docs/Documentation/Editor/Platform-Packages.md) covers mobile and Web requirements.
+- Desktop games are built on the system they run on: Windows builds Windows games, and so on. There is no cross-export between desktop platforms.
+- Projects with native C++ scripts can't be exported to Android, iOS or the web yet.
+
+[Known Limitations](Github-Docs/Documentation/Known-Limitations.md) has the full list, including animation, model import, materials and text.
 
 ## Build from source
 
@@ -130,7 +212,7 @@ git clone --recurse-submodules https://github.com/Ben-Scr/Funke.git
 cd Funke
 ```
 
-Choose your platform below. These steps build the engine and Launcher; once they are ready, continue with [Getting started](#getting-started).
+Then pick your platform. At the end you have a running Launcher and can continue with [Getting started](#getting-started).
 
 <details>
 <summary><strong>Windows x64</strong></summary>
@@ -192,11 +274,13 @@ For distribution packaging, see [macOS installers](installer/macos/README.md).
 
 </details>
 
+The new Launcher starts by default. The previous one is still there as `Funke-Launcher-Legacy` beside it and shares the project list and settings.
+
 For later engine changes, use the incremental commands in [Contributing](CONTRIBUTING.md). Game export settings and player prerequisites are covered in [Building and Shipping](Github-Docs/Documentation/Editor/Building-and-Shipping.md).
 
 ## Contributing
 
-A small example project, a reproducible bug report or a clearer explanation in the documentation can help someone else get started. If you try Funke, share what you made and where you got stuck.
+Try Funke, and tell us where you got stuck. A bug report with clear steps, a small example game or a better sentence in the docs all help the next person.
 
 See [Contributing](CONTRIBUTING.md) for reporting bugs, building individual targets and submitting focused changes.
 

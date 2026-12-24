@@ -24,14 +24,18 @@ namespace Funke {
 		static bool IsSupported();
 
 		// Starts one pipeline; store runs inside Finish on the calling thread. A second pipeline with the stages of one
-		// already started is skipped: created later it takes the compiled shaders from the cache instead of compiling twice.
-		void Add(const wgpu::Device& device, const wgpu::RenderPipelineDescriptor& descriptor, Store store);
+		// already started is skipped (false): created later it takes the compiled shaders from the cache instead of
+		// compiling twice.
+		bool Add(const wgpu::Device& device, const wgpu::RenderPipelineDescriptor& descriptor, Store store);
 		// The same for a pipeline that is only stored in out, which must outlive Finish. Created at once where IsSupported
 		// is false.
 		void Add(const wgpu::Device& device, const wgpu::RenderPipelineDescriptor& descriptor, wgpu::RenderPipeline& out);
 		void Add(const wgpu::Device& device, const wgpu::ComputePipelineDescriptor& descriptor, wgpu::ComputePipeline& out);
 		// Waits for every started pipeline.
 		void Finish();
+		// Stores the pipelines that are finished by now, without waiting for the others.
+		void Poll();
+		size_t PendingCount() const { return m_Entries.size(); }
 
 	private:
 		struct Entry {
@@ -41,6 +45,7 @@ namespace Funke {
 			wgpu::ComputePipeline* ComputeOut = nullptr;
 			std::string Error;
 			wgpu::Future Future;
+			void Finish();
 		};
 		std::deque<Entry> m_Entries;  // callbacks hold pointers to entries
 		std::unordered_set<std::string> m_Stages;

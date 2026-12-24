@@ -643,6 +643,14 @@ namespace Funke::UI {
 		});
 	}
 
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_MeasureText(uint64_t id, const char* utf8, int bytes, float size, uint64_t font, float* width) noexcept {
+		if (bytes < 0 || (bytes && !utf8) || !width || !(size > 0) || !std::isfinite(size)) return 0;
+		return WithTree(id, [&](Document& tree) {
+			*width = tree.MeasureText({ utf8, size_t(bytes) }, size, font);
+			return true;
+		});
+	}
+
 	extern "C" FUNKE_PACKAGE_API int Funke_UI_PreviewV3(uint64_t id, float width, float height, float dt,
 		float x, float y, float wheel, uint32_t flags, const Insets* safe, int stages) noexcept {
 		if (stages != 1 && stages != 2 && stages != 7) return 0;

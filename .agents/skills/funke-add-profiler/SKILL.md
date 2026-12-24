@@ -5,6 +5,8 @@ description: "Instrument Funke with Tracy, GPU timings or in-engine profiler mod
 
 # Funke Profiler
 
+To make something faster, start with `funke-optimize`; this skill covers the instrumentation.
+
 Two layers fed by the same macros (`Funke-Engine/src/Profiling/Profiler.hpp`):
 
 1. **Tracy** (`External/tracy` submodule, built as a shared `Tracy` DLL, `TRACY_ON_DEMAND`): every scope/value/frame mark, whether or not a module exists. Connect a Tracy viewer over TCP to see it; its version must match the submodule's (`External/tracy/public/common/TracyVersion.hpp`, 0.13.x at the time of writing — the "v0.11.1" in `premake/dependencies/tracy.lua` is stale), otherwise the viewer refuses the connection.

@@ -44,10 +44,11 @@ namespace Funke {
 		Window(int width, int height, const std::string& title);
 		Window(const WindowSpecification& props);
 
-		// Initializes SDL's video, event and gamepad subsystems.
-		static void Initialize(const AppIdentity& identity = {});
+		// Initializes SDL's video, event and gamepad subsystems. isVirtual: windows exist only inside SDL, never on screen.
+		static void Initialize(const AppIdentity& identity = {}, bool isVirtual = false);
 		static void Shutdown();
 		static bool IsInitialized() { return s_IsInitialized; }
+		static bool IsVirtual() { return s_IsVirtual; }
 
 		// Drains the SDL event queue and routes events to the owning Window and the native hooks.
 		static void PollEvents();
@@ -334,6 +335,9 @@ namespace Funke {
 		void OnFramebufferResized();
 		static bool OnEventWatch(void* userData, SDL_Event* event);
 
+		// SDL's virtual windows have no relative mouse mode, so there the applied mode decides.
+		bool IsMouseRelative() const;
+
 		static Window* s_ActiveWindow;
 
 		SDL_Window* m_Window = nullptr;
@@ -347,6 +351,7 @@ namespace Funke {
 		bool m_GameCursorEnabled = true;
 		int m_CursorMode = 0;
 		bool m_CursorModeSuspended = false;
+		bool m_VirtualMouseRelative = false;
 		uint64_t m_CursorTextureAssetId = 0;
 		// Win32 HICONs at the exact big/small system sizes; SDL would hand Windows one image to scale.
 		void* m_BigIcon = nullptr;
@@ -383,6 +388,7 @@ namespace Funke {
 		static Vec2 s_WindowToFramebufferScale;
 		static bool s_IsVsync;
 		static bool s_IsInitialized;
+		static bool s_IsVirtual;
 		static uint32_t s_NativeSurfaceGeneration;
 
 		EventCallbackFn m_EventCallback;

@@ -228,6 +228,9 @@ TEST_CASE("RunAutomation pulls its flags out of the command line") {
 	CHECK(options.Background);
 	const char* plainArgv[] = { "Game.exe", "--background=1", "--backgrounds" };
 	CHECK_FALSE(RunAutomation::ParseOptions(static_cast<int>(std::size(plainArgv)), plainArgv).Background);
+	CHECK_FALSE(options.Headless);
+	const char* headlessArgv[] = { "Game.exe", "--headless" };
+	CHECK(RunAutomation::ParseOptions(2, headlessArgv).Headless);
 	REQUIRE(options.ScreenshotAt.size() == 2);
 	CHECK(options.ScreenshotAt[0].Seconds == doctest::Approx(2.0));
 	CHECK(options.ScreenshotAt[1].Frame == 120);
@@ -398,9 +401,10 @@ TEST_CASE("RunAutomation marks test and agent runs as automated and mutes them u
 	CHECK_FALSE(RunAutomation::IsMuted());
 
 	for (const char* flag : { "--quit-at=5s", "--fixed-step=60", "--exec=echo hi", "--screenshot-at=1s",
-		"--background", "--prefs-profile=agent" }) {
+		"--background", "--headless", "--prefs-profile=agent" }) {
 		CAPTURE(flag);
 		configure({ flag });
+		CHECK(RunAutomation::IsHeadless() == (std::string_view(flag) == "--headless"));
 		CHECK(RunAutomation::IsAutomatedRun());
 		CHECK(RunAutomation::IsMuted());
 	}

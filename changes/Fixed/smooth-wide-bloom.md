@@ -1,0 +1,1 @@
+- **Wide bloom is a smooth glow:** with a high `scatter` or many `taps`, small bright lights (most visible with HDR Scene Color) drew a grid of dots or stripes. Wide bloom is now blurred at a lower resolution that covers every pixel. The radius and the total light of existing settings stay the same, and wide bloom costs the GPU less.

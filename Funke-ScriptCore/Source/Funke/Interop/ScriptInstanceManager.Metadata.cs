@@ -820,12 +820,15 @@ internal static partial class ScriptInstanceManager
 
     // Keyed by the assembly's own types, so it is cleared together with the class cache on every reload.
     private static readonly ConcurrentDictionary<Type, bool> s_UnambiguousNames = new();
+    // By the name in scene and prefab files; null for names that stand for no type or for several.
+    private static readonly ConcurrentDictionary<string, Type?> s_TypesByName = new(StringComparer.Ordinal);
     private static readonly ConditionalWeakTable<Type, string> s_TypeIdentities = new();
 
     private static void ClearTypeCaches()
     {
         s_ClassCache.Clear();
         s_UnambiguousNames.Clear();
+        s_TypesByName.Clear();
     }
 
     // Lists the package folder and walks every type, which HasComponent and AddComponent of a script asked for on each call.
@@ -870,7 +873,11 @@ internal static partial class ScriptInstanceManager
         return null;
     }
 
-    private static Type? FindType(string className)
+    // Every component reference in a spawned prefab asks for its type, so the search below runs once per name.
+    private static Type? FindType(string className) => s_UserAssembly == null
+        ? SearchType(className) : s_TypesByName.GetOrAdd(className, static name => SearchType(name));
+
+    private static Type? SearchType(string className)
     {
         var assemblies = new List<Assembly>();
         if (s_UserAssembly != null) assemblies.Add(s_UserAssembly);

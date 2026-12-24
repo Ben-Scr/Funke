@@ -395,6 +395,30 @@ function Sync-LauncherHosts {
     }
 }
 
+# The Launcher links project packages against EngineSDK but starts the player beside it. With two engines there,
+# the player refuses every package the Launcher builds, and a game with Funke.UI starts without its interface.
+function Sync-EngineSdk {
+    $source = Join-Path $binDir "Funke-Engine\Funke-Engine.dll"
+    $sdk = Join-Path $binDir "Funke-Launcher\EngineSDK"
+    $target = Join-Path $sdk "bin\$Config-windows-x86_64\Funke-Engine\Funke-Engine.dll"
+    if (-not (Test-Path -LiteralPath $source) -or -not (Test-Path -LiteralPath $target)) { return }
+    if ((Get-FileHash -LiteralPath $source).Hash -eq (Get-FileHash -LiteralPath $target).Hash) { return }
+    $log = Join-Path $logDir "EngineSDK.log"
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & python (Join-Path $repoRoot "scripts\CopyEngineSdk.py") $sdk $repoRoot $binDir *> $log
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    if ($code -eq 0) {
+        Write-Host "[build] staged Funke-Launcher\EngineSDK for the new engine"
+        $script:DeployFailures.Remove("Funke-Launcher\EngineSDK")
+    }
+    else {
+        Write-Host "[build] could not update Funke-Launcher\EngineSDK, see $log" -ForegroundColor Yellow
+        $script:DeployFailures["Funke-Launcher\EngineSDK"] = "CopyEngineSdk exit code $code"
+    }
+}
+
 # --- main -------------------------------------------------------------------
 
 # Consumer copies that stayed stale. A stale Funke-Engine.dll next to a fresh exe dies before main
@@ -568,7 +592,7 @@ foreach ($t in $targets) {
 
 # Every copy of the engine and ScriptCore follows bin\, whichever target was built: a session that built only
 # the engine must not leave a ScriptCore copy that another session's build left behind.
-if (-not $NoDeploy) { Sync-EngineDll; Sync-ScriptCore; Sync-LauncherHosts }
+if (-not $NoDeploy) { Sync-EngineDll; Sync-ScriptCore; Sync-LauncherHosts; Sync-EngineSdk }
 
 Restore-UnreplacedOutputs
 

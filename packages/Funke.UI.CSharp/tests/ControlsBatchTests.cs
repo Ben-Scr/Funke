@@ -109,6 +109,7 @@ static class ControlsBatchTests
         PickerTests();
         ListTests();
         DockTests();
+        DockTabFitTests();
         CodeEditorUndoTests();
         ValueControlTests();
         CanvasEditorTests();
@@ -366,6 +367,102 @@ static class ControlsBatchTests
             float total = parts[0] + parts[1];
             return System.Text.RegularExpressions.Regex.Replace(layout, @"[\d.]+(?=:)", "") + $" {parts[0] / total:0.00}";
         }
+    }
+
+    // Tabs shorten, then show icons, before they hide; they stay inside their strip, also with a restyled title.
+    static void DockTabFitTests()
+    {
+        string[] names = ["Inspector", "Behavior Tree", "Animator", "Project Settings", "Log"];
+        using var canvas = WidgetCanvas.CreatePreview();
+        var dock = new DockSpace(1000);
+        foreach (var name in names) dock.AddPanel(name, name, (t, p) => { }, closable: name != "Inspector");
+        bool dirty = true;
+        int rebuilds = 0;
+        dock.Changed += () => dirty = true;
+        Check(dock.LoadLayout("[Inspector,Behavior Tree,Animator,Project Settings,Log|1]"));
+        var semantics = new SemanticTree();
+        var events = new WidgetEvent[64];
+        float width = 900;
+
+        void Frame(float x = -1, float y = -1, PreviewInput input = PreviewInput.None)
+        {
+            if (dirty)
+            {
+                dirty = false;
+                ++rebuilds;
+                var tree = new WidgetTree().Add(new(1, Kind.Stack));
+                dock.Build(tree, 1);
+                canvas.Submit(tree);
+            }
+            canvas.Preview(width, 400, 1 / 60f, x: x, y: y, input: input);
+            int count = canvas.Poll(events);
+            for (int i = 0; i < count; ++i) dock.HandleEvent(canvas, events[i]);
+            dock.Update(canvas);
+        }
+        void Resize(float to)
+        {
+            width = to;
+            for (int i = 0; i < 4; ++i) Frame();
+            Check(!dirty);
+        }
+        WidgetRect? Named(string name)
+        {
+            canvas.Semantics(semantics);
+            for (int i = 0; i < semantics.Count; ++i)
+                if (System.Text.Encoding.UTF8.GetString(semantics.NameUtf8(i)) == name && semantics.Nodes[i].Bounds.Y < dock.TabHeight) return semantics.Nodes[i].Bounds;
+            return null;
+        }
+        int Visible()
+        {
+            int count = 0;
+            float end = 0;
+            foreach (var name in names)
+            {
+                if (Named(name) is not { } tab) continue;
+                ++count;
+                Check(tab.X >= end && tab.X + tab.Width <= width + .5f && tab.Width > 35);
+                end = tab.X + tab.Width;
+            }
+            if (Named("All tabs") is { } more) Check(more.X >= end && more.X + more.Width <= width + .5f);
+            Check(Named(dock.ActivePanel!) is not null && (count == names.Length) == (Named("All tabs") is null));
+            return count;
+        }
+        void Click(WidgetRect r)
+        {
+            Frame(r.X + 12, r.Y + 12, PreviewInput.Down | PreviewInput.Held);
+            Frame(r.X + 12, r.Y + 12, PreviewInput.Up);
+            Resize(width);
+        }
+
+        Check(Math.Abs(canvas.MeasureText("abcd", 20) - 2 * canvas.MeasureText("ab", 20)) < .01f && canvas.MeasureText("", 20) == 0);
+        Resize(1000);
+        Check(Visible() == 5 && Named("Close Log") is not null);
+        Resize(690);
+        Check(Visible() == 5 && Named("Close Log") is null && Named("Close Behavior Tree") is not null);
+        int before = rebuilds;
+        Resize(686);
+        Check(Visible() == 5 && rebuilds == before);
+        for (float w = 680; w >= 180; w -= 20) { Resize(w); Check(Visible() >= 1); }
+        Resize(300);
+        Check(Named("Log") is null);
+        Click(Named("All tabs")!.Value);
+        var paint = new WidgetPaint();
+        canvas.Paint(paint);
+        WidgetRect? entry = null;
+        for (int i = 0; i < paint.Count; ++i)
+            if (System.Text.Encoding.UTF8.GetString(paint.TextUtf8(i)) == "Log") entry = paint.Commands[i].Bounds;
+        Check(entry is not null);
+        Click(entry!.Value);
+        Check(dock.ActivePanel == "Log" && Visible() >= 1);
+        // Tabs with icons collapse to them instead of hiding.
+        foreach (var name in names) dock.GetPanel(name).Icon = "#";
+        Resize(420);
+        Check(Visible() == 5);
+        Click(Named("Inspector")!.Value);
+        Check(dock.ActivePanel == "Inspector");
+        // A sheet's larger titles count too.
+        dock.Styles = new StyleSheet().Define("dockSpace.tabTitle", new Style { FontSize = 30 });
+        for (float w = 1400; w >= 180; w -= 40) { Resize(w); Check(Visible() >= 1); }
     }
 
     static void CodeEditorUndoTests()

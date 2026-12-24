@@ -133,6 +133,9 @@ R"(funke run [options]
   --detach           Start the runtime and return immediately
 
 Test runs (see Editor/Testing.md):
+  --headless               No window and no GPU work: scripts, physics, input scripts, UI and logs run as
+                           usual, nothing is drawn (screenshots are skipped). With --fixed-step it runs
+                           as fast as the CPU allows
   --prefs-profile <name>   PlayerPrefs/SaveData in Profiles/<name>, never the real saves
   --input-script <file>    Timed keys, mouse, touch, console commands, screenshots, quit (JSON)
   --screenshot-at <t,...>  PNGs at game time ("2.5s") or frame ("120f")

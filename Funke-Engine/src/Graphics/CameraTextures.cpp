@@ -364,8 +364,10 @@ namespace Funke::CameraTextures {
 #if FUNKE_WITH_RENDER && (FUNKE_WITH_2D || FUNKE_WITH_3D)
 		const GameViews::Scenes scenes = provider ? *provider
 			: GameViews::Scenes([](const auto& render) { SceneManager::ForeachLoadedScene(render); });
-		const bool with2D = sprites && EngineModules::IsActive(EngineModule::TwoD);
-		const bool with3D = meshes && EngineModules::IsActive(EngineModule::ThreeD);
+		// Headless: scripts still get their textures at the right size and see them "rendered", only the picture is missing.
+		const bool headless = RenderApi::IsHeadless();
+		const bool with2D = (sprites || headless) && EngineModules::IsActive(EngineModule::TwoD);
+		const bool with3D = (meshes || headless) && EngineModules::IsActive(EngineModule::ThreeD);
 		auto views = GameViews::CollectTextureViews(scenes, with2D, with3D);
 		// Keep explicitly acquired detached cameras isolated from both gameplay and each other.
 		if (!provider) {
@@ -414,6 +416,11 @@ namespace Funke::CameraTextures {
 			TargetSize(*entry, view.Output, width, height);
 			if (!EnsureTexture(*entry, width, height)) continue;
 			if (entry->Mode == UpdateMode::OnDemand && !entry->Pending) continue;
+			if (headless) {
+				entry->Pending = false;
+				++entry->RenderCount;
+				continue;
+			}
 			auto& buffer = entry->Buffer;
 			if ((!buffer.IsValid() || buffer.GetWidth() != width || buffer.GetHeight() != height)
 				&& !buffer.Recreate(width, height)) continue;

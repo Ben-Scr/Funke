@@ -2,9 +2,15 @@
 
 #include "Core/Application.hpp"
 #include "Core/Base.hpp"
+#include "Core/Input.hpp"
 #include "Core/Memory.hpp"
+#include "Core/Time.hpp"
 #include "Core/Window.hpp"
+#include "DevTools/RunAutomation.hpp"
+#include "DevTools/ScreenCapture.hpp"
 #include "Events/WindowResizeEvent.hpp"
+#include "Graphics/RenderApi.hpp"
+#include "Graphics/Texture2D.hpp"
 #include <SDL3/SDL.h>
 #include "Scripting/ScriptProcessTask.hpp"
 #include <future>
@@ -121,6 +127,56 @@ namespace {
 			window->SetEventCallback({});
 			Application::Quit();
 		}
+	};
+
+	// What --headless gives the player: the real window, input and texture paths without a screen or a GPU.
+	class UndrawnTestApplication final : public Application {
+	public:
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.EnableDrawing = false;
+			config.EnableTextureManager = false;
+			config.UseTargetFrameRateForMainLoop = false;
+			config.WindowSpecification.Width = 640;
+			config.WindowSpecification.Height = 360;
+			config.WindowSpecification.Fullscreen = true;
+			return config;
+		}
+
+		void Start() override {
+			REQUIRE(GetWindow());
+			CHECK(Window::IsVirtual());
+			CHECK(std::string(SDL_GetCurrentVideoDriver()) == "dummy");
+			CHECK(RenderApi::IsHeadless());
+			REQUIRE(Window::GetMainViewport());
+			CHECK(Window::GetMainViewport()->GetWidth() == 640);
+			CHECK(Window::GetMainViewport()->GetHeight() == 360);
+
+			const std::vector<uint8_t> pixels(8 * 4 * 4, 255);
+			Texture2D texture;
+			CHECK(texture.CreateFromPixels(8, 4, pixels.data()));
+			CHECK(texture.GetWidth() == 8.0f);
+			CHECK(texture.GetHeight() == 4.0f);
+
+			ScreenCapture::Request(Screenshot);
+			Window::InjectKey(static_cast<int>(KeyCode::Space), true);
+			Window::InjectMouseMove({ 160.0f, 90.0f });
+		}
+
+		void Update() override {
+			SawKey |= Input::GetKey(KeyCode::Space);
+			SawMouse |= Input::GetMousePosition() == Vec2{ 160.0f, 90.0f };
+			if (Frames == 0) FirstFrameTime = Time::GetElapsedTime();
+			LastFrameTime = Time::GetElapsedTime();
+			if (++Frames == 3) Application::Quit();
+		}
+
+		std::string Screenshot;
+		int Frames = 0;
+		bool SawKey = false;
+		bool SawMouse = false;
+		float FirstFrameTime = 0.0f;
+		float LastFrameTime = 0.0f;
 	};
 
 	enum class LifecycleRequest {
@@ -255,6 +311,27 @@ namespace {
 TEST_CASE("Application live resize notifies before polling without duplicates" * doctest::skip()) {
 	LiveResizeTestApplication application;
 	CHECK(application.Run() == 0);
+}
+
+TEST_CASE("Application without drawing keeps window size, input and textures and saves no screenshot") {
+	UndrawnTestApplication application;
+	application.Screenshot = Path::ToUtf8(std::filesystem::temp_directory_path() / "funke-headless-test.png");
+	char program[] = "Game.exe", fixedStep[] = "--fixed-step=2";
+	char* arguments[] = { program, fixedStep };
+	const Application::CommandLineArgs previous = Application::GetCommandLineArgs();
+	Application::SetCommandLineArgs(2, arguments);
+	const int exitCode = application.Run();
+	Application::SetCommandLineArgs(previous.Count, previous.Values);
+	RunAutomation::Reset();
+	CHECK(exitCode == 0);
+	CHECK(application.Frames == 3);
+	// Real time follows the half-second frames, not the milliseconds they took.
+	CHECK(application.LastFrameTime - application.FirstFrameTime == doctest::Approx(1.0f));
+	CHECK(application.SawKey);
+	CHECK(application.SawMouse);
+	CHECK_FALSE(std::filesystem::exists(Path::FromUtf8(application.Screenshot)));
+	CHECK_FALSE(RenderApi::IsHeadless());
+	CHECK_FALSE(Window::IsVirtual());
 }
 
 TEST_CASE("Application minimal lifecycle skips scenes workers and frame arenas") {

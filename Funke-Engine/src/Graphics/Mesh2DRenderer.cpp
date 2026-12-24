@@ -5,6 +5,8 @@
 #include "Components/Graphics/MeshRenderer2DComponent.hpp"
 #include "Components/Tags.hpp"
 #include "Core/Log.hpp"
+#include "Jobs/JobSystem.hpp"
+#include "Jobs/ParallelFor.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/Mesh2D.hpp"
 #include "Graphics/Renderer2DCollection.hpp"
@@ -108,9 +110,30 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 		// Marker draw indices sit between terrain (0x40000000) and particles (0x80000000).
 		constexpr uint32_t k_MeshDrawIndexBase = 0x60000000u;
 
+		// Everything a mesh's world-space vertices depend on. A mesh revision is unique across all meshes.
+		struct Source {
+			const Mesh2DData* Mesh = nullptr;
+			uint32_t Revision = 0;
+			Vec2 Position{ 0.0f, 0.0f };
+			Vec2 Scale{ 1.0f, 1.0f };
+			float Rotation = 0.0f;
+			Color Tint;
+			bool operator==(const Source& other) const {
+				return Revision == other.Revision && Position == other.Position && Scale == other.Scale
+					&& Rotation == other.Rotation && Tint == other.Tint;
+			}
+		};
+
 		std::vector<GpuVertex> g_Vertices;
 		std::vector<uint32_t> g_Indices;
 		std::vector<DrawRange> g_Draws;
+		// The collected meshes, and what the buffers hold, in draw order.
+		std::vector<Source> g_Sources;
+		std::vector<Source> g_Ordered;
+		std::vector<Source> g_Uploaded;
+		std::vector<DrawRange> g_UploadedDraws;
+		bool g_UploadedWireframe = false;
+		std::vector<uint32_t> g_Order;
 		uint32_t g_NextDrawIndex = k_MeshDrawIndexBase;
 		bool g_Wireframe = false;
 
@@ -180,8 +203,7 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 	}
 
 	void BeginCollect() {
-		g_Vertices.clear();
-		g_Indices.clear();
+		g_Sources.clear();
 		g_Draws.clear();
 		g_NextDrawIndex = k_MeshDrawIndexBase;
 	}
@@ -217,20 +239,8 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 				continue;
 			}
 
-			const uint32_t baseVertex = static_cast<uint32_t>(g_Vertices.size());
-			const Color& tint = renderer.Color;
-			g_Vertices.reserve(g_Vertices.size() + mesh->Vertices.size());
-			for (const Mesh2DVertex& v : mesh->Vertices) {
-				const Vec2 world = transform.TransformPoint(v.Position);
-				g_Vertices.push_back({ { world.x, world.y }, { v.UV.x, v.UV.y },
-					{ v.Color.r * tint.r, v.Color.g * tint.g, v.Color.b * tint.b, v.Color.a * tint.a } });
-			}
-			DrawRange range;
-			range.FirstIndex = static_cast<uint32_t>(g_Indices.size());
-			range.IndexCount = static_cast<uint32_t>(mesh->Indices.size());
-			g_Indices.reserve(g_Indices.size() + mesh->Indices.size());
-			for (uint32_t index : mesh->Indices) g_Indices.push_back(baseVertex + index);
-			g_Draws.push_back(range);
+			g_Sources.push_back({ mesh, mesh->Revision, transform.Position, transform.Scale, transform.Rotation, renderer.Color });
+			g_Draws.emplace_back();
 
 			Instance44 marker(0.5f * (bounds.Min + bounds.Max), Vec2{ 0.0f, 0.0f }, 0.0f, Color{ 0.0f, 0.0f, 0.0f, 0.0f },
 				ResolveTexture(renderer.Texture), renderer.SortingOrder, renderer.SortingLayer, drawIndex);
@@ -244,12 +254,59 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 		return !g_Draws.empty();
 	}
 
-	bool Upload(wgpu::Device device, wgpu::Queue queue, bool wireframe) {
+	bool Upload(wgpu::Device device, wgpu::Queue queue, bool wireframe, std::span<const Instance44* const> drawList) {
 		if (g_Draws.empty()) return true;
 		g_Wireframe = wireframe;
+		// Laid out in draw order, so neighbours that share a texture are one index range.
+		g_Order.clear();
+		g_Ordered.clear();
+		for (const Instance44* instance : drawList) {
+			if (instance->Mesh2DDraw == 0) continue;
+			g_Order.push_back(instance->Mesh2DDraw - 1);
+			g_Ordered.push_back(g_Sources[instance->Mesh2DDraw - 1]);
+		}
+		if (g_VertexBuffer && g_IndexBuffer && g_UploadedWireframe == wireframe && g_Ordered == g_Uploaded) {
+			for (size_t k = 0; k < g_Order.size(); ++k) g_Draws[g_Order[k]] = g_UploadedDraws[k];
+			return true;
+		}
+		g_Uploaded.clear();
+
+		std::vector<uint32_t> firstVertices(g_Order.size());
+		uint64_t vertexCount = 0, indexCount = 0;
+		for (size_t k = 0; k < g_Order.size(); ++k) {
+			firstVertices[k] = static_cast<uint32_t>(vertexCount);
+			g_Draws[g_Order[k]] = { static_cast<uint32_t>(indexCount), static_cast<uint32_t>(g_Ordered[k].Mesh->Indices.size()) };
+			vertexCount += g_Ordered[k].Mesh->Vertices.size();
+			indexCount += g_Ordered[k].Mesh->Indices.size();
+		}
+		g_Vertices.resize(vertexCount);
+		g_Indices.resize(indexCount);
+		auto build = [&](size_t lo, size_t hi) {
+			for (size_t k = lo; k < hi; ++k) {
+				const Source& source = g_Ordered[k];
+				const Color& tint = source.Tint;
+				const float c = std::cos(source.Rotation), s = std::sin(source.Rotation);
+				GpuVertex* vertex = g_Vertices.data() + firstVertices[k];
+				for (const Mesh2DVertex& v : source.Mesh->Vertices) {
+					const float x = v.Position.x * source.Scale.x, y = v.Position.y * source.Scale.y;
+					*vertex++ = { { x * c - y * s + source.Position.x, x * s + y * c + source.Position.y }, { v.UV.x, v.UV.y },
+						{ v.Color.r * tint.r, v.Color.g * tint.g, v.Color.b * tint.b, v.Color.a * tint.a } };
+				}
+				uint32_t* index = g_Indices.data() + g_Draws[g_Order[k]].FirstIndex;
+				for (const uint32_t i : source.Mesh->Indices) *index++ = firstVertices[k] + i;
+			}
+		};
+		constexpr uint64_t k_ParallelVertices = 32768;
+		if (vertexCount > k_ParallelVertices && g_Order.size() > 1 && JobSystem::IsInitialized()
+			&& JobSystem::CanParallelize(ParallelWorkload::Rendering2D)) {
+			ParallelFor(0, g_Order.size(), build, std::max<size_t>(1, g_Order.size() * (k_ParallelVertices / 4) / vertexCount));
+		} else {
+			build(0, g_Order.size());
+		}
 		if (wireframe) {
 			// Three edges per triangle, appended after the triangle list.
-			for (DrawRange& draw : g_Draws) {
+			for (const uint32_t k : g_Order) {
+				DrawRange& draw = g_Draws[k];
 				draw.FirstWireIndex = static_cast<uint32_t>(g_Indices.size());
 				for (uint32_t k = draw.FirstIndex; k + 2 < draw.FirstIndex + draw.IndexCount; k += 3) {
 					const uint32_t a = g_Indices[k], b = g_Indices[k + 1], c = g_Indices[k + 2];
@@ -268,13 +325,19 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 		}
 		queue.WriteBuffer(g_VertexBuffer, 0, g_Vertices.data(), vertexBytes);
 		queue.WriteBuffer(g_IndexBuffer, 0, g_Indices.data(), indexBytes);
+		g_Uploaded.swap(g_Ordered);
+		g_UploadedDraws.clear();
+		for (const uint32_t index : g_Order) g_UploadedDraws.push_back(g_Draws[index]);
+		g_UploadedWireframe = wireframe;
 		return true;
 	}
 
 	wgpu::RenderPipeline GetPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool wireframe, SceneSurface2D::Targets targets) {
 		if (wireframe) targets = SceneSurface2D::Targets::None;
 		const bool surface = targets != SceneSurface2D::Targets::None;
-		const uint32_t key = (static_cast<uint32_t>(colorFormat) << 4) | (hasDepth ? 1u : 0u) | (wireframe ? 2u : 0u) | (static_cast<uint32_t>(targets) << 2);
+		const bool plain = WebGPUSpriteResources::WorldSpriteStream(targets) == WebGPUSpriteResources::SpriteStream::Plain;
+		const uint32_t key = (static_cast<uint32_t>(colorFormat) << 4) | (hasDepth ? 1u : 0u) | (wireframe ? 2u : 0u) | (static_cast<uint32_t>(targets) << 2)
+			| (plain ? 1u << 31 : 0u);
 		if (auto it = g_Pipelines.find(key); it != g_Pipelines.end()) return it->second;
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		wgpu::PipelineLayout layout = WebGPUSpriteResources::GetPipelineLayout();
@@ -299,7 +362,8 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 		markerAttribute.format = wgpu::VertexFormat::Float32x4;
 		markerAttribute.offset = offsetof(WebGPUSpriteResources::SpriteInstance, Rot);
 		markerAttribute.shaderLocation = 3;
-		buffers[1].arrayStride = sizeof(WebGPUSpriteResources::SpriteInstance);
+		static_assert(offsetof(WebGPUSpriteResources::SpriteInstance, Rot) == offsetof(WebGPUSpriteResources::PlainSpriteInstance, Rot));
+		buffers[1].arrayStride = plain ? sizeof(WebGPUSpriteResources::PlainSpriteInstance) : sizeof(WebGPUSpriteResources::SpriteInstance);
 		buffers[1].stepMode = wgpu::VertexStepMode::Instance;
 		buffers[1].attributeCount = 1;
 		buffers[1].attributes = &markerAttribute;
@@ -360,11 +424,12 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 		return pipeline;
 	}
 
-	void Draw(wgpu::RenderPassEncoder& pass, uint32_t drawIndex, uint32_t markerInstance) {
-		if (drawIndex >= g_Draws.size() || !g_VertexBuffer || !g_IndexBuffer) return;
+	void Draw(wgpu::RenderPassEncoder& pass, uint32_t drawIndex, uint32_t lastDrawIndex, uint32_t markerInstance) {
+		if (drawIndex >= g_Draws.size() || lastDrawIndex >= g_Draws.size() || !g_VertexBuffer || !g_IndexBuffer) return;
 		const DrawRange& draw = g_Draws[drawIndex];
+		const DrawRange& last = g_Draws[lastDrawIndex];
 		const uint32_t first = g_Wireframe ? draw.FirstWireIndex : draw.FirstIndex;
-		const uint32_t count = g_Wireframe ? draw.WireIndexCount : draw.IndexCount;
+		const uint32_t count = (g_Wireframe ? last.FirstWireIndex + last.WireIndexCount : last.FirstIndex + last.IndexCount) - first;
 		if (count == 0) return;
 		pass.SetVertexBuffer(0, g_VertexBuffer);
 		pass.SetIndexBuffer(g_IndexBuffer, wgpu::IndexFormat::Uint32);
@@ -374,6 +439,8 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 
 	void Shutdown() {
 		BeginCollect();
+		g_Uploaded.clear();
+		g_UploadedDraws.clear();
 		g_Pipelines.clear();
 		g_Module = nullptr;
 		g_ModuleFailed = false;

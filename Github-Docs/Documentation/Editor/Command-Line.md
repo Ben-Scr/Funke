@@ -38,10 +38,11 @@ funke info                                  # name, format, scenes, build profil
 funke open                                  # open in the editor
 funke run --scene Level2 --seconds 10       # compile scripts, play in Funke-Runtime, quit after 10 s
 funke run --input-script Tests\level5.json --fixed-step 60 --prefs-profile qa   # scripted, reproducible test run
+funke run --headless --input-script Tests\level5.json --fixed-step 60 --prefs-profile qa   # the same without a window or GPU work
 funke test Tests\core-loop.test.json --json  # owned editor, compile, gameplay assertions and evidence
 ```
 
-`funke run` passes `--prefs-profile`, `--input-script`, `--screenshot-at`, `--screenshot-dir`, `--fixed-step`, `--quit-at` and `--exec` to the runtime. They are described in [Test Builds and Debug Tools](Testing.md).
+`funke run` passes `--prefs-profile`, `--input-script`, `--screenshot-at`, `--screenshot-dir`, `--fixed-step`, `--quit-at`, `--exec` and `--headless` to the runtime. They are described in [Test Builds and Debug Tools](Testing.md).
 
 To test in an editor that is already open instead, without restarting anything, use `funke editor` ([Editor Bridge](Editor-Bridge.md)): `funke editor play --size 1080x2400`, `funke editor tap 0.5 0.4`, `funke editor screenshot shot.png`, `funke editor recompile`, `funke editor logs`. `funke mcp` offers the same to AI agents as an MCP server ([MCP Server](MCP-Server.md)).
 

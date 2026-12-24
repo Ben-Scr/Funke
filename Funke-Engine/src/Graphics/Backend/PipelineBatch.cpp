@@ -23,11 +23,17 @@ namespace Funke {
 #endif
 	}
 
-	void PipelineBatch::Add(const wgpu::Device& device, const wgpu::RenderPipelineDescriptor& descriptor, Store store) {
+	bool PipelineBatch::Add(const wgpu::Device& device, const wgpu::RenderPipelineDescriptor& descriptor, Store store) {
 		std::string stages;
-		if (descriptor.fragment) AppendStage(stages, descriptor.fragment->module, descriptor.fragment->entryPoint);
+		if (descriptor.fragment) {
+			AppendStage(stages, descriptor.fragment->module, descriptor.fragment->entryPoint);
+			for (size_t i = 0; i < descriptor.fragment->constantCount; ++i) {
+				const wgpu::ConstantEntry& constant = descriptor.fragment->constants[i];
+				stages += ToString(constant.key) + '=' + std::to_string(constant.value) + ';';
+			}
+		}
 		else AppendStage(stages, descriptor.vertex.module, descriptor.vertex.entryPoint);
-		if (!m_Stages.insert(std::move(stages)).second) return;
+		if (!m_Stages.insert(std::move(stages)).second) return false;
 		Entry& entry = m_Entries.emplace_back();
 		entry.Done = std::move(store);
 		entry.Future = device.CreateRenderPipelineAsync(&descriptor, wgpu::CallbackMode::WaitAnyOnly,
@@ -35,6 +41,7 @@ namespace Funke {
 				if (status == wgpu::CreatePipelineAsyncStatus::Success) entry.Pipeline = std::move(pipeline);
 				else if (entry.Error = ToString(message); entry.Error.empty()) entry.Error = "unknown error";
 			});
+		return true;
 	}
 
 	void PipelineBatch::Add(const wgpu::Device& device, const wgpu::RenderPipelineDescriptor& descriptor, wgpu::RenderPipeline& out) {
@@ -65,6 +72,11 @@ namespace Funke {
 			});
 	}
 
+	void PipelineBatch::Entry::Finish() {
+		if (ComputeOut) *ComputeOut = std::move(Compute);
+		Done(std::move(Pipeline), Error);
+	}
+
 	void PipelineBatch::Finish() {
 		if (m_Entries.empty()) return;
 		FUNKE_PROFILE_SCOPE("PipelineBatch.Finish");
@@ -72,10 +84,23 @@ namespace Funke {
 		for (Entry& entry : m_Entries) {
 			wgpu::FutureWaitInfo wait{ entry.Future };
 			instance.WaitAny(1, &wait, UINT64_MAX);
-			if (entry.ComputeOut) *entry.ComputeOut = std::move(entry.Compute);
-			entry.Done(std::move(entry.Pipeline), entry.Error);
+			entry.Finish();
 		}
 		m_Entries.clear();
+		m_Stages.clear();
+	}
+
+	void PipelineBatch::Poll() {
+		if (m_Entries.empty()) return;
+		const wgpu::Instance instance = WebGPUBackend::GetInstance();
+		// Oldest first, and only from the front: a deque keeps its other entries in place then.
+		while (!m_Entries.empty()) {
+			wgpu::FutureWaitInfo wait{ m_Entries.front().Future };
+			instance.WaitAny(1, &wait, 0);
+			if (!wait.completed) return;
+			m_Entries.front().Finish();
+			m_Entries.pop_front();
+		}
 		m_Stages.clear();
 	}
 }

@@ -155,6 +155,7 @@ namespace Funke {
 	Window::UIRegion Window::s_UIRegion{};
 	Vec2 Window::s_WindowToFramebufferScale{ 1.0f, 1.0f };
 	bool Window::s_IsInitialized = false;
+	bool Window::s_IsVirtual = false;
 	uint32_t Window::s_NativeSurfaceGeneration = 0;
 
 	namespace {
@@ -263,7 +264,7 @@ namespace Funke {
 		Create(props);
 	}
 
-	void Window::Initialize(const AppIdentity& identity) {
+	void Window::Initialize(const AppIdentity& identity, bool isVirtual) {
 		if (s_IsInitialized) {
 			FNK_CORE_WARN_TAG("Window", "SDL video is already initialized");
 			return;
@@ -281,7 +282,11 @@ namespace Funke {
 		const std::string version = identity.Version.empty() ? std::string(Engine::GetVersionLong()) : identity.Version;
 		SDL_SetAppMetadata(identity.Name.c_str(), version.c_str(), identity.Identifier.c_str());
 
-		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+		// Override: an SDL_VIDEO_DRIVER variable in the environment must not bring a real window back.
+		if (isVirtual) SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
+		const bool started = SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD);
+		if (isVirtual) SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+		if (!started) {
 			FNK_CORE_ERROR_TAG("Window", "SDL_Init failed: {}", SDL_GetError());
 			return;
 		}
@@ -298,6 +303,7 @@ namespace Funke {
 			SDL_VERSIONNUM_MAJOR(SDL_GetVersion()), SDL_VERSIONNUM_MINOR(SDL_GetVersion()),
 			SDL_VERSIONNUM_MICRO(SDL_GetVersion()),
 			SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "none");
+		s_IsVirtual = isVirtual;
 		s_IsInitialized = true;
 	}
 
@@ -314,6 +320,7 @@ namespace Funke {
 		// Avoid carrying the previous window's VSync state into a later recreation.
 		s_IsVsync = true;
 		s_IsInitialized = false;
+		s_IsVirtual = false;
 		SDL_Quit();
 	}
 
@@ -551,7 +558,7 @@ namespace Funke {
 		}
 		case SDL_EVENT_MOUSE_MOTION: {
 			if (event.motion.windowID != ownId) return;
-			if (SDL_GetWindowRelativeMouseMode(m_Window)) {
+			if (IsMouseRelative()) {
 				// A locked/hidden cursor stays on the game's centre: the motion only feeds the mouse delta, so UI hover
 				// and clicks hit what is under the crosshair instead of wherever the summed motion drifted to.
 				m_VirtualCursor = GetCursorLockPoint();
@@ -901,7 +908,7 @@ namespace Funke {
 
 #ifdef FNK_PLATFORM_WINDOWS
 		// Behind every other window; PrintWindow (PW_RENDERFULLCONTENT) and engine screenshots still capture it.
-		if (background) {
+		if (background && !s_IsVirtual) {
 			::SetWindowPos(static_cast<HWND>(GetPlatformHandle()), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 		}
 #endif
@@ -1323,17 +1330,22 @@ namespace Funke {
 		ApplyCursorMode();
 	}
 
+	bool Window::IsMouseRelative() const {
+		return s_IsVirtual ? m_VirtualMouseRelative : SDL_GetWindowRelativeMouseMode(m_Window);
+	}
+
 	void Window::ApplyCursorMode() {
 		// Every invisible mode is relative mode with the cursor parked on the game's centre: an invisible cursor that
 		// roams would hover and click UI the player cannot see.
 		const bool relative = GetAppliedCursorMode() != 0;
-		const bool wasRelative = SDL_GetWindowRelativeMouseMode(m_Window);
+		const bool wasRelative = IsMouseRelative();
 		const Vec2 lockPoint = GetCursorLockPoint();
 		if (relative && !wasRelative) {
 			m_VirtualCursor = lockPoint;
 			if (Application* app = Application::GetInstance()) app->m_Input.OnMouseMoveRelative(lockPoint, {});
 		}
-		SDL_SetWindowRelativeMouseMode(m_Window, relative);
+		if (s_IsVirtual) m_VirtualMouseRelative = relative;
+		else SDL_SetWindowRelativeMouseMode(m_Window, relative);
 		// Reappear where the player was looking, not where the OS kept the hidden pointer. Without focus the pointer is
 		// over another app (alt-tab) and must not be pulled back.
 		if (!relative && wasRelative && (SDL_GetWindowFlags(m_Window) & SDL_WINDOW_INPUT_FOCUS)) {
@@ -1363,7 +1375,7 @@ namespace Funke {
 
 	Vec2 Window::GetCursorPosition() const {
 		if (!m_Window) return {};
-		if (SDL_GetWindowRelativeMouseMode(m_Window)) return m_VirtualCursor;
+		if (IsMouseRelative()) return m_VirtualCursor;
 		float x = 0.0f, y = 0.0f;
 		if (SDL_GetMouseFocus() == m_Window) {
 			SDL_GetMouseState(&x, &y);
@@ -1848,7 +1860,7 @@ namespace Funke {
 
 	void Window::ApplyTitlebarAppearance() {
 #ifdef FNK_PLATFORM_WINDOWS
-		if (!m_Window) return;
+		if (!m_Window || s_IsVirtual) return;
 
 		const bool focused = IsFocused();
 		Color caption = m_TitlebarColor;

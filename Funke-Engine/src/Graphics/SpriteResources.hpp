@@ -7,6 +7,7 @@
 #include <webgpu/webgpu_cpp.h>
 
 #include <cstdint>
+#include <vector>
 
 
 namespace Funke::WebGPUSpriteResources {
@@ -22,7 +23,17 @@ namespace Funke::WebGPUSpriteResources {
 		Lighten = 6
 	};
 
-	// Per-instance layout written into the instance VBO.
+	// What the shaders read of every sprite, 64 bytes. World sprites upload only this (SpriteStream::Plain).
+	struct PlainSpriteInstance {
+		float Pos[2];
+		float Scale[2];
+		float Color[4];
+		float Rot[4];
+		float Uv[4];
+	};
+	static_assert(sizeof(PlainSpriteInstance) == 64);
+
+	// Per-instance layout written into the instance VBO; starts like PlainSpriteInstance.
 	struct FUNKE_API SpriteInstance {
 		float Pos[2];        // matches i_data0.xy in vs_main
 		float Scale[2];      // matches i_data0.zw
@@ -34,6 +45,20 @@ namespace Funke::WebGPUSpriteResources {
 		float MaskUv[4];     // matches i_data6 = (u0, v0, u1, v1)
 		std::uint32_t MaskSlice[4]; // matches i_data7 (MaskSlice::Packed)
 	};
+
+	// How a pipeline reads its instances. Plain ones have no texture mask, arc or normal map.
+	enum class SpriteStream : std::uint8_t { Full, Plain };
+	// Texture masks of the view being drawn (Renderer2D::AddTextureMask); Renderer2D clears them.
+	FUNKE_API std::vector<SpriteTextureMask>& WorldTextureMasks();
+	inline const SpriteTextureMask* FindWorldTextureMask(const Instance44& instance) {
+		return instance.TextureMask != 0 && instance.TextureMask <= WorldTextureMasks().size()
+			? &WorldTextureMasks()[instance.TextureMask - 1] : nullptr;
+	}
+	// Texture masks and normal maps need the second half of the instance; every other pass over world sprites does without.
+	// Part of the key of every pipeline that reads the instances.
+	inline SpriteStream WorldSpriteStream(SceneSurface2D::Targets surface) {
+		return surface == SceneSurface2D::Targets::TagsAndNormals || !WorldTextureMasks().empty() ? SpriteStream::Full : SpriteStream::Plain;
+	}
 
 	FUNKE_API bool Acquire();
 	FUNKE_API void Release();
@@ -57,7 +82,10 @@ namespace Funke::WebGPUSpriteResources {
 		bool                hasDepth,
 		SpritePipelineMode  mode = SpritePipelineMode::Filled,
 		bool depthTest = false, uint32_t sampleCount = 1,
-		SceneSurface2D::Targets surface = SceneSurface2D::Targets::None);
+		SceneSurface2D::Targets surface = SceneSurface2D::Targets::None, SpriteStream stream = SpriteStream::Full);
+
+	// The mask half of an unmasked SpriteInstance, for custom shaders over plain instances: bound with stride 0.
+	FUNKE_API wgpu::Buffer GetUnmaskedBuffer();
 
 	// Color states for the surface targets after the scene color (SceneSurface2D): emission blends like `color`,
 	// groups replace or keep, normals blend by alpha. `blend` is the color target's blend (null for opaque).
@@ -65,5 +93,8 @@ namespace Funke::WebGPUSpriteResources {
 		wgpu::ColorTargetState (&targets)[SceneSurface2D::k_MaxColorTargets]);
 
 	FUNKE_API void EncodeInstance44(const Instance44& src, SpriteInstance& dst);
+	FUNKE_API void EncodeInstance44(const Instance44& src, PlainSpriteInstance& dst);
+	// Adds what only the interface draws: arcs and texture masks.
+	FUNKE_API void EncodeInstance44(const GuiInstance& src, SpriteInstance& dst);
 
 }  // namespace Funke::WebGPUSpriteResources

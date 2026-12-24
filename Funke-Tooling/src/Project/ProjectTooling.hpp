@@ -57,7 +57,7 @@ namespace Funke {
 		// FUNKE_MSBUILD overrides; falls back to GetMSBuildPath().
 		static std::string GetNativeMSBuildPath();
 
-		// IMPORTANT: builds the whole solution; locked DLLs (e.g. Funke-Engine.dll already loaded) cause LNK1104. Use BuildSolutionTargets for package-only builds.
+		// IMPORTANT: builds the whole solution; locked DLLs (e.g. Funke-Engine.dll already loaded) cause LNK1104. Use BuildNativeProjects for single projects.
 		struct BuildResult {
 			bool   Succeeded = false;
 			int    ExitCode = -1;
@@ -66,9 +66,10 @@ namespace Funke {
 		static BuildResult BuildSolution(const std::string& configuration = "Debug",
 			const std::string& platform = "x64");
 
-		static BuildResult BuildSolutionTargets(const std::vector<std::string>& targets,
-			const std::string& configuration = "Debug",
-			const std::string& platform = "x64");
+		// Builds .vcxproj files of the engine checkout in one MSBuild run, so what they share compiles once. All of them
+		// must go through the same MSBuild: another one uses its own object folder and links a different engine DLL.
+		static BuildResult BuildNativeProjects(const std::vector<std::filesystem::path>& projects,
+			const std::string& configuration, const std::string& platform = "x64");
 		static RegenerateResult RegeneratePackageWorkspaceForProject(const std::string& projectRootDir);
 		// A stale inspection bypasses the open cache. Reuse must still match the target process's engine.
 		static BuildResult PrepareProjectPackages(const FunkeProject& project,

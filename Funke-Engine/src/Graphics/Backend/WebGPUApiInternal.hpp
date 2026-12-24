@@ -33,6 +33,7 @@ namespace Funke {
 		};
 
 		extern bool g_Initialized;
+		extern bool g_Headless;
 		extern std::string g_VersionString;
 		extern std::string g_VendorString;
 		extern std::string g_RendererString;

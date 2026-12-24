@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Graphics/PostProcessing/PostProcessor.hpp"
+#include "Graphics/PostProcessing/BloomKernel.hpp"
 #include "Components/Graphics/PostProcessing2DComponent.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/CustomShaderGpu.hpp"
@@ -40,13 +41,6 @@ namespace Funke {
 		};
 		static_assert(sizeof(PostSceneUniforms) == 608);
 
-		constexpr int k_MaxBlurHalfKernel = 16;
-		struct BlurUniforms {
-			std::array<float, 4> Params;
-			std::array<std::array<float, 4>, 5> Weights;
-		};
-		static_assert(sizeof(BlurUniforms) == 96);
-
 		struct EffectBinding {
 			struct SourceGroup {
 				wgpu::BindGroup Group;
@@ -56,7 +50,7 @@ namespace Funke {
 			std::array<SourceGroup, 2> Groups;
 			size_t NextGroup = 0;
 			wgpu::Buffer Buffer;
-			std::array<uint8_t, sizeof(CompositeUniforms)> UniformData{};
+			std::array<uint8_t, std::max(sizeof(CompositeUniforms), sizeof(BlurUniforms))> UniformData{};
 			size_t UniformSize = 0;
 			uint64_t SubmitSerial = UINT64_MAX;
 		};
@@ -89,10 +83,14 @@ namespace Funke {
 		wgpu::Buffer          BloomThresholdUniformBuffer;      // 16 bytes
 		wgpu::Buffer          BloomBlurUniformBufferH;
 		wgpu::Buffer          BloomBlurUniformBufferV;
+		std::array<wgpu::Buffer, PostProcessingDetail::k_MaxBloomLevels> BloomDownsampleUniformBuffers;  // by target level
+		std::array<wgpu::Buffer, PostProcessingDetail::k_MaxBloomLevels> BloomUpsampleUniformBuffers;
 		std::unordered_map<wgpu::TextureFormat, wgpu::RenderPipeline> BloomThresholdPipelines;
 		std::unordered_map<wgpu::TextureFormat, wgpu::RenderPipeline> BloomBlurPipelines;
-		FramebufferCache<>    BloomTempA;
-		FramebufferCache<>    BloomTempB;
+		std::unordered_map<wgpu::TextureFormat, wgpu::RenderPipeline> BloomResamplePipelines;
+		// By level; only the blurred level needs the second target.
+		std::array<FramebufferCache<>, PostProcessingDetail::k_MaxBloomLevels> BloomLevels;
+		std::array<FramebufferCache<>, PostProcessingDetail::k_MaxBloomLevels> BloomBlurTemps;
 
 		// The fused per-pixel pass; one buffer per composite step in a frame (a Gaussian Blur splits the
 		// list into at most two), for the same WriteBuffer-collapsing reason as the blur buffers.

@@ -7,6 +7,7 @@
 #include "Graphics/Shaders/LightProbeVolume.hpp"
 #endif
 #include "Graphics/Shaders/MaskSliceWGSL.hpp"
+#include "Graphics/Shaders/MeshFeatures.hpp"
 #include "Utils/CharConv.hpp"
 #include "Utils/StringHelper.hpp"
 
@@ -49,7 +50,7 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 )WGSL";
 
 		// Mirrors the lighting of the built-in WGSL in Shaders/Mesh.hpp. Keep both in step.
-		constexpr const char* k_Mesh3DPrelude = R"WGSL(
+		constexpr const char* k_Mesh3DPrelude = FUNKE_MESH_FEATURES_WGSL R"WGSL(
 const FNK_PI: f32 = 3.14159265;
 
 struct FnkFrame {
@@ -447,7 +448,7 @@ fn fnk_environmentDirection(d: vec3<f32>) -> vec3<f32> {
 // fully rough). With the camera's Environment Lighting on it is the prefiltered environment; otherwise the camera's sky
 // gradient (Sky Top / Horizon / Ground). Safe in non-uniform control flow.
 fn sampleEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
-	if (fnk_environment.params.x < 0.5) { return fnk_skyColor(normalize(direction)); }
+	if (!fnk_hasEnvironment || fnk_environment.params.x < 0.5) { return fnk_skyColor(normalize(direction)); }
 	let lod = clamp(roughness, 0.0, 1.0) * fnk_environment.params.z;
 	return textureSampleLevel(fnk_environmentSpecularMap, fnk_environmentSampler, fnk_environmentDirection(direction), lod).rgb
 		* fnk_environment.params.y;
@@ -487,7 +488,7 @@ fn fnk_reflectionProbes(light: vec3<f32>, position: vec3<f32>, direction: vec3<f
 // Cosine-weighted mean radiance over the hemisphere around `normal` (linear): diffuse light = albedo * this. Without
 // Environment Lighting the sky gradient in that direction.
 fn environmentIrradiance(normal: vec3<f32>) -> vec3<f32> {
-	if (fnk_environment.params.x < 0.5) { return fnk_skyColor(normalize(normal)); }
+	if (!fnk_hasEnvironment || fnk_environment.params.x < 0.5) { return fnk_skyColor(normalize(normal)); }
 	return textureSampleLevel(fnk_environmentIrradianceMap, fnk_environmentSampler, fnk_environmentDirection(normal), 0.0).rgb
 		* fnk_environment.params.y;
 }
@@ -622,7 +623,7 @@ fn fnk_shadowCascade(index: i32, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 
 		return 1.0;
 	}
 	let depth = ndc.z - params.x;
-	if (params.w > 0.0) { return fnk_softShadow(index, uv, depth); }
+	if (fnk_hasSoftShadow && params.w > 0.0) { return fnk_softShadow(index, uv, depth); }
 	var sum = 0.0;
 	for (var y = -1; y <= 1; y++) {
 		for (var x = -1; x <= 1; x++) {
@@ -642,7 +643,7 @@ fn fnk_shadowFactor(worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
 	if (range >= maxRange) {
 		return 1.0;
 	}
-	let last = max(i32(fnk_frame.shadowParams.z) - 1, 0);
+	let last = select(0, max(i32(fnk_frame.shadowParams.z) - 1, 0), fnk_hasCascades);
 	var index = last;
 	for (var i = 0; i < last; i++) {
 		if (range < fnk_frame.cascadeParams[i].z) {
@@ -706,7 +707,7 @@ fn fnk_localShadowFactor(light: FnkLight, worldPos: vec3<f32>, normal: vec3<f32>
 
 // Same distance fog as the standard material, blended over the display-range color.
 fn fnk_applyFog(color: vec3<f32>, worldPos: vec3<f32>, fogged: f32) -> vec3<f32> {
-	if (fnk_frame.fogColor.w < 0.5 || fogged < 0.5) {
+	if (!fnk_hasFog || fnk_frame.fogColor.w < 0.5 || fogged < 0.5) {
 		return color;
 	}
 	let dist = length(worldPos - fnk_frame.relativeCameraPos.xyz);
@@ -723,7 +724,7 @@ fn fnk_outputAlpha(alpha: f32) -> f32 {
 
 // Mirrors screenAmbientOcclusion, ambientOcclusionMultiBounce and specularOcclusion in the "mesh" WGSL.
 fn fnk_screenAmbientOcclusion(fragCoord: vec2<f32>, relativePosition: vec3<f32>) -> f32 {
-	if (fnk_frame.ambientOcclusion.x < 0.5) {
+	if (!fnk_hasAmbientOcclusion || fnk_frame.ambientOcclusion.x < 0.5) {
 		return 1.0;
 	}
 	let size = vec2<i32>(textureDimensions(fnk_ambientOcclusionMap));
@@ -749,7 +750,7 @@ fn fnk_screenAmbientOcclusion(fragCoord: vec2<f32>, relativePosition: vec3<f32>)
 
 // Mirrors screenIndirectDiffuse in the "mesh" WGSL.
 fn fnk_screenIndirectDiffuse(fragCoord: vec2<f32>, relativePosition: vec3<f32>) -> vec3<f32> {
-	if (fnk_frame.indirectDiffuse.x < 0.5) {
+	if (!fnk_hasIndirectDiffuse || fnk_frame.indirectDiffuse.x < 0.5) {
 		return vec3<f32>(0.0);
 	}
 	let size = vec2<i32>(textureDimensions(fnk_indirectDiffuseMap));
@@ -812,7 +813,7 @@ fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 		let lightType = light.directionType.w;
 		var l = -light.directionType.xyz;
 		var attenuation = 1.0;
-		if (lightType > 0.5) {
+		if (fnk_hasLocalLights && lightType > 0.5) {
 			let toLight = light.positionRange.xyz - s.relativePosition;
 			let distanceSq = dot(toLight, toLight);
 			let rangeSq = light.positionRange.w * light.positionRange.w;
@@ -831,10 +832,10 @@ fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 		if (NoL <= 0.0 || attenuation <= 0.0) {
 			continue;
 		}
-		if (i32(i) == shadowedLight) {
+		if (fnk_hasSunShadow && i32(i) == shadowedLight) {
 			attenuation *= fnk_shadowFactor(s.relativePosition, n);
 		}
-		else if (light.spot.z >= 0.0) {
+		else if (fnk_hasLocalShadows && light.spot.z >= 0.0) {
 			attenuation *= fnk_localShadowFactor(light, s.relativePosition, n);
 		}
 		let h = normalize(l + v);
@@ -850,19 +851,19 @@ fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 	let r = reflect(-v, n);
 	var ambientDiffuse = fnk_frame.ambient.rgb + fnk_skyColor(n) * skyStrength;
 	var ambientSpecular = fnk_frame.ambient.rgb + fnk_skyColor(normalize(mix(r, n, a))) * skyStrength;
-	if (fnk_environment.params.x > 0.5) {
+	if (fnk_hasEnvironment && fnk_environment.params.x > 0.5) {
 		// Same as the built-in shader: the GGX lobe's dominant direction, towards the normal for rough surfaces.
 		let smoothness = 1.0 - a;
 		ambientDiffuse = fnk_frame.ambient.rgb + environmentIrradiance(n);
 		ambientSpecular = fnk_frame.ambient.rgb + sampleEnvironment(normalize(mix(n, r, smoothness * (sqrt(smoothness) + a))), roughness);
 	}
 	var volume = FnkVolumeLight(vec3<f32>(0.0), 0.0, 0.0);
-	if (fnk_lightVolumes.info.x > 0.5) {
+	if (fnk_hasLightVolumes && fnk_lightVolumes.info.x > 0.5) {
 		volume = fnk_volumeLight(s.relativePosition, n, r);
 		ambientDiffuse = mix(ambientDiffuse, fnk_frame.ambient.rgb, volume.weight) + volume.light;
 		ambientSpecular = fnk_volumeSpecular(ambientSpecular, fnk_frame.ambient.rgb, volume);
 	}
-	if (fnk_environment.params.w > 0.5) {
+	if (fnk_hasReflectionProbes && fnk_environment.params.w > 0.5) {
 		let smoothness = 1.0 - a;
 		ambientSpecular = fnk_reflectionProbes(ambientSpecular, s.relativePosition, normalize(mix(n, r, smoothness * (sqrt(smoothness) + a))), roughness);
 	}
@@ -875,7 +876,7 @@ fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 	else {
 		color += diffuseColor * ambientDiffuse + reflectance * ambientSpecular;
 	}
-	if (fnk_frame.indirectDiffuse.x > 0.5) {
+	if (fnk_hasIndirectDiffuse && fnk_frame.indirectDiffuse.x > 0.5) {
 		color += diffuseColor * fnk_volumeBounce(s.indirectDiffuse, volume);
 	}
 	color += max(o.emissive, vec3<f32>(0.0));

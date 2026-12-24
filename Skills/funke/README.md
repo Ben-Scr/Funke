@@ -122,6 +122,8 @@ Rule: performance-critical code is written in C++ from the start, and C# keeps t
 
 ## engine
 
+`funke-optimize` is for every speedup, in the engine, the tools and games: measure, fix only real bottlenecks, prove it, report before and after.
+
 Skills for changing the engine itself: `funke-build-engine`, `funke-code-style`, `funke-comment-style`, `funke-debug`, `ai-debug-logs`, `funke-add-component`, `funke-add-system`, `funke-serialize-field`, `funke-scene-workflow`, `funke-engine-scripting`, `funke-inspector-ruleset`, `funke-rendering`, `funke-add-editor-panel`, `funke-add-profiler`, `funke-author-package`. Game work does not need them.
 
 ## Installing

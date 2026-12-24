@@ -1,0 +1,1 @@
+- **3D scenes render faster on phones.** Mesh shaders leave out the lighting features a scene does not use. Until such a shader is compiled in the background, the general one draws. On a Pixel 9a at full resolution two example games went from 29.5 to 26.3 ms and from 45.9 to 39.4 ms per frame with the same settings.

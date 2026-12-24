@@ -163,7 +163,7 @@ namespace Funke {
 		const float delta = dt * renderer.Speed;
 		if (renderer.Fade < 1.0f) {
 			if (renderer.PreviousClip >= 0) {
-				SkeletalAnimation::AdvanceTime(renderer.PreviousTime, delta, ClipDuration(*data, renderer.PreviousClip), renderer.Loop);
+				SkeletalAnimation::AdvanceTime(renderer.PreviousTime, delta, ClipDuration(*data, renderer.PreviousClip), renderer.PreviousLoop);
 			}
 			// The fade runs in real time, independent of Speed.
 			renderer.Fade = renderer.FadeDuration > 0.0f ? std::min(1.0f, renderer.Fade + std::abs(dt) / renderer.FadeDuration) : 1.0f;
@@ -172,6 +172,7 @@ namespace Funke {
 		if (!renderer.Playing) return;
 		const int clip = ResolveClip(renderer, *data);
 		if (clip < 0) return;
+		renderer.ClipLoop = renderer.Loop;
 		if (!SkeletalAnimation::AdvanceTime(renderer.Time, delta, ClipDuration(*data, clip), renderer.Loop)) {
 			renderer.Playing = false;
 		}
@@ -184,6 +185,7 @@ namespace Funke {
 		if (current >= 0 && crossFade > 0.0f) {
 			renderer.PreviousClip = current;
 			renderer.PreviousTime = renderer.Time;
+			renderer.PreviousLoop = renderer.ClipLoop;
 			renderer.Fade = 0.0f;
 			renderer.FadeDuration = crossFade;
 		}
@@ -193,6 +195,7 @@ namespace Funke {
 		}
 		renderer.Clip = clip;
 		renderer.Time = 0.0f;
+		renderer.ClipLoop = renderer.Loop;
 		if (data && renderer.Speed < 0.0f) renderer.Time = ClipDuration(*data, ResolveClip(renderer, *data));
 		renderer.Playing = true;
 	}
@@ -277,7 +280,7 @@ namespace Funke {
 		RootMotionDelta motion;
 		if (playing) motion = SkeletalAnimation::ClipRootMotion(*data, clip, node, axes, time, time + delta, renderer.Loop);
 		if (previousClip >= 0) {
-			const RootMotionDelta previous = SkeletalAnimation::ClipRootMotion(*data, previousClip, node, axes, previousTime, previousTime + delta, renderer.Loop);
+			const RootMotionDelta previous = SkeletalAnimation::ClipRootMotion(*data, previousClip, node, axes, previousTime, previousTime + delta, renderer.PreviousLoop);
 			// The cross-fade's weight over this step, like the pose blends it.
 			const float fadeAfter = renderer.PreviousClip >= 0 ? renderer.Fade : 1.0f;
 			motion = RootMotionDelta::Mix(previous, motion, 0.5f * (fadeBefore + fadeAfter));

@@ -256,3 +256,38 @@ TEST_CASE("Physics3D queries: overlaps by shape, triggers, mesh colliders and in
 	CHECK(world.Overlap(QueryShape3D::Sphere(Vec3(0.0f), 1.0f), found, none) == 0);
 	CHECK(world.RaycastAll(Vec3(nan), { 0, 1, 0 }, 10.0f, std::span<RaycastHit3D>()) == 0);
 }
+
+TEST_CASE("Physics3D: colliders of the same mesh keep their own entity, size and winding") {
+	auto scene = Scene::CreateDetachedScene("Shared mesh shapes");
+	std::vector<Entity> entities;
+	const auto add = [&](float x, const Vec3& scale, bool convex) {
+		Entity entity = scene->CreateEmptyEntity();
+		auto& transform = entity.AddComponent<Transform3DComponent>();
+		transform.Position = { x, 0, 0 };
+		transform.Scale = scale;
+		auto& mesh = entity.AddComponent<MeshCollider3DComponent>();
+		mesh.UseMeshRenderer = false;
+		mesh.Mesh = PrimitiveMeshType::Cube;
+		mesh.Convex = convex;
+		entities.push_back(entity);
+	};
+	for (const bool convex : { false, true }) {
+		add(convex ? 30.0f : 0.0f, Vec3(1.0f), convex);
+		add(convex ? 35.0f : 5.0f, Vec3(1.0f), convex);
+		add(convex ? 40.0f : 10.0f, { 1.0f, 3.0f, 1.0f }, convex);
+		add(convex ? 45.0f : 15.0f, { -1.0f, 3.0f, 1.0f }, convex);
+	}
+	// The second world copies every shape the first one built.
+	for (int pass = 0; pass < 2; ++pass) {
+		PhysicsWorld3D world;
+		SyncWorld(*scene, world);
+		for (Entity entity : entities) {
+			const auto& transform = entity.GetComponent<Transform3DComponent>();
+			RaycastHit3D hit;
+			REQUIRE(world.Raycast(transform.Position + Vec3(0.1f, 10.0f, 0.1f), { 0, -1, 0 }, 20.0f, hit));
+			CHECK(hit.Entity == entity.GetHandle());
+			CHECK(hit.Point.y == doctest::Approx(transform.Scale.y * 0.5f).epsilon(0.01));
+			CHECK(hit.Normal.y == doctest::Approx(1.0f).epsilon(0.01));
+		}
+	}
+}

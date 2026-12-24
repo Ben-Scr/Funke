@@ -49,7 +49,7 @@ namespace Funke {
 		std::unique_ptr<TextRenderer> m_TextRenderer;
 
 		// Reused across frames so RenderScene doesn't heap-allocate per frame.
-		std::vector<Instance44> m_InstancesScratch;
+		std::vector<GuiInstance> m_InstancesScratch;
 		std::vector<TextDrawCmd> m_TextScratch;
 		UIDrawOrder::CanvasOrders m_CanvasOrders;
 		std::function<bool(const Scene&)> m_FrameSceneFilter;

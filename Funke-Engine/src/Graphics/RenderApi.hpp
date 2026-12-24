@@ -30,6 +30,8 @@ namespace Funke {
 		static void Present();
 
 		static bool IsInitialized();
+		// Initialized, but nothing is ever drawn (GLInitSpecifications::Headless).
+		static bool IsHeadless();
 
 		// Identifier of the active backend ("WebGPU", etc.) — shown in
 		// the editor's About / Stats overlay.

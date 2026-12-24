@@ -176,7 +176,12 @@ namespace Funke::UI {
 		}
 		// Rasterized path shapes, keyed by everything that changes their pixels. Shapes unused for a while are freed,
 		// sooner once they hold a lot of memory (live charts make a new shape whenever their data changes).
-		struct PathEntry { uint64_t Id = 0; int Used = 0; size_t Bytes = 0; };
+		// A mostly empty shape keeps only the tiles that hold ink: Cells lists them and the texture is their sheet.
+		struct PathEntry {
+			uint64_t Id = 0; int Used = 0; size_t Bytes = 0;
+			int Width = 0, Height = 0, ShapeWidth = 0, ShapeHeight = 0, Columns = 0;
+			std::vector<PathShape::Tile> Cells;
+		};
 		std::unordered_map<uint64_t, PathEntry> s_Paths;
 		size_t s_PathBytes = 0;
 		uint64_t Mix64(uint64_t h, uint64_t v) { return (h ^ (v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2))) * 0xbf58476d1ce4e5b9ull; }
@@ -207,13 +212,30 @@ namespace Funke::UI {
 			PathShape::Style Style;
 			float Sx = 1, Sy = 1, Ox = 0, Oy = 0, InsetX = 0, InsetY = 0, Blur = 0, Range = 0;
 			int Width = 0, Height = 0;
+			// The caller can draw the shape in tiles.
+			bool Tiled = false;
+			// Memory of an earlier large shape: getting fresh pages for each costs more than filling them.
+			std::vector<uint8_t> Buffer;
 		};
-		std::vector<uint8_t> RenderPath(const PathRequest& r) {
+		struct PathPixels {
+			std::vector<uint8_t> Rgba;
+			int Width = 0, Height = 0, ShapeWidth = 0, ShapeHeight = 0, Columns = 0;
+			std::vector<PathShape::Tile> Cells;
+		};
+		std::vector<uint8_t> s_PathBuffer;
+		PathPixels RenderPath(PathRequest& r) {
 			PathShape::Outline outline;
 			PathShape::Parse(r.Text, outline, .2f / std::max(std::max(r.Sx, r.Sy), 1e-4f));
 			PathShape::Style style = r.Style;
 			if (!r.Stops.empty()) PathShape::ParseStops(r.Stops, style.Stops);
-			std::vector<uint8_t> rgba;
+			if (r.Tiled) {
+				PathShape::Tiles tiles;
+				if (PathShape::RasterizeTiles(outline, style, r.Sx, r.Sy, r.Ox, r.Oy, r.Width, r.Height, .6f, tiles)) {
+					if (tiles.Cells.empty()) return { std::vector<uint8_t>(4, 0), 1, 1, r.Width, r.Height };
+					return { std::move(tiles.Rgba), tiles.Width, tiles.Height, r.Width, r.Height, tiles.Columns, std::move(tiles.Cells) };
+				}
+			}
+			std::vector<uint8_t> rgba = std::move(r.Buffer);
 			PathShape::Rasterize(outline, style, r.Sx, r.Sy, r.Ox, r.Oy, r.Width, r.Height, rgba);
 			if (r.Mode == PathMode::Shadow) PathShape::BlurAlpha(rgba, r.Width, r.Height, r.Blur);
 			else if (r.Mode == PathMode::Inset || r.Mode == PathMode::Glass) {
@@ -222,42 +244,48 @@ namespace Funke::UI {
 				if (r.Mode == PathMode::Inset) PathShape::InnerShadow(coverage, r.Width, r.Height, r.InsetX, r.InsetY, r.Blur, rgba);
 				else PathShape::DistanceField(coverage, r.Width, r.Height, r.Range, rgba);
 			}
-			return rgba;
+			return { std::move(rgba), r.Width, r.Height, r.Width, r.Height };
 		}
-		uint64_t StorePath(uint64_t key, int width, int height, const std::vector<uint8_t>& rgba) {
-			const auto id = TextureManager::CreateRuntimeTexture(width, height, rgba.data(), Filter::Bilinear);
-			s_Paths[key] = { id, Time::GetFrameCount(), rgba.size() };
-			s_PathBytes += rgba.size();
+		uint64_t StorePath(uint64_t key, PathPixels&& pixels) {
+			const auto id = TextureManager::CreateRuntimeTexture(pixels.Width, pixels.Height, pixels.Rgba.data(), Filter::Bilinear);
+			s_Paths[key] = { id, Time::GetFrameCount(), pixels.Rgba.size(), pixels.Width, pixels.Height,
+				pixels.ShapeWidth, pixels.ShapeHeight, pixels.Columns, std::move(pixels.Cells) };
+			s_PathBytes += pixels.Rgba.size();
+			if (pixels.Rgba.size() >= (1u << 20) && pixels.Rgba.capacity() <= (32u << 20)) s_PathBuffer = std::move(pixels.Rgba);
 			return id;
 		}
 		// A widget whose shape keeps changing (a morphing path, a live chart) is rasterized on a worker thread while
 		// its previous texture stays on screen, so the frame does not wait for it. One job per widget and draw kind.
-		struct PathJob { uint64_t Key = 0, Scope = 0; int Width = 0, Height = 0; std::future<std::vector<uint8_t>> Result; };
+		struct PathJob { uint64_t Key = 0, Scope = 0; std::future<PathPixels> Result; };
 		std::unordered_map<uint64_t, PathJob> s_PathJobs;
 		// The texture a widget showed last, valid only within one showing of its canvas: keys repeat between canvases,
 		// and what a canvas showed before it was hidden is no stand-in for what it shows now.
 		struct OwnerShape { uint64_t Key = 0, Scope = 0; };
 		std::unordered_map<uint64_t, OwnerShape> s_OwnerShapes;
 		uint64_t s_PathHost = 0, s_PathScope = 0;
+		// Storing a finished shape moves the texture revision on, which makes a retained canvas paint again and show it.
 		void FinishPathJobs() {
 			for (auto it = s_PathJobs.begin(); it != s_PathJobs.end();) {
 				if (it->second.Result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { ++it; continue; }
-				auto rgba = it->second.Result.get();
-				if (!s_Paths.contains(it->second.Key)) StorePath(it->second.Key, it->second.Width, it->second.Height, rgba);
+				auto pixels = it->second.Result.get();
+				if (!s_Paths.contains(it->second.Key)) StorePath(it->second.Key, std::move(pixels));
 				s_OwnerShapes[it->first] = { it->second.Key, it->second.Scope };
 				it = s_PathJobs.erase(it);
 			}
 		}
-		uint64_t PathTexture(const Draw& draw, float unit, float sx, float sy, float left, float top, int width, int height) {
+		uint64_t PathTexture(const Draw& draw, float unit, float sx, float sy, float left, float top, int width, int height,
+			const PathEntry** tiles = nullptr) {
 			// Positions and scales are rounded, so a shape that moves keeps its texture despite float noise in its view.
 			auto fine = [](float v) { return uint64_t(std::llround(double(v) * 256)); };
 			const PathMode mode = ModeOf(draw);
 			// Shadows, inner shadows and glass need only the shape's coverage, in white.
 			const bool shadow = mode != PathMode::Paint;
+			const bool tiled = tiles && !shadow && size_t(width) * height >= 65536;
+			auto show = [&](const PathEntry& entry) { if (tiles) *tiles = &entry; return entry.Id; };
 			const uint64_t fill = shadow ? uint64_t(draw.Color != 0) : draw.Color, line = shadow ? uint64_t(draw.Stroke != 0) : draw.Stroke;
 			uint64_t key = std::hash<std::string_view>{}(draw.Text);
 			for (uint64_t v : { uint64_t(mode), uint64_t(std::hash<std::string_view>{}(draw.Stops)), fine(draw.InsetX * unit), fine(draw.InsetY * unit),
-				uint64_t(mode == PathMode::Glass ? GlassRange(draw, unit) : 0), uint64_t(draw.StrokeEnd) })
+				uint64_t(mode == PathMode::Glass ? GlassRange(draw, unit) : 0), uint64_t(draw.StrokeEnd), uint64_t(tiled) })
 				key = Mix64(key, v);
 			for (uint64_t v : { fill, uint64_t(draw.ColorEnd), line, Bits(draw.Angle), fine(draw.StrokeWidth * unit),
 				fine(draw.Dash * unit), fine(draw.DashOffset * unit), fine(draw.Blur * unit), uint64_t(draw.Radial | draw.EvenOdd << 1 | draw.Conic << 2), Bits(draw.Slice),
@@ -269,7 +297,7 @@ namespace Funke::UI {
 			if (auto it = s_Paths.find(key); it != s_Paths.end()) {
 				it->second.Used = frame;
 				if (owner) s_OwnerShapes[owner] = { key, s_PathScope };
-				return it->second.Id;
+				return show(it->second);
 			}
 			PathRequest request;
 			request.Text = std::string(draw.Text);
@@ -298,6 +326,7 @@ namespace Funke::UI {
 			request.Range = float(GlassRange(draw, unit));
 			request.Width = width;
 			request.Height = height;
+			request.Tiled = tiled;
 			// Large shapes that replace an earlier one of the same widget go to a worker; the earlier one stays meanwhile.
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
 			// No threads on this web build: every shape rasterizes in the frame.
@@ -310,14 +339,16 @@ namespace Funke::UI {
 				const auto shown = last == s_OwnerShapes.end() || last->second.Scope != s_PathScope ? s_Paths.end() : s_Paths.find(last->second.Key);
 				if (shown != s_Paths.end()) {
 					shown->second.Used = frame;
-					if (!s_PathJobs.contains(owner))
-						s_PathJobs[owner] = { key, s_PathScope, width, height, std::async(std::launch::async, [request = std::move(request)] { return RenderPath(request); }) };
-					return shown->second.Id;
+					if (!s_PathJobs.contains(owner)) {
+						request.Buffer = std::move(s_PathBuffer);
+						s_PathJobs[owner] = { key, s_PathScope, std::async(std::launch::async, [request = std::move(request)]() mutable { return RenderPath(request); }) };
+					}
+					return show(shown->second);
 				}
 			}
-			const auto id = StorePath(key, width, height, RenderPath(request));
+			StorePath(key, RenderPath(request));
 			if (owner) s_OwnerShapes[owner] = { key, s_PathScope };
-			return id;
+			return show(s_Paths[key]);
 		}
 		// A rounded box with corners of their own (top left, top right, bottom right, bottom left) as path data in pixels.
 		// Boxes are redrawn every frame with the same sizes; formatting their path was a large share of painting.
@@ -543,6 +574,7 @@ namespace Funke::UI {
 			s_TextImages.clear();
 			s_BoxTexts.clear();
 			s_Paths.clear();
+			s_PathBuffer = {};
 			s_PathBytes = 0;
 			s_Shapes.clear();
 			s_Shadows.clear();
@@ -985,7 +1017,7 @@ namespace Funke::UI {
 				for (const uint64_t v : { stats.Patches, Epoch, Bits(Scale), Bits(w), Bits(h), uint64_t(WorldRoot != entt::null) }) token = Mix64(token, v);
 				return token ? token : 1;
 			}
-			void Paint(float width, float height, std::vector<Instance44>& images,
+			void Paint(float width, float height, std::vector<GuiInstance>& images,
 				std::vector<TextDrawCmd>& labels) override {
 				if (!Layer.Visible || !Refresh()) return;
 				auto* font = Prepare(width, height);
@@ -1165,10 +1197,28 @@ namespace Funke::UI {
 						const float res = std::min({ 1.f, k_Max / std::max(area.Width, 1.f), k_Max / std::max(area.Height, 1.f) });
 						const int width = std::max(1, int(std::ceil(area.Width * res))), height = std::max(1, int(std::ceil(area.Height * res)));
 						const float sx = b.Width / draw.View.Width * res, sy = b.Height / draw.View.Height * res;
-						const auto id = PathTexture(draw, s * res, sx, sy, (area.X - b.X) * res, (area.Y - b.Y) * res, width, height);
+						// Turned pieces would not meet exactly, and a material wants the whole shape's coordinates.
+						const PathEntry* tiles = nullptr;
+						const auto id = PathTexture(draw, s * res, sx, sy, (area.X - b.X) * res, (area.Y - b.Y) * res, width, height,
+							turn == 0 && !draw.Material ? &tiles : nullptr);
 						const auto texture = id ? resolve(id) : TextureHandle{};
 						if (!texture.IsValid()) continue;
 						const Rect quad{ area.X, area.Y, width / res, height / res };
+						if (tiles && !tiles->Cells.empty()) {
+							constexpr int k_Tile = PathShape::k_TileSize, k_Cell = k_Tile + 2;
+							// An earlier shape that stands in is stretched to the new one's box.
+							const float fx = quad.Width / tiles->ShapeWidth, fy = quad.Height / tiles->ShapeHeight;
+							for (const auto& tile : tiles->Cells) {
+								const float x = float(tile.X * k_Tile), y = float(tile.Y * k_Tile);
+								const float w = std::min(float(tile.Span * k_Tile), tiles->ShapeWidth - x), h = std::min(float(k_Tile), tiles->ShapeHeight - y);
+								if (w <= 0 || h <= 0) continue;
+								const float u = float(tile.Cell % tiles->Columns * k_Cell + 1), v = float(tile.Cell / tiles->Columns * k_Cell + 1);
+								const float du = tile.Solid ? 0.f : w, dv = tile.Solid ? 0.f : h;
+								piece({ area.X + x * fx, area.Y + y * fy, w * fx, h * fy }, texture,
+									{ u / tiles->Width, v / tiles->Height, (u + du) / tiles->Width, (v + dv) / tiles->Height, false }, faded);
+							}
+							continue;
+						}
 						if (mode == PathMode::Glass) {
 							// A glass shape: its distance field shapes the glass like the glass letters' does.
 							auto& cmd = images.emplace_back(place(quad), Vec2{ quad.Width, quad.Height }, -turn, Unpack(draw.Color), TextureHandle{}, 0, 0);

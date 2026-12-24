@@ -48,6 +48,7 @@ namespace Funke {
 			{ "postblit",            k_PostBlitWGSL            },
 			{ "postbloomthreshold",  k_PostBloomThresholdWGSL  },
 			{ "postbloomblur",       k_PostBloomBlurWGSL       },
+			{ "postbloomresample",   k_PostBloomResampleWGSL   },
 			{ "postcomposite",       k_PostCompositeWGSL       },
 			{ "postpixelated",       k_PostPixelatedWGSL       },
 			{ "postfxaa",            k_PostFxaaWGSL            },

@@ -21,7 +21,7 @@ namespace {
 }
 
 TEST_CASE("Sprite encoding preserves packed attributes and clears a previous mask") {
-	Instance44 sprite;
+	GuiInstance sprite;
 	sprite.Position = { 2, -3 };
 	sprite.Scale = { 4, -5 };
 	sprite.Color = { 0.25f, 0.5f, 0.75f, 1 };

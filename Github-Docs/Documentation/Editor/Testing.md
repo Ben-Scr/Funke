@@ -403,6 +403,7 @@ The runtime and every built game read these command-line options. Options with a
 | `--exec="<cmd>; <cmd>"` | Console commands on the first game frame, e.g. `"physics.debug on; timescale 2"` |
 | `--prefs-profile=<name>` | Isolated player data (see above) |
 | `--background` | The window never takes focus: it opens behind your other windows and keeps running while unfocused, even with **Run in background** off. Fullscreen and maximized windows become a plain window filling the screen, and `Window.Focus()` does nothing. The editor and launcher accept it too |
+| `--headless` | Desktop runtime and built games: no window and no graphics card work, see [Runs without a window](#runs-without-a-window). The editor and launcher treat it like `--background` |
 | `--scripted-input-only` | Ignore the real mouse, keyboard, touch screen and gamepads; only injected input arrives. `funke test` starts its editor with it. A run whose `--input-script` contains input steps does the same until the script has finished, then you can play on by hand |
 | `--sound` | Keep the sound of an automated run on (see below) |
 | `--mute` | Silence any run, automated or not |
@@ -414,6 +415,19 @@ The runtime and every built game read these command-line options. Options with a
 - Game time starts on the first frame after the startup scene loaded, so the splash and loading screens don't shift it.
 - With `--fixed-step` every frame adds the same amount, so the same input lands on the same frame on every machine.
 - Screenshots and `quit` follow this clock, not the wall clock.
+
+### Runs without a window
+
+`--headless` plays the game without opening a window and without using the graphics card. Use it when the result is a log, a number or an exit code:
+
+```powershell
+funke run --headless --input-script Tests\level5.json --fixed-step 60 --prefs-profile qa
+```
+
+- **Works as usual:** scripts, physics, animation, scene loading, input scripts, UI layout and clicks, text measuring, cameras (`ScreenToWorld`, `ScreenPointToRay`), texture and render texture sizes, console commands, the log and the exit code. The screen has the project's build size, whatever the display and the fullscreen setting are.
+- **With `--fixed-step`** frames follow each other as fast as the CPU allows, whatever `Application.TargetFrameRate` and VSync say. `Time.ElapsedTime` and `Time.RealtimeSinceStartup` then count the frames' steps instead of the wall clock, so a cooldown built on them still passes. .NET clocks (`Stopwatch`, `DateTime`, `Task.Delay`) stay real, and background work such as async loading takes more frames than in a drawn run. Without it the game runs in real time at its target frame rate.
+- **Nothing is drawn.** A screenshot is skipped and the log says `A --headless run draws nothing: <file> was not saved`. Pixels read back from a camera texture or a compute shader are empty, and draw statistics are 0. The splash screen, the stats overlay and the dev console's window don't appear; console commands still run.
+- A game that decides something from rendered pixels or from a compute shader's result behaves differently. Test that with a drawn run (`--background`).
 
 ### Input scripts
 
@@ -466,6 +480,7 @@ funke run --input-script Tests\level5.json --fixed-step 60 --prefs-profile qa
 .\Builds\Windows\MarbleSky.exe --screenshot-at=2s,5s --quit-at=6s --prefs-profile=qa
 scripts\dev\Run.ps1 -App Runtime -Project <dir> -ScreenshotAt 2s,5s -FixedStep 60
 scripts\dev\Run.ps1 -App Runtime -Project <dir> -InputScript Tests\level5.json -Exec "physics.debug on"
+scripts\dev\Run.ps1 -App Runtime -Project <dir> -InputScript Tests\level5.json -FixedStep 60 -Headless
 ```
 
 Engine contributors and agents can drive runs from `scripts\dev\Run.ps1`:
@@ -474,6 +489,7 @@ Engine contributors and agents can drive runs from `scripts\dev\Run.ps1`:
 - Its runtime runs use the player-data profile `agent` unless `-RealPrefs` is passed.
 - With `-ScreenshotAt`, `-InputScript` or `-QuitAt` the game takes its own screenshots into a new `bin-int\_agent\run\shots-<time>-<pid>\` folder and quits by itself.
 - Without a quit step, it quits half a second after the last screenshot.
+- `-Headless` passes `--headless`. Without `-InputScript` or `-QuitAt` the game then quits after `-Seconds`.
 
 
 Additional contracts: [serialized asset export](Build-Asset-Validation.md),

@@ -76,6 +76,10 @@ namespace Funke {
 		// 0..1 progress of the cross-fade from PreviousClip to Clip.
 		float Fade = 1.0f;
 		float FadeDuration = 0.0f;
+		// Loop as the current clip last played with it, and the one PreviousClip keeps while it fades out: scripts set Loop
+		// for the next clip before they call Play, which must not wrap the outgoing clip back to its start.
+		bool ClipLoop = true;
+		bool PreviousLoop = true;
 		bool Playing = false;
 		// Set on the first play-mode update, which applies PlayOnAwake.
 		bool Awoken = false;

@@ -72,6 +72,9 @@ Funke-Engine/src/Core/.EngineAbi.generated.hpp.*
 *.vcxproj
 *.vcxproj.filters
 *.vcxproj.user
+# MSBuild writes these when it builds a solution or traversal project with dependencies.
+*.metaproj
+*.metaproj.tmp
 *.lastbuildstate
 *.tlog
 # Share agent skills and backlog Markdown. Keep local evidence and agent settings private.

@@ -55,6 +55,22 @@ namespace Funke::UI::PathShape {
 	// Pixel = point * Scale + Offset. Writes width * height straight-alpha RGBA texels, top row first.
 	void Rasterize(const Outline& outline, const Style& style, float scaleX, float scaleY, float offsetX, float offsetY,
 		int width, int height, std::vector<uint8_t>& rgba);
+	// The same pixels, but only the square tiles of the shape that hold any, packed into a sheet: a few sparks spread
+	// over the screen, or a thin ring, are nearly all empty.
+	constexpr int k_TileSize = 32;
+	// `Span` tiles in a row from column X, row Y. Solid: one color throughout, so the span shares a single cell.
+	struct Tile { uint16_t X = 0, Y = 0, Span = 1; bool Solid = false; uint32_t Cell = 0; };
+	struct Tiles {
+		int Width = 0, Height = 0;
+		std::vector<uint8_t> Rgba;
+		// Cell i starts at (i % Columns, i / Columns) * (k_TileSize + 2) in the sheet
+		// and repeats one pixel of its surroundings on every side, so filtering shows no seams.
+		int Columns = 0;
+		std::vector<Tile> Cells;
+	};
+	// False once the sheet would hold more than `share` of the shape's pixels; `out` is then incomplete.
+	bool RasterizeTiles(const Outline& outline, const Style& style, float scaleX, float scaleY, float offsetX, float offsetY,
+		int width, int height, float share, Tiles& out);
 	// A signed distance field of a coverage mask (one byte per pixel) as RGBA: red is 0.5 at the edge, rising inside and
 	// falling outside by 0.5 per `range` pixels. Used for glass text, whose edges bend like a lens.
 	// `grow` moves the edge outwards by that many pixels (synthetic bold).

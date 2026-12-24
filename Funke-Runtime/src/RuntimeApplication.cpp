@@ -2,6 +2,7 @@
 #include "Core/Application.hpp"
 #include "Core/PlatformShortcuts.hpp"
 #include "DevTools/DevConsole.hpp"
+#include "DevTools/RunAutomation.hpp"
 #include "RuntimeConsoleLayer.hpp"
 #include "RuntimeLogLayer.hpp"
 #include "RuntimeProfilerLayer.hpp"
@@ -78,6 +79,9 @@ public:
 		}
 		config.EnableAudio = true;
 		config.EnablePhysics2D = true;
+#if FNK_PLATFORM_DESKTOP
+		config.EnableDrawing = !RunAutomation::IsHeadless();
+#endif
 		return config;
 	}
 

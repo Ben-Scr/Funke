@@ -6,9 +6,12 @@
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/ImageData.hpp"
 #include "Graphics/ImageProcessing.hpp"
+#include "Graphics/PngDecoder.hpp"
+#include "Graphics/RenderApi.hpp"
 #include "Graphics/TextureSampling.hpp"
 #include "Serialization/File.hpp"
 
+#include <chrono>
 #include <webgpu/webgpu_cpp.h>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -43,6 +46,7 @@ namespace Funke {
 			Filter            CachedFilter = Filter::Point;
 			Wrap              CachedWrapU  = Wrap::Clamp;
 			Wrap              CachedWrapV  = Wrap::Clamp;
+			bool              Reusable = false;
 		};
 		std::unordered_map<uint64_t, GpuTexture> g_Textures;
 		std::atomic<uint64_t> g_TextureRevision{ 1 };
@@ -55,9 +59,52 @@ namespace Funke {
 			return key;
 		}
 
+		// Creating a texture makes the D3D12 driver wait for the GPU's memory manager, 0.4 ms and more whatever the size.
+		// Textures of runtime pixels often come and go at the same size, so a freed one is kept for a moment.
+		struct ReusableTexture {
+			wgpu::Texture Texture;
+			WGPUDevice Device = nullptr;
+			uint32_t Width = 0, Height = 0;
+			uint64_t Serial = 0;
+			std::chrono::steady_clock::time_point Freed;
+		};
+		std::vector<ReusableTexture> g_Reusable;
+		size_t g_ReusableBytes = 0;
+		constexpr size_t k_MaxReusableBytes = 48u << 20;
+		// Commands recorded before the texture was freed must be submitted before new pixels go into it.
+		constexpr uint64_t k_ReuseAfterSubmits = 2;
+
+		void KeepForReuse(GpuTexture&& tex) {
+			const size_t bytes = size_t(tex.Width) * tex.Height * 4;
+			if (!WebGPUBackend::IsInitialized() || WebGPUBackend::IsDeviceLost() || bytes > k_MaxReusableBytes / 2) return;
+			while (!g_Reusable.empty() && (g_ReusableBytes + bytes > k_MaxReusableBytes || g_Reusable.size() >= 256)) {
+				g_ReusableBytes -= size_t(g_Reusable.front().Width) * g_Reusable.front().Height * 4;
+				g_Reusable.erase(g_Reusable.begin());
+			}
+			g_Reusable.push_back({ std::move(tex.Texture), WebGPUBackend::GetDevice().Get(), tex.Width, tex.Height,
+				WebGPUBackend::GetFrameSubmitSerial(), std::chrono::steady_clock::now() });
+			g_ReusableBytes += bytes;
+		}
+
+		wgpu::Texture TakeReusable(uint32_t width, uint32_t height) {
+			const uint64_t serial = WebGPUBackend::GetFrameSubmitSerial();
+			for (auto it = g_Reusable.begin(); it != g_Reusable.end(); ++it) {
+				if (it->Width != width || it->Height != height || serial < it->Serial + k_ReuseAfterSubmits
+					|| it->Device != WebGPUBackend::GetDevice().Get()) continue;
+				wgpu::Texture texture = std::move(it->Texture);
+				g_ReusableBytes -= size_t(width) * height * 4;
+				g_Reusable.erase(it);
+				return texture;
+			}
+			return nullptr;
+		}
+
 		void FreeTextureSlot(uint64_t id) {
 			if (id == 0) return;
-			g_Textures.erase(id);
+			if (const auto it = g_Textures.find(id); it != g_Textures.end()) {
+				if (it->second.Reusable) KeepForReuse(std::move(it->second));
+				g_Textures.erase(it);
+			}
 			WebGPUBackend::BumpTextureRevision();
 		}
 
@@ -193,7 +240,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 
 		// Queue ordering places mip generation after the uploads to level zero.
 		bool GenerateMipChain(const wgpu::Texture& texture, wgpu::TextureFormat format, uint32_t mipLevelCount) {
-			if (!texture || mipLevelCount <= 1) return true;
+			if (!texture || mipLevelCount <= 1 || RenderApi::IsHeadless()) return true;
 			wgpu::RenderPipeline pipeline = GetMipPipeline(format);
 			if (!pipeline) return false;
 
@@ -412,6 +459,18 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		g_MipUploadEncoder = nullptr;
 		g_UploadBatchDepth = 0;
 		g_MipGen = MipGenCache{};
+		g_Reusable.clear();
+		g_ReusableBytes = 0;
+	}
+
+	void Texture2D::TrimReusable() {
+		if (g_Reusable.empty()) return;
+		const auto now = std::chrono::steady_clock::now();
+		std::erase_if(g_Reusable, [&](const ReusableTexture& entry) {
+			if (now - entry.Freed < std::chrono::seconds(1)) return false;
+			g_ReusableBytes -= size_t(entry.Width) * entry.Height * 4;
+			return true;
+		});
 	}
 
 	Texture2D::Texture2D(const char* path,
@@ -566,7 +625,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 
 		wgpu::Extent3D writeSize{ static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1 };
 
-		queue.WriteTexture(&dst, image.Pixels, byteCount, &layout, &writeSize);
+		WebGPUBackend::WriteTexture(dst, image.Pixels, byteCount, layout, writeSize);
 		FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
 
 		if (!GenerateMipChain(texture, format, mipLevelCount)) {
@@ -606,7 +665,8 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		Filter filter, Wrap wrapU, Wrap wrapV)
 	{
 		if (!rgba) { Destroy(); return false; }
-		return CreateForUpload(width, height, filter, wrapU, wrapV)
+		// All pixels are written below, so a used texture is as good as a new one.
+		return CreateForUpload(width, height, filter, wrapU, wrapV, false, true)
 			&& UploadRows(0, height, rgba, static_cast<size_t>(width) * height * 4u);
 	}
 
@@ -627,7 +687,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		const auto queue = WebGPUBackend::GetQueue();
         // A lost device drops WriteTexture silently; the half-written texture must not count as uploaded.
         if (!queue || !WebGPUBackend::IsInitialized() || WebGPUBackend::IsDeviceLost()) return false;
-        queue.WriteTexture(&dst, rgba, byteCount, &layout, &size);
+        WebGPUBackend::WriteTexture(dst, rgba, byteCount, layout, size);
 		FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
 		if (firstRow == m_UploadedRows) m_UploadedRows += rowCount;
 		return true;
@@ -644,7 +704,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 	}
 
 	bool Texture2D::CreateForUpload(int width, int height,
-		Filter filter, Wrap wrapU, Wrap wrapV, bool generateMipmaps)
+		Filter filter, Wrap wrapU, Wrap wrapV, bool generateMipmaps, bool allowReuse)
 	{
 		Destroy();
 		if (width <= 0 || height <= 0) return false;
@@ -684,7 +744,11 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		texDesc.sampleCount     = 1;
 		texDesc.viewFormatCount = 0;
 
-		wgpu::Texture texture = device.CreateTexture(&texDesc);
+		wgpu::Texture texture = allowReuse && levels == 1 ? TakeReusable(texDesc.size.width, texDesc.size.height) : nullptr;
+		if (!texture) {
+			texture = device.CreateTexture(&texDesc);
+			FUNKE_PROFILE_VALUE("GPU.TexturesCreated", 1);
+		}
 		if (!texture) {
 			FNK_CORE_WARN_TAG("Texture2D", "CreateFromPixels: device.CreateTexture failed");
 			return false;
@@ -707,6 +771,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		slot.CachedFilter = m_Filter;
 		slot.CachedWrapU  = m_WrapU;
 		slot.CachedWrapV  = m_WrapV;
+		slot.Reusable     = levels == 1;
 		AssignSamplers(slot);
 
 		m_Tex      = RegisterTexture(std::move(slot));
@@ -745,7 +810,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		layout.rowsPerImage = static_cast<uint32_t>(m_Height);
 
 		wgpu::Extent3D writeSize{ static_cast<uint32_t>(m_Width), static_cast<uint32_t>(m_Height), 1 };
-		queue.WriteTexture(&dst, rgba, byteCount, &layout, &writeSize);
+		WebGPUBackend::WriteTexture(dst, rgba, byteCount, layout, writeSize);
 		FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
 		if (slot->MipLevelCount > 1) {
 			GenerateMipChain(slot->Texture, slot->Texture.GetFormat(), slot->MipLevelCount);
@@ -813,6 +878,17 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 			|| !Texture2D::IsDecodeSizeAllowed(w, h, maxPixels)) return nullptr;
 		const int expectedWidth = w;
 		const int expectedHeight = h;
+		const bool preview = previewLimit > 0 && std::max(w, h) > previewLimit;
+		if (std::vector<unsigned char> rgba; DecodePngFast(bytes, flipVertical && !preview, rgba, w, h)) {
+			if (w != expectedWidth || h != expectedHeight) return nullptr;
+			if (sourceWidth) *sourceWidth = w;
+			if (sourceHeight) *sourceHeight = h;
+			auto image = std::make_unique<ImageData>(w, h, std::move(rgba));
+			if (!preview) return image;
+			image = ImageProcessing::FitWithin(*image, previewLimit);
+			if (image && flipVertical) image->FlipVerticalRGBA();
+			return image;
+		}
 		std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
 			stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &n, 4), &stbi_image_free);
 		if (!pixels || w != expectedWidth || h != expectedHeight || !Texture2D::IsDecodeSizeAllowed(w, h, maxPixels)) return nullptr;
@@ -821,7 +897,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		if (sourceWidth) *sourceWidth = w;
 		if (sourceHeight) *sourceHeight = h;
 		std::unique_ptr<ImageData> image;
-		if (previewLimit > 0 && std::max(w, h) > previewLimit) {
+		if (preview) {
 			image = ImageProcessing::FitWithin(ImageData(w, h, pixels.get()), previewLimit);
 			if (!image) return nullptr;
 		}

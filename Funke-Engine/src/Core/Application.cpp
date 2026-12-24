@@ -38,6 +38,7 @@
 #include "DevTools/ScreenCapture.hpp"
 #include "Gui/GuiRenderer.hpp"
 #include "Gui/UIWindow.hpp"
+#include "Systems/UILayoutSystem.hpp"
 #include "Math/Math.hpp"
 #include "Core/SingleInstance.hpp"
 #include "Audio/AudioManager.hpp"
@@ -107,7 +108,7 @@ namespace Funke {
 
 	static void RenderCameraTextures(Application& app) {
 #if FUNKE_WITH_RENDER && (FUNKE_WITH_2D || FUNKE_WITH_3D)
-		if (app.GetRenderer2D() || app.GetRenderer3D()) CameraTextures::Render(app.GetRenderer2D(), app.GetRenderer3D());
+		if (app.GetRenderer2D() || app.GetRenderer3D() || RenderApi::IsHeadless()) CameraTextures::Render(app.GetRenderer2D(), app.GetRenderer3D());
 #else
 		(void)app;
 #endif
@@ -137,6 +138,23 @@ namespace Funke {
 		}
 #endif
 		return false;
+	}
+
+	// What the renderers do besides drawing and scripts can observe.
+	static void SettleUndrawnFrame() {
+		SceneManager::ForeachLoadedScene([](Scene& scene) {
+#if FUNKE_WITH_2D
+			const Camera2DComponent* main = Camera2DComponent::GetMain();
+			for (auto&& [entity, camera] : scene.GetRegistry().view<Camera2DComponent>(entt::exclude<DisabledTag>).each())
+				if (&camera == main || camera.Output.Target != CameraTarget::Automatic) camera.UpdateViewport();
+#endif
+#if FUNKE_WITH_RENDER
+			UpdateUILayout(scene);
+#endif
+		});
+#if FUNKE_WITH_RENDER
+		FontManager::PollAsync();
+#endif
 	}
 
 	Renderer2D* Application::GetRenderer2D() {
@@ -351,11 +369,15 @@ namespace Funke {
 			: now;
 
 		// Headless has no swap-chain vsync so the cap runs unconditionally when UseTargetFrameRateForMainLoop is set.
+		// Undrawn frames never wait for a display; with a fixed step nothing depends on the wall clock either.
+		const bool drawing = m_Configuration.EnableDrawing;
 		const bool paceToTarget = m_Configuration.UseTargetFrameRateForMainLoop && targetFps > 0.0f
-			&& (!m_Window || !m_Window->IsVsync() || IsEnginePaused());
+			&& (drawing || RunAutomation::GetFixedStep() <= 0.0f)
+			&& (!m_Window || !drawing || !m_Window->IsVsync() || IsEnginePaused());
 		const int idleWaitMs = std::exchange(m_RunLoop.IdleWaitMs, 0);
 		// Before pacing and whatever paces the frame: VSync alone would keep an idle UI redrawing at the display's rate.
-		const bool idleWait = k_PaceFramesInLoop && idleWaitMs > 0 && m_Window && !IsEnginePaused();
+		const bool idleWait = k_PaceFramesInLoop && idleWaitMs > 0 && m_Window && !IsEnginePaused()
+			&& (drawing || RunAutomation::GetFixedStep() <= 0.0f);
 		if (idleWait) {
 			// Leaves the event in SDL's queue for PollEvents.
 			SDL_WaitEventTimeout(nullptr, idleWaitMs);
@@ -433,7 +455,7 @@ namespace Funke {
 			deltaTime = 0.0f;
 			m_DeltaSnapDebt = 0.0;
 		}
-		else if (m_Window && m_Window->IsVsync() && !IsEnginePaused()) {
+		else if (m_Window && drawing && m_Window->IsVsync() && !IsEnginePaused()) {
 			deltaTime = SnapVsyncDelta(deltaTime);
 		}
 
@@ -442,6 +464,7 @@ namespace Funke {
 
 			Profiler::PushFrameDelta(deltaTime);
 
+			m_Time.m_FollowsFrames = !drawing && RunAutomation::GetFixedStep() > 0.0f;
 			m_Time.Update(deltaTime);
 
 			// Synthetic input goes into SDL's queue, so it reaches Input, C# events and ImGui like real input.
@@ -514,7 +537,7 @@ namespace Funke {
 
 			{
 #ifdef FNK_PLATFORM_WINDOWS
-				ScopedFramePriority priority(!enginePausedForFrame && !idleWaitMs && m_Window && m_Window->IsFocused(), &g_FramePriorityPacing);
+				ScopedFramePriority priority(!enginePausedForFrame && !idleWaitMs && drawing && m_Window && m_Window->IsFocused(), &g_FramePriorityPacing);
 #endif
 				BeginFrame(enginePausedForFrame);
 				EndFrame(enginePausedForFrame);
@@ -738,6 +761,15 @@ namespace Funke {
 
 		if (m_Configuration.EnableWindow) {
 			timer.Reset();
+			const bool drawing = m_Configuration.EnableDrawing;
+			if (!drawing) {
+				// The virtual display's size means nothing, so the configured window size is the screen.
+				m_Configuration.WindowSpecification.Fullscreen = false;
+				m_Configuration.WindowSpecification.CustomTitlebar = false;
+				m_Configuration.SetWindowIcon = false;
+				FNK_INFO_TAG("Application", "Headless run: no window and no GPU work; the virtual screen is {}x{}.",
+					m_Configuration.WindowSpecification.Width, m_Configuration.WindowSpecification.Height);
+			}
 			if (!m_Window) {
 				AppIdentity identity;
 				if (const FunkeProject* project = ProjectManager::GetCurrentProject(); project && !IsEditor()) {
@@ -746,12 +778,12 @@ namespace Funke {
 					identity.Identifier = project->GetApplicationIdentifier();
 				}
 				// Driver start-up and window creation take about equally long and don't need each other.
-				RenderApi::BeginDeviceCreation();
+				if (drawing) RenderApi::BeginDeviceCreation();
 				struct EndDeviceCreationOnFailure {
 					int Exceptions = std::uncaught_exceptions();
 					~EndDeviceCreationOnFailure() { if (std::uncaught_exceptions() > Exceptions) RenderApi::Shutdown(); }
 				} endDeviceCreation;
-				Window::Initialize(identity);
+				Window::Initialize(identity, !drawing);
 				// No display (headless / detached RDP session) leaves SDL video uninitialized; creating a window would fail.
 				if (!Window::IsInitialized()) {
 					FNK_THROW(FunkeErrorCode::Undefined, "Window system failed to initialize (no primary monitor available)");
@@ -766,7 +798,9 @@ namespace Funke {
 			FNK_INFO_TAG("Window", "Initialization took " + StringHelper::ToString(timer));
 
 			timer.Reset();
-			if (!RenderApi::Init(GLInitSpecifications(Color::Background(), GLCullingMode::Back))) {
+			GLInitSpecifications graphics(Color::Background(), GLCullingMode::Back);
+			graphics.Headless = !drawing;
+			if (!RenderApi::Init(graphics)) {
 				FNK_THROW(FunkeErrorCode::LoadFailed, "Graphics backend failed to initialize");
 			}
 			FNK_INFO_TAG("RenderApi", "Initialization took " + StringHelper::ToString(timer));
@@ -805,7 +839,7 @@ namespace Funke {
 			FNK_INFO_TAG("ShaderManager", "Initialization took " + StringHelper::ToString(timer));
 		}
 
-		if (m_Configuration.EnableSceneRendering) {
+		if (m_Configuration.EnableSceneRendering && m_Configuration.EnableDrawing) {
 #if FUNKE_WITH_2D
 			if (EngineModules::IsActive(EngineModule::TwoD)) {
 			timer.Reset();
@@ -841,11 +875,12 @@ namespace Funke {
 		if (m_Configuration.EnableGizmoRenderer) {
 			timer.Reset();
 			m_GizmoRenderer2D = std::make_unique<GizmoRenderer2D>();
-			m_GizmoRenderer2D->Initialize();
+			// Uninitialized it draws nothing and still clears the gizmo commands scripts queue every frame.
+			if (m_Configuration.EnableDrawing) m_GizmoRenderer2D->Initialize();
 			FNK_INFO_TAG("GizmoRenderer", "Initialization took " + StringHelper::ToString(timer));
 		}
 
-		if (m_Configuration.EnableGuiRenderer) {
+		if (m_Configuration.EnableGuiRenderer && m_Configuration.EnableDrawing) {
 			timer.Reset();
 			m_GuiRenderer = std::make_unique<GuiRenderer>();
 			m_GuiRenderer->Initialize();
@@ -1135,7 +1170,8 @@ namespace Funke {
 				FUNKE_TRY_CATCH_LOG(m_Renderer2D->BeginFrame());
 			}
 			// No scene renderer drew this frame: no 2D module and no 3D camera, or an editor that draws its own views.
-			if (!rendered3D && (!m_Renderer2D || SkipsWindowScene(*this)) && m_Window && m_Configuration.EnableSceneRendering)
+			if (RenderApi::IsHeadless()) FUNKE_TRY_CATCH_LOG(SettleUndrawnFrame());
+			else if (!rendered3D && (!m_Renderer2D || SkipsWindowScene(*this)) && m_Window && m_Configuration.EnableSceneRendering)
 				ClearWindowTarget();
 
 			if (!explicitViews && m_GuiRenderer) {

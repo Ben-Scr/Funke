@@ -28,6 +28,7 @@ namespace Funke {
 	namespace WebGPUDetail {
 		// ── Backend lifecycle state ─────────────────────────────────────────
 		bool        g_Initialized = false;
+		bool        g_Headless = false;
 		std::string g_VersionString;
 		std::string g_VendorString;
 		std::string g_RendererString;
@@ -197,6 +198,12 @@ namespace Funke {
 		}
 
 		void ConfigureSurface(uint32_t width, uint32_t height) {
+			if (g_Headless) {
+				g_SurfaceFormat = wgpu::TextureFormat::BGRA8Unorm;
+				g_BackbufferWidth  = width;
+				g_BackbufferHeight = height;
+				return;
+			}
 			bool replaced = false;
 			if (g_SurfaceWindow && !RefreshSurfaceIfReplaced(replaced)) {
 				// Remember the size; the first frame after resume configures the new surface with it.
@@ -336,6 +343,12 @@ namespace Funke {
 			uint32_t width, uint32_t height)
 		{
 			if (!g_Initialized || !g_Instance || !window) return nullptr;
+			if (g_Headless) {
+				auto* undrawn = new ViewportSurface{};
+				undrawn->Window = window;
+				g_LiveViewportSurfaces.push_back(undrawn);
+				return undrawn;
+			}
 
 			wgpu::Surface surface = WebGPUSurfaceSource::Create(g_Instance, window);
 			if (!surface) {
@@ -470,10 +483,15 @@ namespace Funke {
 		g_SurfaceFormat = wgpu::TextureFormat::Undefined;
 
 		g_Initialized = false;
+		g_Headless = false;
 	}
 
 	bool RenderApi::IsInitialized() {
 		return g_Initialized;
+	}
+
+	bool RenderApi::IsHeadless() {
+		return g_Headless && g_Initialized;
 	}
 
 	std::string_view RenderApi::BackendName() {
@@ -572,7 +590,7 @@ namespace Funke {
 
 		g_Frame = FrameState{};
 		// Unconfigure before Configure: D3D12 re-Configure reuses the swap chain and can preserve stale flags; clean teardown forces a fresh one.
-		g_Surface.Unconfigure();
+		if (g_Surface) g_Surface.Unconfigure();
 		ConfigureSurface(uw, uh);
 	}
 

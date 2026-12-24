@@ -1,0 +1,1 @@
+- **A 3D animation no longer starts over while it fades out.** When a script switched a `SkinnedMeshRenderer` from a one-shot clip to a looping one with a crossfade, the outgoing clip jumped back to its first frame, so a weapon seemed to be drawn twice. Each clip now keeps its own `Loop` setting until the fade has ended.

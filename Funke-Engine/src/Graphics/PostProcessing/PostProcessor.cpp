@@ -160,6 +160,12 @@ namespace Funke {
 		m_Impl->BloomThresholdUniformBuffer  = makeUniformBuffer("postprocess-bloom-threshold-uniforms", 16);
 		m_Impl->BloomBlurUniformBufferH      = makeUniformBuffer("postprocess-bloom-blur-h-uniforms", sizeof(BlurUniforms));
 		m_Impl->BloomBlurUniformBufferV      = makeUniformBuffer("postprocess-bloom-blur-v-uniforms", sizeof(BlurUniforms));
+		bool bloomLevelBuffers = true;
+		for (int level = 0; level < k_MaxBloomLevels; ++level) {
+			m_Impl->BloomDownsampleUniformBuffers[level] = makeUniformBuffer("postprocess-bloom-downsample-uniforms", 16);
+			m_Impl->BloomUpsampleUniformBuffers[level]   = makeUniformBuffer("postprocess-bloom-upsample-uniforms", 16);
+			bloomLevelBuffers = bloomLevelBuffers && m_Impl->BloomDownsampleUniformBuffers[level] && m_Impl->BloomUpsampleUniformBuffers[level];
+		}
 		m_Impl->CompositeUniformBuffers[0]   = makeUniformBuffer("postprocess-composite-uniforms-0", sizeof(CompositeUniforms));
 		m_Impl->CompositeUniformBuffers[1]   = makeUniformBuffer("postprocess-composite-uniforms-1", sizeof(CompositeUniforms));
 		m_Impl->PixelatedUniformBuffer       = makeUniformBuffer("postprocess-pixelated-uniforms", 16);
@@ -169,6 +175,7 @@ namespace Funke {
 		if (!m_Impl->BloomThresholdUniformBuffer
 			|| !m_Impl->BloomBlurUniformBufferH
 			|| !m_Impl->BloomBlurUniformBufferV
+			|| !bloomLevelBuffers
 			|| !m_Impl->CompositeUniformBuffers[0]
 			|| !m_Impl->CompositeUniformBuffers[1]
 			|| !m_Impl->PixelatedUniformBuffer
@@ -234,13 +241,15 @@ namespace Funke {
 
 		m_BloomThresholdShader  = loadShader("postbloomthreshold");
 		m_BloomBlurShader       = loadShader("postbloomblur");
+		m_BloomResampleShader   = loadShader("postbloomresample");
 		m_CompositeShader       = loadShader("postcomposite");
 		m_PixelatedShader       = loadShader("postpixelated");
 
-		if (!m_BloomThresholdShader || !m_BloomBlurShader || !m_CompositeShader || !m_PixelatedShader)
+		if (!m_BloomThresholdShader || !m_BloomBlurShader || !m_BloomResampleShader || !m_CompositeShader || !m_PixelatedShader)
 		{
 			m_BloomThresholdShader.reset();
 			m_BloomBlurShader.reset();
+			m_BloomResampleShader.reset();
 			m_CompositeShader.reset();
 			m_PixelatedShader.reset();
 			return false;
@@ -317,6 +326,7 @@ namespace Funke {
 
 		m_Impl->BloomThresholdPipelines.clear();
 		m_Impl->BloomBlurPipelines.clear();
+		m_Impl->BloomResamplePipelines.clear();
 		m_Impl->CompositePipelines.clear();
 		m_Impl->PixelatedPipelines.clear();
 		m_Impl->GaussianBlurPipelines.clear();
@@ -325,6 +335,8 @@ namespace Funke {
 		m_Impl->BloomThresholdUniformBuffer = nullptr;
 		m_Impl->BloomBlurUniformBufferH = nullptr;
 		m_Impl->BloomBlurUniformBufferV = nullptr;
+		m_Impl->BloomDownsampleUniformBuffers.fill(nullptr);
+		m_Impl->BloomUpsampleUniformBuffers.fill(nullptr);
 		m_Impl->CompositeUniformBuffers = {};
 		m_Impl->PixelatedUniformBuffer = nullptr;
 		m_Impl->GaussianBlurUniformBufferH = nullptr;
@@ -332,8 +344,8 @@ namespace Funke {
 
 		m_Impl->CompositePipelineLayout = nullptr;
 		m_Impl->CompositeBgl = nullptr;
-		m_Impl->BloomTempA.Clear();
-		m_Impl->BloomTempB.Clear();
+		for (auto& level : m_Impl->BloomLevels) level.Clear();
+		for (auto& level : m_Impl->BloomBlurTemps) level.Clear();
 		m_Impl->GaussianBlurTemp.Clear();
 
 		m_Impl->PingPongA.Clear();
@@ -354,6 +366,7 @@ namespace Funke {
 		m_PixelatedShader.reset();
 		m_CompositeShader.reset();
 		m_BloomBlurShader.reset();
+		m_BloomResampleShader.reset();
 		m_BloomThresholdShader.reset();
 		m_BlitShader.reset();
 	}

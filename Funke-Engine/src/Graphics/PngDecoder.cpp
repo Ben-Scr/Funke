@@ -1,0 +1,535 @@
+#include "pch.hpp"
+#include "Graphics/PngDecoder.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstring>
+#include <memory>
+
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#define FNK_PNG_SSE2
+#endif
+
+namespace Funke {
+
+	namespace {
+		// ── Inflate ─────────────────────────────────────────────────────────
+		// Table entry: bits 0-7 code length, 8-15 kind or number of extra bits, 16-31 value (byte, base, table offset).
+		constexpr uint32_t k_Literal = 0x80, k_Special = 0x40, k_SubTable = 0x20, k_ExtraMask = 0x1F;
+		constexpr uint32_t k_EndOfBlock = k_Special << 8 | 1u << 16;
+		constexpr uint32_t k_Invalid = k_Special << 8;
+		constexpr int k_LengthBits = 11, k_DistanceBits = 8, k_MaxCodeBits = 15;
+		// Copies may write this far past the end of the output.
+		constexpr size_t k_Slack = 32;
+
+		constexpr uint16_t k_LengthBase[29] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 };
+		constexpr uint8_t k_LengthExtra[29] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 };
+		constexpr uint16_t k_DistanceBase[30] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
+		constexpr uint8_t k_DistanceExtra[30] = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 };
+
+		uint32_t LengthEntry(int symbol) {
+			if (symbol < 256) return k_Literal << 8 | uint32_t(symbol) << 16;
+			if (symbol == 256) return k_EndOfBlock;
+			if (symbol > 285) return k_Invalid;
+			return uint32_t(k_LengthExtra[symbol - 257]) << 8 | uint32_t(k_LengthBase[symbol - 257]) << 16;
+		}
+		uint32_t DistanceEntry(int symbol) {
+			if (symbol > 29) return k_Invalid;
+			return uint32_t(k_DistanceExtra[symbol]) << 8 | uint32_t(k_DistanceBase[symbol]) << 16;
+		}
+		uint32_t SymbolEntry(int symbol) { return uint32_t(symbol) << 16; }
+
+		uint32_t ReverseBits(uint32_t code, int length) {
+			uint32_t reversed = 0;
+			for (int i = 0; i < length; ++i) reversed |= ((code >> i) & 1) << (length - 1 - i);
+			return reversed;
+		}
+
+		// Longer codes than `bits` continue in a second table. False when the lengths oversubscribe the code space.
+		template <typename Entry>
+		bool BuildTable(const uint8_t* lengths, int count, int bits, uint32_t* table, size_t capacity, Entry entryOf) {
+			int perLength[k_MaxCodeBits + 1] = {};
+			for (int i = 0; i < count; ++i) ++perLength[lengths[i]];
+			perLength[0] = 0;
+			uint32_t next[k_MaxCodeBits + 2] = {};
+			uint32_t code = 0;
+			for (int length = 1; length <= k_MaxCodeBits; ++length) {
+				next[length] = code;
+				code += uint32_t(perLength[length]);
+				if (code > (1u << length)) return false;
+				code <<= 1;
+			}
+			const size_t rootSize = size_t(1) << bits;
+			std::fill_n(table, rootSize, k_Invalid | 1);
+			size_t used = rootSize;
+
+			std::array<uint8_t, size_t(1) << k_LengthBits> subBits{};
+			uint32_t assigned[k_MaxCodeBits + 2];
+			std::copy(std::begin(next), std::end(next), assigned);
+			for (int i = 0; i < count; ++i) {
+				const int length = lengths[i];
+				if (length == 0) continue;
+				const uint32_t reversed = ReverseBits(assigned[length]++, length);
+				if (length > bits) {
+					uint8_t& sub = subBits[reversed & (rootSize - 1)];
+					sub = std::max<uint8_t>(sub, uint8_t(length - bits));
+				}
+			}
+			for (int i = 0; i < count; ++i) {
+				const int length = lengths[i];
+				if (length == 0) continue;
+				const uint32_t reversed = ReverseBits(next[length]++, length);
+				if (length <= bits) {
+					const uint32_t entry = entryOf(i) | uint32_t(length);
+					for (size_t slot = reversed; slot < rootSize; slot += size_t(1) << length) table[slot] = entry;
+					continue;
+				}
+				const size_t root = reversed & (rootSize - 1);
+				const int sub = subBits[root];
+				if (!((table[root] >> 8) & k_SubTable)) {
+					if (used + (size_t(1) << sub) > capacity) return false;
+					table[root] = uint32_t(bits) | (k_SubTable | uint32_t(sub)) << 8 | uint32_t(used) << 16;
+					std::fill_n(table + used, size_t(1) << sub, k_Invalid | 1);
+					used += size_t(1) << sub;
+				}
+				uint32_t* subTable = table + (table[root] >> 16);
+				const uint32_t entry = entryOf(i) | uint32_t(length - bits);
+				for (size_t slot = reversed >> bits; slot < (size_t(1) << sub); slot += size_t(1) << (length - bits)) subTable[slot] = entry;
+			}
+			return true;
+		}
+
+		struct BitReader {
+			const uint8_t* In;
+			const uint8_t* End;
+			uint64_t Bits = 0;
+			int Count = 0;
+			// Zero bits handed out after the end of the data.
+			int Overrun = 0;
+
+			// At least 56 bits afterwards.
+			void Refill() {
+				if (End - In >= 8) {
+					uint64_t word;
+					std::memcpy(&word, In, 8);
+					if constexpr (std::endian::native == std::endian::big) word = Swap(word);
+					Bits |= word << Count;
+					In += (63 - Count) >> 3;
+					Count |= 56;
+					return;
+				}
+				while (Count <= 56) {
+					if (In < End) Bits |= uint64_t(*In++) << Count;
+					else Overrun += 8;
+					Count += 8;
+				}
+			}
+			static uint64_t Swap(uint64_t v) {
+				uint64_t r = 0;
+				for (int i = 0; i < 8; ++i) r |= ((v >> (i * 8)) & 0xFF) << (56 - i * 8);
+				return r;
+			}
+			uint32_t Peek(int n) const { return uint32_t(Bits & ((uint64_t(1) << n) - 1)); }
+			void Skip(int n) { Bits >>= n; Count -= n; }
+			uint32_t Take(int n) { const uint32_t v = Peek(n); Skip(n); return v; }
+			// More was used than the data holds.
+			bool Exhausted() const { return Overrun > Count; }
+		};
+
+		struct Tables {
+			// Room for the largest second tables a valid code can need.
+			std::array<uint32_t, 4096> Length;
+			std::array<uint32_t, 2048> Distance;
+		};
+
+		bool ReadTables(BitReader& in, Tables& tables) {
+			in.Refill();
+			const int lengthCount = int(in.Take(5)) + 257, distanceCount = int(in.Take(5)) + 1, codeCount = int(in.Take(4)) + 4;
+			static constexpr uint8_t k_Order[19] = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
+			uint8_t codeLengths[19] = {};
+			for (int i = 0; i < codeCount; ++i) {
+				in.Refill();
+				codeLengths[k_Order[i]] = uint8_t(in.Take(3));
+			}
+			std::array<uint32_t, 128> codes;
+			if (!BuildTable(codeLengths, 19, 7, codes.data(), codes.size(), SymbolEntry)) return false;
+			uint8_t lengths[288 + 32 + 138] = {};
+			const int total = lengthCount + distanceCount;
+			for (int i = 0; i < total;) {
+				in.Refill();
+				const uint32_t entry = codes[in.Peek(7)];
+				if ((entry >> 8) & k_Special) return false;
+				in.Skip(int(entry & 0xFF));
+				const uint32_t symbol = entry >> 16;
+				if (symbol < 16) { lengths[i++] = uint8_t(symbol); continue; }
+				uint8_t value = 0;
+				int repeat;
+				if (symbol == 16) {
+					if (i == 0) return false;
+					value = lengths[i - 1];
+					repeat = int(in.Take(2)) + 3;
+				}
+				else repeat = symbol == 17 ? int(in.Take(3)) + 3 : int(in.Take(7)) + 11;
+				if (i + repeat > total || in.Exhausted()) return false;
+				std::fill_n(lengths + i, repeat, value);
+				i += repeat;
+			}
+			return !in.Exhausted()
+				&& BuildTable(lengths, lengthCount, k_LengthBits, tables.Length.data(), tables.Length.size(), LengthEntry)
+				&& BuildTable(lengths + lengthCount, distanceCount, k_DistanceBits, tables.Distance.data(), tables.Distance.size(), DistanceEntry);
+		}
+
+		bool FixedTables(Tables& tables) {
+			uint8_t lengths[288], distances[32];
+			for (int i = 0; i < 288; ++i) lengths[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
+			std::fill_n(distances, 32, uint8_t(5));
+			return BuildTable(lengths, 288, k_LengthBits, tables.Length.data(), tables.Length.size(), LengthEntry)
+				&& BuildTable(distances, 32, k_DistanceBits, tables.Distance.data(), tables.Distance.size(), DistanceEntry);
+		}
+
+		// Decodes up to the end of one compressed block. The reader's state lives in locals: writes through `to` could alias it.
+		bool InflateBlock(BitReader& reader, const uint8_t* begin, uint8_t*& position, uint8_t* end,
+			const uint32_t* lengthTable, const uint32_t* distanceTable) {
+			constexpr uint32_t k_LengthMask = (1u << k_LengthBits) - 1, k_DistanceMask = (1u << k_DistanceBits) - 1;
+			uint64_t bits = reader.Bits;
+			int count = reader.Count;
+			const uint8_t* input = reader.In;
+			uint8_t* out = position;
+			auto refill = [&] {
+				if (reader.End - input >= 8) {
+					uint64_t word;
+					std::memcpy(&word, input, 8);
+					if constexpr (std::endian::native == std::endian::big) word = BitReader::Swap(word);
+					bits |= word << count;
+					input += (63 - count) >> 3;
+					count |= 56;
+					return;
+				}
+				while (count <= 56) {
+					if (input < reader.End) bits |= uint64_t(*input++) << count;
+					else reader.Overrun += 8;
+					count += 8;
+				}
+			};
+			auto use = [&](uint32_t n) { bits >>= n; count -= int(n); };
+			auto take = [&](uint32_t n) {
+				const uint32_t value = uint32_t(bits & ((uint64_t(1) << n) - 1));
+				use(n);
+				return value;
+			};
+			while (true) {
+				refill();
+				uint32_t entry = lengthTable[bits & k_LengthMask];
+				// Four short literals fit into one refill.
+				if (((entry >> 8) & k_Literal) && end - out >= 4) {
+					use(entry & 0xFF);
+					*out++ = uint8_t(entry >> 16);
+					entry = lengthTable[bits & k_LengthMask];
+					if ((entry >> 8) & k_Literal) {
+						use(entry & 0xFF);
+						*out++ = uint8_t(entry >> 16);
+						entry = lengthTable[bits & k_LengthMask];
+						if ((entry >> 8) & k_Literal) {
+							use(entry & 0xFF);
+							*out++ = uint8_t(entry >> 16);
+							entry = lengthTable[bits & k_LengthMask];
+							if ((entry >> 8) & k_Literal) {
+								use(entry & 0xFF);
+								*out++ = uint8_t(entry >> 16);
+								if (reader.Overrun > count) return false;
+								continue;
+							}
+						}
+					}
+					refill();
+				}
+				if ((entry >> 8) & k_SubTable) {
+					use(k_LengthBits);
+					entry = lengthTable[(entry >> 16) + (bits & ((1u << ((entry >> 8) & k_ExtraMask)) - 1))];
+				}
+				use(entry & 0xFF);
+				const uint32_t kind = entry >> 8 & 0xFF;
+				if (reader.Overrun > count) return false;
+				if (kind & k_Literal) {
+					if (out == end) return false;
+					*out++ = uint8_t(entry >> 16);
+					continue;
+				}
+				if (kind & k_Special) {
+					if ((entry & ~0xFFu) != k_EndOfBlock) return false;
+					break;
+				}
+				const size_t length = (entry >> 16) + take(kind);
+				entry = distanceTable[bits & k_DistanceMask];
+				if ((entry >> 8) & k_SubTable) {
+					use(k_DistanceBits);
+					entry = distanceTable[(entry >> 16) + (bits & ((1u << ((entry >> 8) & k_ExtraMask)) - 1))];
+				}
+				use(entry & 0xFF);
+				const uint32_t extra = entry >> 8 & 0xFF;
+				if (extra & k_Special) return false;
+				const size_t distance = (entry >> 16) + take(extra);
+				if (reader.Overrun > count || distance > size_t(out - begin) || length > size_t(end - out)) return false;
+				uint8_t* to = out;
+				const uint8_t* from = out - distance;
+				out += length;
+				if (distance >= 16) {
+					do {
+						std::memcpy(to, from, 16);
+						to += 16;
+						from += 16;
+					} while (to < out);
+				}
+				else if (distance == 1) std::memset(to, *from, length);
+				else {
+					// Write one stretch byte by byte, then repeat it from a whole number of periods back.
+					for (int i = 0; i < 8; ++i) to[i] = from[i];
+					to += 8;
+					from = to - (distance >= 8 ? distance : (8 + distance - 1) / distance * distance);
+					while (to < out) {
+						std::memcpy(to, from, 8);
+						to += 8;
+						from += 8;
+					}
+				}
+			}
+			reader.Bits = bits;
+			reader.Count = count;
+			reader.In = input;
+			position = out;
+			return true;
+		}
+
+		// Fills `out` with exactly `size` bytes; k_Slack more must be writable. A zlib stream without checksum test, as in stb_image.
+		bool Inflate(std::span<const uint8_t> data, uint8_t* out, size_t size) {
+			if (data.size() < 2 || (data[0] & 15) != 8 || (data[0] * 256 + data[1]) % 31 != 0 || (data[1] & 32)) return false;
+			BitReader in{ data.data() + 2, data.data() + data.size() };
+			uint8_t* const begin = out;
+			uint8_t* const end = out + size;
+			auto tables = std::make_unique_for_overwrite<Tables>();
+			for (bool last = false; !last;) {
+				in.Refill();
+				last = in.Take(1) != 0;
+				const uint32_t type = in.Take(2);
+				if (type == 3 || in.Exhausted()) return false;
+				if (type == 0) {
+					in.Skip(in.Count & 7);
+					in.Refill();
+					const uint32_t length = in.Take(16), inverse = in.Take(16);
+					if (length != (~inverse & 0xFFFF) || in.Exhausted() || size_t(end - out) < length) return false;
+					// Hand the whole bytes that were read ahead back.
+					in.In -= (in.Count - in.Overrun) / 8;
+					in.Bits = 0;
+					in.Count = in.Overrun = 0;
+					if (size_t(in.End - in.In) < length) return false;
+					std::memcpy(out, in.In, length);
+					in.In += length;
+					out += length;
+					continue;
+				}
+				if (!(type == 1 ? FixedTables(*tables) : ReadTables(in, *tables))) return false;
+				if (!InflateBlock(in, begin, out, end, tables->Length.data(), tables->Distance.data())) return false;
+			}
+			return out == end;
+		}
+
+		// ── Row filters ─────────────────────────────────────────────────────
+		uint8_t Paeth(int a, int b, int c) {
+			const int pa = std::abs(b - c), pb = std::abs(a - c), pc = std::abs(a + b - 2 * c);
+			return uint8_t(pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+		}
+
+#if defined(FNK_PNG_SSE2)
+		__m128i LoadPixel(const uint8_t* p) {
+			int32_t v;
+			std::memcpy(&v, p, 4);
+			return _mm_cvtsi32_si128(v);
+		}
+
+		// Reverses the filter and widens to RGBA in one pass. `above` is the finished RGBA row above. Reads one byte
+		// past the end of an RGB row; the fourth lane it lands in is overwritten by the alpha and never mixes with the others.
+		template <int Channels>
+		void UnfilterToRgba(int filter, const uint8_t* row, const uint8_t* above, uint8_t* out, size_t pixels) {
+			const __m128i zero = _mm_setzero_si128();
+			const __m128i opaque = Channels == 3 ? _mm_cvtsi32_si128(int32_t(0xFF000000u)) : zero;
+			auto store = [&](size_t i, __m128i value) {
+				const int32_t v = _mm_cvtsi128_si32(_mm_or_si128(value, opaque));
+				std::memcpy(out + i * 4, &v, 4);
+			};
+			__m128i a = zero;
+			switch (filter) {
+			case 0:
+				for (size_t i = 0; i < pixels; ++i) store(i, LoadPixel(row + i * Channels));
+				break;
+			case 1:
+				for (size_t i = 0; i < pixels; ++i) store(i, a = _mm_add_epi8(a, LoadPixel(row + i * Channels)));
+				break;
+			case 2:
+				for (size_t i = 0; i < pixels; ++i) store(i, _mm_add_epi8(LoadPixel(above + i * 4), LoadPixel(row + i * Channels)));
+				break;
+			case 3:
+				for (size_t i = 0; i < pixels; ++i) {
+					const __m128i b = LoadPixel(above + i * 4);
+					// _mm_avg_epu8 rounds up; PNG rounds down.
+					const __m128i average = _mm_sub_epi8(_mm_avg_epu8(a, b), _mm_and_si128(_mm_xor_si128(a, b), _mm_set1_epi8(1)));
+					store(i, a = _mm_add_epi8(LoadPixel(row + i * Channels), average));
+				}
+				break;
+			default: {
+				__m128i c = zero;
+				for (size_t i = 0; i < pixels; ++i) {
+					const __m128i b = _mm_unpacklo_epi8(LoadPixel(above + i * 4), zero);
+					__m128i pa = _mm_sub_epi16(b, c), pb = _mm_sub_epi16(a, c);
+					__m128i pc = _mm_add_epi16(pa, pb);
+					pa = _mm_max_epi16(pa, _mm_sub_epi16(zero, pa));
+					pb = _mm_max_epi16(pb, _mm_sub_epi16(zero, pb));
+					pc = _mm_max_epi16(pc, _mm_sub_epi16(zero, pc));
+					const __m128i smallest = _mm_min_epi16(pc, _mm_min_epi16(pa, pb));
+					const __m128i isA = _mm_cmpeq_epi16(smallest, pa), isB = _mm_cmpeq_epi16(smallest, pb);
+					const __m128i bOrC = _mm_or_si128(_mm_and_si128(isB, b), _mm_andnot_si128(isB, c));
+					const __m128i nearest = _mm_or_si128(_mm_and_si128(isA, a), _mm_andnot_si128(isA, bOrC));
+					const __m128i value = _mm_add_epi8(LoadPixel(row + i * Channels), _mm_packus_epi16(nearest, nearest));
+					store(i, value);
+					a = _mm_unpacklo_epi8(value, zero);
+					c = b;
+				}
+			}
+			}
+		}
+#endif
+
+		// `above` is a row of zeros for the first row.
+		bool Unfilter(int filter, uint8_t* row, const uint8_t* above, size_t bytes, int channels) {
+			if (filter == 0) return true;
+			if (filter > 4) return false;
+			if (filter == 2) {
+				for (size_t i = 0; i < bytes; ++i) row[i] = uint8_t(row[i] + above[i]);
+				return true;
+			}
+			const size_t step = size_t(channels);
+			for (size_t i = 0; i < bytes; ++i) {
+				const int a = i >= step ? row[i - step] : 0, b = above[i], c = i >= step ? above[i - step] : 0;
+				row[i] = uint8_t(row[i] + (filter == 1 ? a : filter == 3 ? (a + b) >> 1 : Paeth(a, b, c)));
+			}
+			return true;
+		}
+
+		uint32_t ReadBig(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
+		constexpr uint32_t Tag(const char (&name)[5]) {
+			return uint32_t(uint8_t(name[0])) << 24 | uint32_t(uint8_t(name[1])) << 16 | uint32_t(uint8_t(name[2])) << 8 | uint8_t(name[3]);
+		}
+	}
+
+	bool DecodePngFast(std::span<const uint8_t> bytes, bool flipVertical, std::vector<unsigned char>& rgba, int& width, int& height) {
+		static constexpr uint8_t k_Signature[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+		if (bytes.size() < 45 || std::memcmp(bytes.data(), k_Signature, 8) != 0) return false;
+		if (ReadBig(bytes.data() + 8) != 13 || ReadBig(bytes.data() + 12) != Tag("IHDR")) return false;
+		const uint8_t* header = bytes.data() + 16;
+		const uint32_t w = ReadBig(header), h = ReadBig(header + 4);
+		const int colorType = header[9];
+		if (w == 0 || h == 0 || w > (1u << 24) || h > (1u << 24) || uint64_t(w) * h > (uint64_t(1) << 29)) return false;
+		if (header[8] != 8 || header[10] != 0 || header[11] != 0 || header[12] != 0) return false;
+		const int channels = colorType == 0 || colorType == 3 ? 1 : colorType == 2 ? 3 : colorType == 4 ? 2 : colorType == 6 ? 4 : 0;
+		if (channels == 0) return false;
+
+		std::array<uint8_t, 256 * 4> palette{};
+		uint32_t paletteCount = 0;
+		std::span<const uint8_t> packed;
+		std::vector<uint8_t> joined;
+		int parts = 0;
+		bool ended = false;
+		for (size_t at = 33; !ended;) {
+			if (bytes.size() - at < 12) return false;
+			const uint32_t length = ReadBig(bytes.data() + at), tag = ReadBig(bytes.data() + at + 4);
+			if (length > bytes.size() - at - 12) return false;
+			const auto chunk = bytes.subspan(at + 8, length);
+			at += size_t(length) + 12;
+			if (tag == Tag("IDAT")) {
+				if (colorType == 3 && paletteCount == 0) return false;
+				if (parts++ == 0) packed = chunk;
+				else {
+					if (parts == 2) {
+						joined.reserve(bytes.size());
+						joined.assign(packed.begin(), packed.end());
+					}
+					joined.insert(joined.end(), chunk.begin(), chunk.end());
+				}
+			}
+			else if (tag == Tag("PLTE")) {
+				if (length > 768 || length % 3 != 0 || parts != 0) return false;
+				paletteCount = length / 3;
+				for (uint32_t i = 0; i < paletteCount; ++i) {
+					std::memcpy(&palette[i * 4], &chunk[i * 3], 3);
+					palette[i * 4 + 3] = 255;
+				}
+			}
+			else if (tag == Tag("tRNS")) {
+				// A single transparent colour is rare; stb_image handles it.
+				if (colorType != 3 || length > paletteCount || parts != 0) return false;
+				for (uint32_t i = 0; i < length; ++i) palette[i * 4 + 3] = chunk[i];
+			}
+			else if (tag == Tag("IEND")) ended = true;
+			// Unknown chunks a decoder must not ignore, Apple's CgBI among them.
+			else if (!(tag & (1u << 29))) return false;
+		}
+		if (parts == 0) return false;
+		if (parts > 1) packed = joined;
+
+		const size_t rowBytes = size_t(w) * channels, stride = rowBytes + 1;
+		// Deflate reaches 1032:1 at best: do not allocate for a header that lies about the size.
+		if (stride * h / 1032 > packed.size() + 1) return false;
+		// One zero row in front stands in for the row above the first.
+		auto raw = std::make_unique_for_overwrite<uint8_t[]>(stride + stride * h + k_Slack);
+		std::memset(raw.get(), 0, stride);
+		uint8_t* const rows = raw.get() + stride;
+		if (!Inflate(packed, rows, stride * h)) return false;
+		std::memset(rows + stride * h, 0, k_Slack);
+
+		rgba.resize(size_t(w) * h * 4);
+#if defined(FNK_PNG_SSE2)
+		const std::vector<unsigned char> zeros(channels >= 3 ? size_t(w) * 4 : 0);
+#endif
+		for (uint32_t y = 0; y < h; ++y) {
+			uint8_t* const row = rows + stride * y + 1;
+			unsigned char* out = rgba.data() + size_t(flipVertical ? h - 1 - y : y) * w * 4;
+#if defined(FNK_PNG_SSE2)
+			if (channels >= 3) {
+				if (row[-1] > 4) return false;
+				const unsigned char* above = y == 0 ? zeros.data() : flipVertical ? out + size_t(w) * 4 : out - size_t(w) * 4;
+				if (channels == 4) UnfilterToRgba<4>(row[-1], row, above, out, w);
+				else UnfilterToRgba<3>(row[-1], row, above, out, w);
+				continue;
+			}
+#endif
+			if (!Unfilter(row[-1], row, row - stride, rowBytes, channels)) return false;
+			if (channels == 4) std::memcpy(out, row, rowBytes);
+			else if (channels == 3) {
+				for (uint32_t x = 0; x < w; ++x) {
+					// Reads one byte of the next pixel, which the alpha then covers.
+					std::memcpy(out + size_t(x) * 4, row + size_t(x) * 3, 4);
+					out[size_t(x) * 4 + 3] = 255;
+				}
+			}
+			else if (colorType == 3) {
+				for (uint32_t x = 0; x < w; ++x) {
+					if (row[x] >= paletteCount) return false;
+					std::memcpy(out + size_t(x) * 4, &palette[size_t(row[x]) * 4], 4);
+				}
+			}
+			else {
+				for (uint32_t x = 0; x < w; ++x) {
+					const uint8_t gray = row[size_t(x) * channels];
+					unsigned char* px = out + size_t(x) * 4;
+					px[0] = px[1] = px[2] = gray;
+					px[3] = channels == 2 ? row[size_t(x) * 2 + 1] : 255;
+				}
+			}
+		}
+		width = int(w);
+		height = int(h);
+		return true;
+	}
+
+}

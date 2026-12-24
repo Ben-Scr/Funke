@@ -37,6 +37,7 @@ When other programs compete for the CPU or GPU, wall-clock frame rate and screen
 
 ## In Funke
 
+- **Making something faster: follow `funke-optimize`.** It sets which costs are worth fixing, how to compare old and new builds, and the before/after table for the final answer. This skill adds what matters for games: budgets, stress tests and the levers below.
 - In the editor: the Profiler panel and the statistics overlay (`Github-Docs/Documentation/Engine-Core/Debug-Statistics.md`). Engine-side instrumentation and Tracy: `funke-add-profiler`.
 - Repeatable runs: `funke run --fixed-step=60 --quit-at=…` with an input script; log counters from a `[DevCommand]` probe. Notes for this machine: `funke-make-a-game` → `references/testing.md` → Performance.
 - Scripts: keep hot loops free of allocations, use `SceneSystem` queries over per-entity `OnUpdate` for large counts, and `IJobParallelFor` for heavy work (`Engine-Core/Job-System.md`, `Multithreading-Settings.md`). Warm up before timing C# so tiered compilation has finished.

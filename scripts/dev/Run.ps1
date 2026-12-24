@@ -28,6 +28,7 @@
     scripts\dev\Run.ps1 -App Runtime -Project <dir> -ScreenshotAt 2s,5s -FixedStep 60   # engine screenshots at game time
     scripts\dev\Run.ps1 -App Runtime -Project <dir> -InputScript Tests\level5.json      # scripted input, quits itself
     scripts\dev\Run.ps1 -App Runtime -Project <dir> -Exec "physics.debug on" -ScreenshotAt 3s
+    scripts\dev\Run.ps1 -App Runtime -Project <dir> -InputScript Tests\level5.json -FixedStep 60 -Headless   # no window, no GPU
 
     Windows start with --background: they never take focus, open behind the user's windows and keep
     running unfocused (fullscreen/maximized become a plain window filling the screen). -Foreground opts out.
@@ -104,6 +105,9 @@ param(
     [string]$QuitAt = "",
     # Runtime only: dev console commands on the first game frame ("physics.debug on; timescale 2").
     [string]$Exec = "",
+    # Runtime only: no window and no GPU work; the log and exit code are the result, screenshots are skipped. Without
+    # -InputScript or -QuitAt the game quits after -Seconds.
+    [switch]$Headless,
     # Runtime only: player-data profile; -RealPrefs uses the player's real PlayerPrefs/SaveData.
     [string]$PrefsProfile = "agent",
     [switch]$RealPrefs,
@@ -150,8 +154,8 @@ if ($App -eq "Runtime" -and -not $NoSnapshot) {
 
 $ScreenshotAt = @($ScreenshotAt | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $engineDriven = $App -eq "Runtime" -and ($ScreenshotAt.Count -gt 0 -or $InputScript -or $QuitAt)
-if ($App -ne "Runtime" -and ($ScreenshotAt.Count -gt 0 -or $InputScript -or $QuitAt -or $FixedStep -gt 0 -or $Exec)) {
-    throw "-ScreenshotAt, -InputScript, -QuitAt, -FixedStep and -Exec need -App Runtime"
+if ($App -ne "Runtime" -and ($ScreenshotAt.Count -gt 0 -or $InputScript -or $QuitAt -or $FixedStep -gt 0 -or $Exec -or $Headless)) {
+    throw "-ScreenshotAt, -InputScript, -QuitAt, -FixedStep, -Exec and -Headless need -App Runtime"
 }
 # Without an explicit end the game quits shortly after its last screenshot.
 if ($engineDriven -and -not $QuitAt -and -not $InputScript) {
@@ -354,6 +358,11 @@ if ($App -eq "Runtime") {
     if ($FixedStep -gt 0) { $argList += "--fixed-step=$([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', $FixedStep))" }
     if ($QuitAt) { $argList += "--quit-at=$QuitAt" }
     if ($Exec) { $argList += "--exec=`"$Exec`"" }
+    if ($Headless) {
+        $argList += "--headless"
+        # There is no window to close from outside.
+        if (-not $engineDriven) { $argList += "--quit-after=$([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', $Seconds))" }
+    }
 }
 $argList += @($ExtraArgs | Where-Object { $_ })
 Write-Host "[run] $exeName $($argList -join ' ')"
@@ -420,8 +429,8 @@ if ($App -eq "Editor" -and -not $PSBoundParameters.ContainsKey('Seconds') -and (
     $ErrorActionPreference = $previousPreference
 }
 # Engine-driven runs end themselves; wall-clock shots only when asked for explicitly.
-$wallClockShots = if ($engineDriven -and -not $PSBoundParameters.ContainsKey('Shots')) { 0 } else { $Shots }
-if ($engineDriven) {
+$wallClockShots = if ($Headless -or ($engineDriven -and -not $PSBoundParameters.ContainsKey('Shots'))) { 0 } else { $Shots }
+if ($engineDriven -or $Headless) {
     $timeout = [Math]::Max($Seconds, 60)
     if (-not $proc.WaitForExit([int]($timeout * 1000)) -and $wallClockShots -eq 0) {
         Write-Host "[run] the game did not quit within ${timeout}s (missing quit step?)" -ForegroundColor Yellow

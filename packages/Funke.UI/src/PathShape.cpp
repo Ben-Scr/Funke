@@ -1,8 +1,9 @@
 #include "PathShape.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cctype>
-#include <charconv>
+#include <cstring>
 #include <thread>
 
 namespace Funke::UI::PathShape {
@@ -485,6 +486,122 @@ namespace Funke::UI::PathShape {
 		for (auto& worker : workers) worker.join();
 	}
 
+	bool RasterizeTiles(const Outline& outline, const Style& style, float scaleX, float scaleY, float offsetX, float offsetY,
+		int width, int height, float share, Tiles& out) {
+		constexpr int k_Cell = k_TileSize + 2;
+		constexpr size_t k_CellBytes = size_t(k_Cell) * k_Cell * 4;
+		out = {};
+		if (width <= 0 || height <= 0) return true;
+		const int rows = (height + k_TileSize - 1) / k_TileSize, columns = (width + k_TileSize - 1) / k_TileSize;
+		const int limit = int(share * width * height / (k_Cell * k_Cell));
+		// Rows of tiles no contour reaches are skipped. A miter reaches past the line by several times its half width.
+		std::vector<uint8_t> reached(rows, 0);
+		const float reach = 2 + style.StrokeWidth * 4;
+		for (const auto& contour : outline.Contours) {
+			float top = 1e30f, bottom = -1e30f;
+			for (uint32_t i = 0; i < contour.Count; ++i) {
+				const float y = outline.Points[contour.First + i].Y * scaleY + offsetY;
+				top = std::min(top, y); bottom = std::max(bottom, y);
+			}
+			if (top > bottom || bottom + reach < 0 || top - reach > height) continue;
+			const int first = int(std::max(top - reach, 0.f)) / k_TileSize, last = std::min(int(bottom + reach) / k_TileSize, rows - 1);
+			for (int row = first; row <= last; ++row) reached[row] = 1;
+		}
+		struct Part { std::vector<Tile> Cells; std::vector<uint8_t> Rgba; };
+		std::vector<Part> parts(rows);
+		std::atomic<int> next = 0, used = 0;
+		auto work = [&] {
+			std::vector<uint8_t> strip;
+			for (int row; (row = next++) < rows && used <= limit;) {
+				if (!reached[row]) continue;
+				// One pixel above and below; rows outside the shape repeat its edge as the whole texture's sampler would.
+				const int y0 = std::max(row * k_TileSize - 1, 0), y1 = std::min((row + 1) * k_TileSize + 1, height);
+				Rasterize(outline, style, scaleX, scaleY, offsetX, offsetY - y0, width, y1 - y0, strip);
+				auto& part = parts[row];
+				for (int column = 0; column < columns; ++column) {
+					const int x0 = std::max(column * k_TileSize - 1, 0), x1 = std::min((column + 1) * k_TileSize + 1, width);
+					uint32_t color;
+					std::memcpy(&color, strip.data() + size_t(x0) * 4, 4);
+					bool ink = false, solid = true;
+					for (int y = 0; y < y1 - y0 && (!ink || solid); ++y) {
+						const uint8_t* at = strip.data() + (size_t(y) * width + x0) * 4;
+						for (int x = x0; x < x1; ++x, at += 4) {
+							uint32_t texel;
+							std::memcpy(&texel, at, 4);
+							ink |= at[3] != 0;
+							solid &= texel == color;
+						}
+					}
+					if (!ink) continue;
+					if (solid && !part.Cells.empty() && part.Cells.back().Solid && part.Cells.back().X + part.Cells.back().Span == column
+						&& std::memcmp(part.Rgba.data() + size_t(part.Cells.back().Cell) * k_CellBytes, &color, 4) == 0) {
+						++part.Cells.back().Span;
+						continue;
+					}
+					if (++used > limit) return;
+					part.Cells.push_back({ uint16_t(column), uint16_t(row), 1, solid, uint32_t(part.Cells.size()) });
+					const size_t base = part.Rgba.size();
+					part.Rgba.resize(base + k_CellBytes);
+					for (int y = 0; y < k_Cell; ++y) {
+						const int from = std::clamp(row * k_TileSize - 1 + y, 0, height - 1) - y0;
+						uint8_t* to = part.Rgba.data() + base + size_t(y) * k_Cell * 4;
+						const uint8_t* line = strip.data() + size_t(std::min(from, y1 - y0 - 1)) * width * 4;
+						const int left = x0 - (column * k_TileSize - 1), count = x1 - x0;
+						std::memcpy(to + size_t(left) * 4, line + size_t(x0) * 4, size_t(count) * 4);
+						if (left) std::memcpy(to, line, 4);
+						for (int x = left + count; x < k_Cell; ++x) std::memcpy(to + size_t(x) * 4, line + size_t(width - 1) * 4, 4);
+					}
+				}
+			}
+		};
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+		const unsigned cores = 1;
+#else
+		const unsigned cores = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));
+#endif
+		const int threads = size_t(width) * height >= (1u << 18) ? std::min(int(cores), rows) : 1;
+		std::vector<std::thread> workers;
+		for (int k = 1; k < threads; ++k) workers.emplace_back(work);
+		work();
+		for (auto& worker : workers) worker.join();
+		if (used > limit) return false;
+		if (!used) return true;
+		// Solid spans of one color share a cell.
+		std::vector<std::pair<uint32_t, uint32_t>> solids;
+		std::vector<const uint8_t*> cells;
+		for (const auto& part : parts) {
+			for (Tile tile : part.Cells) {
+				const uint8_t* from = part.Rgba.data() + size_t(tile.Cell) * k_CellBytes;
+				tile.Cell = uint32_t(cells.size());
+				if (tile.Solid) {
+					uint32_t color;
+					std::memcpy(&color, from, 4);
+					const auto known = std::find_if(solids.begin(), solids.end(), [&](const auto& s) { return s.first == color; });
+					if (known != solids.end()) tile.Cell = known->second;
+					else if (solids.size() < 16) solids.push_back({ color, tile.Cell });
+				}
+				if (tile.Cell == cells.size()) cells.push_back(from);
+				out.Cells.push_back(tile);
+			}
+		}
+		const int count = int(cells.size());
+		// Coarse sheet sizes, so the next shape of an animation often fits the texture an earlier one leaves behind.
+		auto coarse = [](int n) {
+			int size = 4;
+			while (size < n) size = size % 3 == 0 ? size / 3 * 4 : size / 2 * 3; // 4, 6, 8, 12, 16, 24, ...
+			return size;
+		};
+		out.Columns = std::min(coarse(int(std::ceil(std::sqrt(float(count))))), 4096 / k_Cell);
+		out.Width = out.Columns * k_Cell;
+		out.Height = coarse((count + out.Columns - 1) / out.Columns) * k_Cell;
+		out.Rgba.assign(size_t(out.Width) * out.Height * 4, 0);
+		for (size_t cell = 0; cell < cells.size(); ++cell) {
+			uint8_t* to = out.Rgba.data() + (cell / out.Columns * k_Cell * out.Width + cell % out.Columns * k_Cell) * 4;
+			for (int y = 0; y < k_Cell; ++y) std::memcpy(to + size_t(y) * out.Width * 4, cells[cell] + size_t(y) * k_Cell * 4, size_t(k_Cell) * 4);
+		}
+		return true;
+	}
+
 	bool ParseStops(std::string_view text, std::vector<std::pair<float, uint32_t>>& stops) {
 		stops.clear();
 		Reader r{ text };
@@ -516,10 +633,10 @@ namespace Funke::UI::PathShape {
 		const char* const end = at + data.size();
 		auto skip = [&] { while (at < end && (*at == ' ' || *at == ',')) ++at; };
 		auto number = [&](float& v) {
-			skip();
-			const auto [next, error] = std::from_chars(at, end, v);
-			at = next;
-			return error == std::errc{};
+			Reader reader{ std::string_view(at, size_t(end - at)) };
+			if (!reader.Number(v)) return false;
+			at += reader.At;
+			return true;
 		};
 		constexpr double k_Turn = 6.283185307179586;
 		float x = 0, y = 0, firstX = 0, firstY = 0, minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;

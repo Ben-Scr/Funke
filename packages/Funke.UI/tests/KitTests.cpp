@@ -531,6 +531,70 @@ static void TabBarTests() {
 	CHECK(host.ClickText("Panel number 2") && tabs.Active == 4);
 }
 
+// Tabs shorten before they hide, stay inside their strip, and resizing the strip does not rebuild it.
+static void DockTabFitTests() {
+	Host host;
+	host.Width = 900;
+	DockSpace dock(100000);
+	const std::vector<std::string> names = { "Inspector", "Behavior Tree", "Animator", "Project Settings", "Log" };
+	for (const auto& name : names) dock.AddPanel(name, name, {}).Closable = name != "Inspector";
+	host.Attach(dock);
+	host.Content = [&](WidgetTree& tree) { dock.Build(tree, Host::k_Root); };
+	CHECK(dock.LoadLayout("[Inspector,Behavior Tree,Animator,Project Settings,Log|1]"));
+	host.Start();
+	Rect r;
+	const auto resize = [&](float width) {
+		host.Width = width;
+		host.Doc.Layout(width, host.Height);
+		host.Frame();
+		host.Frame();
+	};
+	const auto visible = [&] {
+		Rect bar;
+		CHECK(host.Doc.GetBounds(dock.PartKey("g1/bar"), bar));
+		int count = 0;
+		float end = bar.X;
+		for (const auto& name : names) {
+			if (!host.Doc.GetBounds(dock.PartKey("t:" + name), r)) continue;
+			++count;
+			CHECK(r.X >= end && r.X + r.Width <= bar.X + bar.Width + .5f && r.Width > 40);
+			end = r.X + r.Width;
+		}
+		if (host.Doc.GetBounds(dock.PartKey("g1/more"), r)) CHECK(r.X >= end && r.X + r.Width <= bar.X + bar.Width + .5f);
+		return count;
+	};
+	CHECK(visible() == 5 && host.Doc.GetBounds(dock.PartKey("x:Log"), r));
+	resize(640);
+	CHECK(visible() == 5 && !host.Doc.GetBounds(dock.PartKey("x:Log"), r) && host.Doc.GetBounds(dock.PartKey("x:Behavior Tree"), r));
+	const int rebuilds = host.Rebuilds;
+	resize(635);
+	CHECK(visible() == 5 && host.Rebuilds == rebuilds);
+	for (float width = 620; width >= 160; width -= 20) {
+		resize(width);
+		CHECK(visible() >= 1 && host.Doc.GetBounds(dock.PartKey("t:Behavior Tree"), r));
+	}
+	resize(300);
+	CHECK(visible() < 5);
+	// The overflow menu reaches a hidden tab.
+	CHECK(!host.Doc.GetBounds(dock.PartKey("t:Log"), r) && host.ClickKey(dock.PartKey("g1/more")) && host.ClickText("Log"));
+	CHECK(dock.ActivePanel() == "Log");
+	host.Frame();
+	CHECK(visible() >= 1 && host.Doc.GetBounds(dock.PartKey("t:Log"), r));
+	// Tabs with icons collapse to them instead of hiding.
+	for (const auto& name : names) dock.GetPanel(name)->Glyph = Icons::File;
+	dock.Notify();
+	resize(340);
+	resize(400);
+	CHECK(visible() == 5 && !host.Doc.GetBounds(dock.PartKey("g1/more"), r) && !host.Doc.GetBounds(dock.PartKey("t:Inspector/t"), r));
+	CHECK(host.Doc.GetBounds(dock.PartKey("t:Log/t"), r) && host.ClickKey(dock.PartKey("t:Inspector")) && dock.ActivePanel() == "Inspector");
+	for (float width = 380; width >= 160; width -= 20) {
+		resize(width);
+		CHECK(visible() >= 1);
+	}
+	resize(1000);
+	CHECK(visible() == 5 && host.Doc.GetBounds(dock.PartKey("x:Animator"), r) && !host.Doc.GetBounds(dock.PartKey("g1/more"), r));
+}
+
 static void DockReorderTests() {
 	Host host;
 	DockSpace dock(100000);
@@ -3147,6 +3211,7 @@ int main() {
 	ToolbarTests();
 	TabBarTests();
 	DockTests();
+	DockTabFitTests();
 	ControlRegressionTests();
 	DockReorderTests();
 	TreeTests(false);

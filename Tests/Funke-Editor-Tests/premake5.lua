@@ -23,6 +23,7 @@ project "Funke-Editor-Tests"
     files
     {
         path.join(ROOT_DIR, "Funke-EditorCore/src/Build/GameBuilder.cpp"),
+        path.join(ROOT_DIR, "Funke-EditorCore/src/Build/WindowsExecutableIcon.cpp"),
         path.join(ROOT_DIR, "Funke-EditorCore/src/Build/SerializedAssetExport.cpp"),
         path.join(ROOT_DIR, "Funke-EditorCore/src/Editor/AnimationPreview.cpp"),
         path.join(ROOT_DIR, "Funke-EditorCore/src/Editor/ImportedMaterialAssets.cpp"),

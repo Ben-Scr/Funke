@@ -203,6 +203,9 @@ internal static unsafe class Native
     internal static extern int SetMeasure(ulong id, delegate* unmanaged[Cdecl]<ulong, byte*, int, float, int, float> measure,
         delegate* unmanaged[Cdecl]<ulong, byte*, int, int, int, int> step, ulong revision);
 
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_MeasureText")]
+    internal static extern int MeasureText(ulong id, byte* text, int bytes, float size, ulong font, out float width);
+
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_PreviewV3")]
     internal static extern int Preview(ulong handle, float width, float height, float dt, float x, float y, float wheel, PreviewInput flags, WidgetInsets* safe, int stages);
 

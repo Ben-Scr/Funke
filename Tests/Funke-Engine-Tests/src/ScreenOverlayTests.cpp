@@ -11,7 +11,7 @@ namespace {
 	struct OverlayLayer final : ScreenOverlay {
 		explicit OverlayLayer(int order = 0, EntityHandle root = entt::null) { Order = order; WorldRoot = root; }
 		void Update(const ScreenInput&) override {}
-		void Paint(float, float, std::vector<Instance44>&, std::vector<TextDrawCmd>&) override {}
+		void Paint(float, float, std::vector<GuiInstance>&, std::vector<TextDrawCmd>&) override {}
 	};
 
 	std::vector<ScreenOverlay*> Stack(const Scene& scene) {

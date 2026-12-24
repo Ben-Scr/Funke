@@ -10,6 +10,7 @@
 #include "Core/Version.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
+#include "Utils/Hash.hpp"
 #include "Utils/Process.hpp"
 #include "Utils/StringHelper.hpp"
 #include <algorithm>
@@ -263,89 +264,67 @@ namespace Funke {
 		return result;
 	}
 
-	ProjectTooling::BuildResult ProjectTooling::BuildSolutionTargets(const std::vector<std::string>& targets,
+	ProjectTooling::BuildResult ProjectTooling::BuildNativeProjects(const std::vector<std::filesystem::path>& projects,
 		const std::string& configuration, const std::string& platform) {
 		BuildResult result;
-
-		// Empty target list = success no-op. A project with no local packages skips MSBuild entirely.
-		if (targets.empty()) {
+		if (projects.empty()) {
 			result.Succeeded = true;
 			result.ExitCode = 0;
-			result.Output = "No targets to build.";
+			result.Output = "No projects to build.";
 			return result;
 		}
-		const auto installation = FunkeProject::GetEngineInstallation();
-		if (!installation.IsValid() || !installation.SourceBuild) {
-			result.Output = installation.IsValid() ? "This binary Funke installation cannot build engine targets. Use a source checkout." : installation.Error;
-			return result;
-		}
-
 		const std::string engineRoot = FunkeProject::GetEngineRootDir();
-		if (engineRoot.empty()) {
-			result.Output = "Could not resolve engine root directory; skipping build.";
-			FNK_WARN_TAG("FunkeProject", "{}", result.Output);
+		const std::string msbuild = GetNativeMSBuildPath();
+		if (engineRoot.empty() || msbuild.empty()) {
+			result.Output = engineRoot.empty() ? "Could not resolve the engine root directory." : "MSBuild was not found.";
 			return result;
 		}
 
-		const std::filesystem::path solutionPath = Path::FromUtf8(engineRoot) / "Funke.sln";
+		// One traversal build: projects both the runtime and the packages reference (the engine) compile once.
+		std::string text = "<Project DefaultTargets=\"Build\"><ItemGroup>";
+		std::string names;
+		for (const auto& project : projects) {
+			std::error_code ec;
+			if (!std::filesystem::is_regular_file(project, ec) || ec) {
+				result.Output = "Project file not found: " + Path::ToGenericUtf8(project);
+				return result;
+			}
+			std::string include;
+			for (const char character : Path::ToGenericUtf8(std::filesystem::absolute(project))) {
+				if (character == '&') include += "&amp;";
+				else if (character == '%') include += "%25";
+				else if (character == ';') include += "%3B";
+				else include += character;
+			}
+			text += "<NativeProject Include=\"" + include + "\" />";
+			names += (names.empty() ? "" : ", ") + Path::ToUtf8(project.stem());
+		}
+		text += "</ItemGroup><Target Name=\"Build\"><MSBuild Projects=\"@(NativeProject)\" Targets=\"Build\" BuildInParallel=\"true\" /></Target></Project>";
+		// Named after its content: exports running at the same time never rewrite each other's file.
+		const std::filesystem::path traversal = Path::FromUtf8(engineRoot) / "bin-int" / "_export"
+			/ ("Native-" + Hash::Sha256OfBytes(text.data(), text.size()).substr(0, 16) + ".proj");
 		std::error_code ec;
-		if (!std::filesystem::exists(solutionPath, ec) || ec) {
-			result.Output = "Funke.sln not found at " + Path::ToGenericUtf8(solutionPath);
-			FNK_WARN_TAG("FunkeProject", "{}", result.Output);
-			return result;
+		if (!std::filesystem::exists(traversal, ec)) {
+			std::filesystem::create_directories(traversal.parent_path(), ec);
+			if (!File::WriteAllText(Path::ToUtf8(traversal), text)) {
+				result.Output = "Could not write " + Path::ToGenericUtf8(traversal);
+				return result;
+			}
 		}
 
-		// MSBuild solution targets: "<solution folder>\<project>" with dots as '_'. Building has no suffix (only
-		// ":Rebuild", ":Clean" exist); any other spelling is MSB4057. premake/package-loader.lua puts every
-		// package into the folder "Packages".
-		auto escapeTarget = [](const std::string& t) {
-			std::string out = t;
-			std::replace(out.begin(), out.end(), '.', '_');
-			return (t.starts_with("Pkg.") ? "Packages\\" : "") + out;
-		};
-		std::string targetsArg = "-t:";
-		for (size_t i = 0; i < targets.size(); ++i) {
-			if (i > 0) targetsArg += ";";
-			targetsArg += escapeTarget(targets[i]);
-		}
-
-		const std::string msbuild = GetMSBuildPath();
-		if (msbuild.empty()) {
-			result.Output = "Visual Studio 2026 MSBuild was not found.";
-			return result;
-		}
-
-		FNK_INFO_TAG("FunkeProject", "Building {} target(s) in Funke.sln (Configuration={}, Platform={}): {}",
-			targets.size(), configuration, platform, targetsArg);
-
+		FNK_INFO_TAG("FunkeProject", "Building {} ({}) via {}...", names, configuration, msbuild);
+		// Directory.Build.props caps the compiler processes across all projects of the build.
 		Process::Result processResult = Process::Run({
-			msbuild,
-			Path::ToGenericUtf8(solutionPath),
-			"-p:Configuration=" + configuration,
-			"-p:Platform=" + platform,
-			targetsArg,
-			"-m:1",
-			"-nr:false",
-			// As in the export's runtime build: another build id relinks the engine and orphans these packages.
-			"-p:FunkeBuildMetadataScope=engine",
-			"-p:CL_MPCount=" + std::to_string(std::clamp(std::thread::hardware_concurrency(), 1u, 12u)),
-			"-p:UseMultiToolTask=true",
-			"-p:EnforceProcessCountAcrossBuilds=true",
-			"-p:MultiProcMaxCount=" + std::to_string(std::clamp(std::thread::hardware_concurrency(), 1u, 12u)),
-			"-verbosity:minimal",
-			"-nologo"
-		}, Path::FromUtf8(engineRoot), std::chrono::minutes(30));
-
+			msbuild, Path::ToUtf8(traversal),
+			"-p:Configuration=" + configuration, "-p:Platform=" + platform,
+			"-m", "-nr:false", "-verbosity:minimal", "-nologo",
+			// Dist defaults to a build id over the whole repository, which relinks the engine after any edit.
+			"-p:FunkeBuildMetadataScope=engine"
+		}, Path::FromUtf8(engineRoot), std::chrono::minutes(60));
 		result.ExitCode = processResult.ExitCode;
 		result.Succeeded = processResult.Succeeded();
 		result.Output = std::move(processResult.Output);
-
-		if (!result.Succeeded) {
-			FNK_ERROR_TAG("FunkeProject", "MSBuild failed (exit code {}): {}", result.ExitCode, result.Output);
-		}
-		else {
-			FNK_INFO_TAG("FunkeProject", "MSBuild target build succeeded.");
-		}
+		if (!result.Succeeded) FNK_ERROR_TAG("FunkeProject", "MSBuild failed (exit code {}): {}", result.ExitCode, result.Output);
 		return result;
 	}
 

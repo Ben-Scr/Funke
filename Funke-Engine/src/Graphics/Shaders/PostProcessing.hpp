@@ -122,9 +122,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 )WGSL";
 
-		// Shared H/V kernel; weights are normalized on the CPU and packed to WGSL uniform alignment.
+		// Shared H/V kernel; weights are normalized on the CPU, see BlurUniforms.
 	inline constexpr const char* k_PostBloomBlurWGSL = R"WGSL(
-struct Params { p: vec4<f32>, weights: array<vec4<f32>, 5>, };
+struct Params { p: vec4<f32>, taps: array<vec4<f32>, 17>, };
 @group(0) @binding(0) var t_src: texture_2d<f32>;
 @group(0) @binding(1) var s_src: sampler;
 @group(0) @binding(2) var<uniform> u: Params;
@@ -150,15 +150,52 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 	let step = u.p.xy * u.p.z;
 	let half_k = u32(clamp(u.p.w, 1.0, 16.0));
-	var result = textureSample(t_src, s_src, in.uv).rgb * u.weights[0].x;
+	var result = textureSample(t_src, s_src, in.uv).rgb * u.taps[0].x;
 	for (var i = 1u; i <= half_k; i = i + 1u) {
-		let offset = step * f32(i);
-		let weight = u.weights[i / 4u][i % 4u];
+		let tap = u.taps[i].xy;
+		let offset = step * tap.y;
 		let positive = textureSample(t_src, s_src, in.uv + offset).rgb;
 		let negative = textureSample(t_src, s_src, in.uv - offset).rgb;
-		result = result + (positive + negative) * weight;
+		result = result + (positive + negative) * tap.x;
 	}
 	return vec4<f32>(result, 1.0);
+}
+)WGSL";
+
+		// Bloom level to level. p.xy = fetch distance in UV for a downsample, zero for an upsample.
+		// The four fetches weight texels 1-3-3-1 per axis, so a small light moves smoothly instead of texel by texel.
+	inline constexpr const char* k_PostBloomResampleWGSL = R"WGSL(
+struct Params { p: vec4<f32>, };
+@group(0) @binding(0) var t_src: texture_2d<f32>;
+@group(0) @binding(1) var s_src: sampler;
+@group(0) @binding(2) var<uniform> u: Params;
+
+struct VertexOutput {
+	@builtin(position) clip_position: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) idx: u32) -> VertexOutput {
+	var pos = array<vec2<f32>, 3>(
+		vec2<f32>(-1.0, -1.0), vec2<f32>( 3.0, -1.0), vec2<f32>(-1.0,  3.0));
+	var uv = array<vec2<f32>, 3>(
+		vec2<f32>(0.0, 1.0), vec2<f32>(2.0, 1.0), vec2<f32>(0.0, -1.0));
+	var out: VertexOutput;
+	out.clip_position = vec4<f32>(pos[idx], 0.0, 1.0);
+	out.uv = uv[idx];
+	return out;
+}
+
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+	if (u.p.x == 0.0) { return textureSampleLevel(t_src, s_src, in.uv, 0.0); }
+	let d = u.p.xy;
+	let sum = textureSampleLevel(t_src, s_src, in.uv + d, 0.0).rgb
+		+ textureSampleLevel(t_src, s_src, in.uv - d, 0.0).rgb
+		+ textureSampleLevel(t_src, s_src, in.uv + vec2<f32>(d.x, -d.y), 0.0).rgb
+		+ textureSampleLevel(t_src, s_src, in.uv + vec2<f32>(-d.x, d.y), 0.0).rgb;
+	return vec4<f32>(sum * 0.25, 1.0);
 }
 )WGSL";
 

@@ -727,6 +727,17 @@ public sealed unsafe partial class WidgetCanvas : IDisposable
         else (metrics ??= new())[handle] = (measure, step);
     }
 
+    /// <summary>The width of one line of plain text in canvas units, in the canvas font or a <see cref="Widget.Font"/>.</summary>
+    public float MeasureText(ReadOnlySpan<char> text, float fontSize, ulong font = 0)
+    {
+        int length = Encoding.UTF8.GetByteCount(text);
+        Span<byte> data = length <= 512 ? stackalloc byte[length] : new byte[length];
+        Encoding.UTF8.GetBytes(text, data);
+        float width;
+        fixed (byte* bytes = data) Require(Native.MeasureText(Handle, bytes, length, fontSize, font, out width));
+        return width;
+    }
+
     private WidgetCanvas(int mode, ulong entity = 0, float width = 0, float height = 0)
     {
         try

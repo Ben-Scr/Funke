@@ -1,0 +1,1 @@
+- Textures made from pixels at runtime take over the memory of a recently freed one of the same size. Creating and disposing a small texture takes about 10 µs instead of 400 µs. The new counter `GPU.TexturesCreated` in the frame trace shows how many were really created.

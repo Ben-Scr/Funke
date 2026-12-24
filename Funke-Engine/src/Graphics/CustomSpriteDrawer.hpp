@@ -25,7 +25,9 @@ namespace Funke {
 		};
 
 		// sceneSamplers: see CustomMaterialBindings::Initialize.
-		bool Initialize(const char* label, bool sceneSamplers = true);
+		// worldSprites: the instances are Renderer2D's (WebGPUSpriteResources::WorldSpriteStream), else full SpriteInstances.
+		// Plain ones need GetUnmaskedBuffer in vertex buffer 2.
+		bool Initialize(const char* label, bool sceneSamplers = true, bool worldSprites = false);
 		void Shutdown();
 		bool IsInitialized() const { return m_Bindings.IsInitialized(); }
 
@@ -45,6 +47,7 @@ namespace Funke {
 		std::unordered_map<uint64_t, wgpu::RenderPipeline> m_Pipelines;
 		std::unordered_map<uint32_t, wgpu::PipelineLayout> m_PipelineLayouts;
 		std::string m_Label;
+		bool m_WorldSprites = false;
 	};
 
 }

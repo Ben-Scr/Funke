@@ -270,6 +270,7 @@ namespace Funke::Cli {
 				passThrough.push_back("--" + std::string(name) + "=" + resolved);
 			}
 		}
+		if (args.Flag("headless")) passThrough.push_back("--headless");
 		if (!args.Finish(error)) return Fail(error, k_ExitUsage);
 		if (!project) return Fail(error);
 		if (scene && !std::filesystem::is_regular_file(Path::FromUtf8(project->GetSceneFilePath(*scene)))) {

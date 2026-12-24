@@ -58,6 +58,11 @@ namespace Funke::WebGPUBackend {
 	// compile error, so this is the only way to tell a broken module from a good one.
 	bool                ShaderModuleCompiled(const wgpu::ShaderModule& module, std::string* outErrors = nullptr);
 
+	// Queue::WriteTexture, except in headless runs: nobody samples the texels there, and the Null device's staging
+	// memory is capped at 512 MB.
+	void WriteTexture(const wgpu::TexelCopyTextureInfo& destination, const void* data, size_t byteCount,
+		const wgpu::TexelCopyBufferLayout& layout, const wgpu::Extent3D& size);
+
 	// Blocking GPU→CPU copy of an 8-bit RGBA/BGRA texture (needs CopySrc usage). Submits pending frame
 	// commands first so earlier draws into the texture are included. Output: tight RGBA8, top row first.
 	FUNKE_API bool ReadTextureRGBA8(const wgpu::Texture& texture, wgpu::TextureFormat format,

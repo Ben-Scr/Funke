@@ -53,6 +53,8 @@ namespace Funke {
 		static void SetCurrent(Time* time);
 
 		void Update(float deltaTime);
+		// The wall clock, or the sum of the frames' deltas while m_FollowsFrames.
+		float SecondsSince(Clock::time_point wallStart, double frameStart) const;
 		void AdvanceFrameCount() { m_FrameCount++; }
 
 		// Called after RaiseApplicationStart (so engine-init is excluded) and on each editor play-mode entry.
@@ -66,6 +68,11 @@ namespace Funke {
 		float m_GameSimulatedElapsedTime = 0.0f;
 		bool  m_GameStarted = false;
 		int m_FrameCount = 0;
+
+		// Undrawn fixed-step runs finish much faster than real time; a cooldown on the wall clock would never pass there.
+		bool m_FollowsFrames = false;
+		double m_FrameSeconds = 0.0;
+		double m_GameStartFrameSeconds = 0.0;
 
 		Clock::time_point m_StartTime = Clock::now();
 		Clock::time_point m_GameStartTime = Clock::now();

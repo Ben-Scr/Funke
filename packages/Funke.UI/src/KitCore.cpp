@@ -800,13 +800,17 @@ namespace Funke::UI::Kit {
 		Widget lead = Make(m_First + 1, Kind::Spacer, m_First);
 		lead.Width = 2;
 		tree.Add(lead);
+		const TabFit fit{ m_Compact, m_Squeezed, m_IconsOnly, m_Chosen };
 		for (int i = 0; i < count; ++i) {
 			if (std::find(m_Hidden.begin(), m_Hidden.end(), i) != m_Hidden.end()) continue;
 			const Tab& t = Tabs[size_t(i)];
 			const bool active = i == Active;
 			const Key key = TabKey(i);
 			Widget tab = Make(key, Kind::Button, m_First);
-			tab.Width = -1;
+			if (size_t(i) < m_Sizes.size()) SizeTab(tab, fit, { m_Sizes[size_t(i)].Width, m_Sizes[size_t(i)].Close, m_Sizes[size_t(i)].Icon }, active);
+			else tab.Width = -1;
+			const bool narrow = tab.Width >= 0;
+			const bool iconOnly = fit.IconsOnly && !active && !t.Glyph.Empty();
 			const bool pill = m_Round >= 1.5f;
 			tab.Height = active && !pill ? Height - 5 : Height - 10;
 			tab.AlignY = pill ? .5f : 1.f;
@@ -815,9 +819,9 @@ namespace Funke::UI::Kit {
 			tab.RadiusBottomLeft = tab.RadiusBottomRight = pill ? 0.f : -1.f;
 			tab.BorderWidth = -1;
 			tab.Background = active ? ActiveTabColor : TabColor;
-			tree.Add(tab, {}, t.Title, t.Tooltip);
+			tree.Add(tab, {}, t.Title, (narrow || iconOnly) && t.Tooltip.empty() ? t.Title : t.Tooltip);
 			Widget row = Make(key + 2, Kind::Row, key);
-			row.Width = -1;
+			row.Width = narrow ? 0.f : -1.f;
 			row.Gap = 7;
 			row.AlignY = .5f;
 			row.Height = tab.Height;
@@ -826,15 +830,17 @@ namespace Funke::UI::Kit {
 			pad.Width = 7;
 			tree.Add(pad);
 			AddIcon(tree, key + 4, key + 2, t.Glyph, FontSize, t.IconColor ? t.IconColor : active ? TextColor : MutedTextColor);
-			Widget title = Make(key + 3, Kind::Text, key + 2);
-			title.Width = -1;
-			title.MaxWidth = MaxTitleWidth;
-			title.AlignY = .5f;
-			title.FontSize = FontSize;
-			title.Overflow = TextOverflow::Ellipsis;
-			title.Foreground = active ? TextColor : MutedTextColor;
-			title.Options = ExcludeSemantics;
-			tree.Add(title, t.Title);
+			if (!iconOnly) {
+				Widget title = Make(key + 3, Kind::Text, key + 2);
+				title.Width = narrow ? 0.f : -1.f;
+				title.MaxWidth = MaxTitleWidth;
+				title.AlignY = .5f;
+				title.FontSize = FontSize;
+				title.Overflow = TextOverflow::Ellipsis;
+				title.Foreground = active ? TextColor : MutedTextColor;
+				title.Options = ExcludeSemantics;
+				tree.Add(title, t.Title);
+			}
 			if (t.Dirty) {
 				Widget star = Make(key + 7, Kind::Text, key + 2);
 				star.Width = -1;
@@ -844,7 +850,8 @@ namespace Funke::UI::Kit {
 				star.Options = ExcludeSemantics;
 				tree.Add(star, "*");
 			}
-			if (t.Closable && !m_ReadOnly) {
+			const bool closer = t.Closable && !m_ReadOnly && (active || !m_Compact);
+			if (closer) {
 				Widget close = Make(key + 1, Kind::Button, key + 2);
 				close.Width = close.Height = 30;
 				close.AlignY = .5f;
@@ -865,7 +872,7 @@ namespace Funke::UI::Kit {
 				tree.Add(glyph, "M0 0M12 12M2 2L10 10M10 2L2 10");
 			}
 			Widget tail = Make(key + 8, Kind::Spacer, key + 2);
-			tail.Width = t.Closable ? 3.f : 7.f;
+			tail.Width = closer ? 3.f : 7.f;
 			tree.Add(tail);
 			if (active) {
 				Widget line = Make(key + 9, Kind::Box, key);
@@ -880,22 +887,11 @@ namespace Funke::UI::Kit {
 			}
 		}
 		Widget fill = Make(m_First + 2, Kind::Spacer, m_First);
+		if (fit.Fills()) fill.Width = 1;
 		tree.Add(fill);
 		if (!m_Hidden.empty()) {
-			Widget more = Make(OverflowKey(), Kind::Button, m_First);
-			more.Width = -1;
-			more.Height = Height - 10;
-			more.AlignY = .5f;
-			more.Padding = 9;
-			more.Radius = 7;
-			more.FontSize = FontSize * .9f;
-			more.BorderWidth = -1;
-			more.Background = k_Clear;
-			more.Foreground = MutedTextColor;
-			m_MenuText.assign("+");
-			m_MenuText += std::to_string(m_Hidden.size());
-			m_MenuText += " \xc2\xbb";
-			tree.Add(more, m_MenuText, Kit::Text("tabBar.all", "All tabs"), Kit::Text("tabBar.all", "All tabs"));
+			AddTabOverflow(tree, OverflowKey(), m_First + 9, m_First + 10, m_First + 11, m_First + 12, m_First, m_Hidden.size(), size_t(count),
+				Height - 10, m_Round >= 1.5f ? 0.f : 2.5f, m_Round >= 1.5f ? (Height - 10) * .5f : 7 * m_Round, FontSize, TextColor, Kit::Text("tabBar.all", "All tabs"));
 		}
 	}
 
@@ -904,26 +900,34 @@ namespace Funke::UI::Kit {
 		const int count = int(std::min<size_t>(Tabs.size(), 200));
 		if (count == 0 && !m_Hidden.empty()) { m_Hidden.clear(); Notify(); }
 		if (!document.GetBounds(m_First, bar) || count == 0) return;
-		m_Widths.resize(size_t(count), 0);
+		constexpr float gap = 3, spacing = 7;
+		std::vector<TabSize> sizes(static_cast<size_t>(count));
+		bool resized = m_Sizes.size() != size_t(count);
+		m_Sizes.resize(size_t(count));
 		for (int i = 0; i < count; ++i) {
-			Rect t;
-			if (document.GetBounds(TabKey(i), t) && t.Width > 0) m_Widths[size_t(i)] = t.Width;
-			else if (m_Widths[size_t(i)] <= 0) m_Widths[size_t(i)] = std::min(MaxTitleWidth, float(Tabs[size_t(i)].Title.size()) * FontSize * .55f) + 30;
-		}
-		float room = bar.Width - 10, total = 0;
-		for (float w : m_Widths) total += w + 3;
-		std::vector<int> hidden;
-		if (total > room) {
-			room -= FontSize * 3.2f + 21;
-			float used = m_Widths[size_t(Active)] + 3;
-			for (int i = 0; i < count; ++i) {
-				if (i == Active) continue;
-				if (used + m_Widths[size_t(i)] + 3 <= room) used += m_Widths[size_t(i)] + 3;
-				else hidden.push_back(i);
+			const Tab& t = Tabs[size_t(i)];
+			TabSize& size = sizes[size_t(i)];
+			size.Width = std::min(MaxTitleWidth, document.MeasureText(t.Title, FontSize)) + 4 * spacing + (t.Glyph.Empty() ? 0 : FontSize + spacing);
+			if (!t.Glyph.Empty()) size.Icon = FontSize + 4 * spacing;
+			if (t.Dirty) {
+				const float mark = document.MeasureText("*", FontSize) + spacing;
+				size.Width += mark;
+				if (size.Icon > 0) size.Icon += mark;
 			}
+			// The close button and its gap, less the wider end of a tab without one.
+			if (t.Closable && !m_ReadOnly) size.Close = 30 + spacing - 4;
+			size.Width += size.Close;
+			auto& last = m_Sizes[size_t(i)];
+			resized |= std::abs(last.Width - size.Width) > .5f || last.Close != size.Close || last.Icon != size.Icon;
+			last = { size.Width, size.Close, size.Icon };
 		}
-		if (hidden != m_Hidden) {
-			m_Hidden = std::move(hidden);
+		const TabFit fit = FitTabs(sizes, std::clamp(Active, 0, count - 1), bar.Width - 2 - gap - 1 - 4, gap, FontSize, m_NextHidden);
+		if (fit != TabFit{ m_Compact, m_Squeezed, m_IconsOnly, m_Chosen } || m_NextHidden != m_Hidden || (resized && fit.Fills())) {
+			m_Compact = fit.Compact;
+			m_Squeezed = fit.Squeezed;
+			m_IconsOnly = fit.IconsOnly;
+			m_Chosen = fit.Chosen;
+			m_Hidden = m_NextHidden;
 			Notify();
 		}
 	}

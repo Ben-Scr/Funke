@@ -30,6 +30,7 @@ namespace Funke {
 
 		bool EnsureSurfaceTexture() {
 			if (g_Frame.HasSurfaceTexture) return true;
+			if (!g_Surface) return false;
 			FUNKE_PROFILE_SCOPE("GPU.SurfaceAcquire");
 
 			bool replaced = false;
@@ -131,6 +132,12 @@ namespace Funke {
 	}
 
 	namespace WebGPUBackend {
+		void WriteTexture(const wgpu::TexelCopyTextureInfo& destination, const void* data, size_t byteCount,
+			const wgpu::TexelCopyBufferLayout& layout, const wgpu::Extent3D& size)
+		{
+			if (!g_Headless) g_Queue.WriteTexture(&destination, data, byteCount, &layout, &size);
+		}
+
 		bool ReadTextureRGBA8(const wgpu::Texture& texture, wgpu::TextureFormat format,
 			uint32_t width, uint32_t height, std::vector<uint8_t>& outRgba)
 		{
@@ -221,6 +228,7 @@ namespace Funke {
 			if (!g_Initialized) return;
 
 			if (!g_Frame.PresentedSwapChain) {
+				// Headless too: the submit below is what lets the Null device free finished resources.
 				EnsureFrameEncoder();
 				if (EnsureSurfaceTexture()) {
 					wgpu::RenderPassColorAttachment colorAtt{};
@@ -261,6 +269,7 @@ namespace Funke {
 #endif
 
 			Framebuffer::ProcessFrameEndDeferredDestroy();
+			Texture2D::TrimReusable();
 			GpuPassTrace::AfterSubmit();
 			g_Frame = FrameState{};
 			PumpEvents();

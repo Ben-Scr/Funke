@@ -547,6 +547,8 @@ namespace Funke::UI {
 		FUNKE_UI_API bool GetScroll(Key id, ScrollMetrics& metrics) const;
 		FUNKE_UI_API bool ScrollIntoView(Key id);
 		FUNKE_UI_API void SetMeasure(Measure measure, uint64_t revision, Measure rich = nullptr, CaretStep step = nullptr);
+		// The width of one line of plain text in a Widget::Font, 0 for the document's font, in the units of Widget::Width.
+		FUNKE_UI_API float MeasureText(std::string_view text, float size, uint64_t font = 0) const;
 		// Measures text of widgets with a Font of their own; others keep SetMeasure's callbacks.
 		FUNKE_UI_API void SetFontMeasure(FontMeasure measure, uint64_t revision);
 		// The focused text field's keyboard, and whether it hides its text. Text and false without a focused field.

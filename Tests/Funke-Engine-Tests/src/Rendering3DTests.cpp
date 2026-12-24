@@ -1683,13 +1683,15 @@ namespace {
 			for (int i = 0; i < 7; ++i) {
 				auto& instance = instances.emplace_back(Vec2{ 0, 0 }, Vec2{ 1, 1 }, 0.0f,
 					i % 2 ? Color(0, 1, 0, 0.5f) : Color(1, 0, 0, 0.5f), handle, static_cast<short>(i), 0);
-				instance.HasTextureMask = i % 3 != 0;
-				instance.MaskTextureHandle = maskHandle;
-				instance.MaskRectMin = { -0.5f, -0.5f };
-				instance.MaskRectMax = { 0.5f, 0.5f };
 			}
 			const uint32_t token = Renderer2D::RegisterInstanceContributor(
-				[&](const Scene&, const AABB&, std::vector<Instance44>& out) { out.insert(out.end(), instances.begin(), instances.end()); });
+				[&](const Scene&, const AABB&, std::vector<Instance44>& out) {
+					const uint32_t textureMask = Renderer2D::AddTextureMask({ .Texture = maskHandle, .RectMin = { -0.5f, -0.5f }, .RectMax = { 0.5f, 0.5f } });
+					for (size_t i = 0; i < instances.size(); ++i) {
+						out.push_back(instances[i]);
+						if (i % 3 != 0) out.back().TextureMask = textureMask;
+					}
+				});
 			struct ContributorScope { uint32_t Token; ~ContributorScope() { Renderer2D::UnregisterInstanceContributor(Token); } } contribution{ token };
 			auto scene = Scene::CreateDetachedScene("Sprite window limits");
 			auto capture = [&](const char* limit, std::vector<uint8_t>& pixels) {
@@ -2521,8 +2523,21 @@ TEST_CASE("GPU weighted blended transparency is independent of submission order 
 	CHECK(application.BlendedCentre.b > 40);
 }
 
-TEST_CASE("GPU point and spot lights cast shadows within the local shadow budget" * doctest::skip(!GpuTestEvidence::Requested())) {
-	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+// The mesh shaders without unused lighting paths, which phones use: "1" on, "0" off.
+struct MeshVariantScope {
+	explicit MeshVariantScope(const char* value) { Set(value); }
+	~MeshVariantScope() { Set(nullptr); }
+	static void Set(const char* value) {
+#ifdef FNK_PLATFORM_WINDOWS
+		_putenv_s("FUNKE_TEST_MESH_VARIANTS", value ? value : "");
+#else
+		if (value) setenv("FUNKE_TEST_MESH_VARIANTS", value, 1);
+		else unsetenv("FUNKE_TEST_MESH_VARIANTS");
+#endif
+	}
+};
+
+static void CheckLocalShadows() {
 	TempDirectory files("FunkeLocalShadows_");
 	// fn vertex routes the spot's slab through the custom shadow pipeline with the tile's own frame copy.
 	const uint64_t material = RegisterProbeMaterial(files, "slab", R"WGSL(// @target Mesh3D
@@ -2570,6 +2585,36 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(application.Toggled.PointLit < off.PointLit * 0.5f);
 	CHECK(application.Reenabled.Point == doctest::Approx(on.Point).epsilon(0.03));
 	CHECK(application.Reenabled.Spot == doctest::Approx(on.Spot).epsilon(0.03));
+}
+
+TEST_CASE("GPU point and spot lights cast shadows within the local shadow budget" * doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	CheckLocalShadows();
+}
+
+TEST_CASE("GPU mesh shaders without unused lighting paths draw lights and shadows that are switched on later"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	struct Variants {
+		explicit Variants(const char* value) { Set(value); }
+		~Variants() { Set(nullptr); }
+		static void Set(const char* value) {
+#ifdef FNK_PLATFORM_WINDOWS
+			_putenv_s("FUNKE_TEST_MESH_VARIANTS", value ? value : "");
+#else
+			if (value) setenv("FUNKE_TEST_MESH_VARIANTS", value, 1);
+			else unsetenv("FUNKE_TEST_MESH_VARIANTS");
+#endif
+		}
+	};
+	const auto countPipelines = [](const char* variants) {
+		const Variants scope(variants);
+		const size_t before = Renderer3D::GetPipelineCreationCount();
+		CheckLocalShadows();
+		return Renderer3D::GetPipelineCreationCount() - before;
+	};
+	const size_t general = countPipelines("0");
+	CHECK(countPipelines("1") > general);
 }
 
 TEST_CASE("Billboard bounds contain shader corners for every rotation and camera basis") {

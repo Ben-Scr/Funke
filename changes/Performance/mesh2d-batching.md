@@ -1,0 +1,1 @@
+- 2D meshes (Mesh Renderer 2D, terrain and other generated shapes) draw several times faster in large numbers: neighbouring meshes with the same texture now share one draw call, and meshes that did not change are not computed again. 5000 meshes went from 7.5 to 1.8 ms per frame.

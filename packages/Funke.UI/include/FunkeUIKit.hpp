@@ -491,8 +491,8 @@ namespace Funke::UI::Kit {
 	// ---- tabs ----
 
 	struct Tab { std::string Title, Tooltip; Icon Glyph; uint32_t IconColor = 0; bool Closable = false, Dirty = false; uint64_t Tag = 0; };
-	// A row of tabs: one active, optional close buttons and a dirty mark, and a "»" menu listing the tabs that do not
-	// fit. Keys [first, first + 4096), at most 200 tabs.
+	// A row of tabs: one active, optional close buttons and a dirty mark. Without enough room the titles shorten,
+	// then tabs show only their icons, and at last a button with the number of hidden tabs opens a menu of all. Keys [first, first + 4096), at most 200 tabs.
 	class FUNKE_UI_API TabBar : public Control {
 	public:
 		static constexpr Key k_Range = 4096;
@@ -514,8 +514,13 @@ namespace Funke::UI::Kit {
 		void Apply(const Palette& palette) override;
 	private:
 		void Choose(int tab);
-		std::vector<int> m_Hidden;
-		std::vector<float> m_Widths;
+		std::vector<int> m_Hidden, m_NextHidden;
+		// What every tab wants: its width, the close button's part of it, and its width as an icon.
+		struct Size { float Width = 0, Close = 0, Icon = 0; };
+		std::vector<Size> m_Sizes;
+		// How the tabs adapt to the room (see TabFit).
+		bool m_Compact = false, m_Squeezed = false, m_IconsOnly = false;
+		float m_Chosen = 0;
 		std::string m_MenuText;
 	};
 

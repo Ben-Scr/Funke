@@ -1,6 +1,6 @@
 ---
 name: funke-cli-testing
-description: "Run and test a Funke game from the command line: funke run and its runtime flags, input scripts with keys, mouse, touch, text and gamepad, game-time screenshots, isolated save profiles, and funke test suites with waitUntil and assert steps and screenshot baselines. Use to verify gameplay without a person at the keyboard, to reproduce a bug deterministically, or to write an automated core-loop test."
+description: "Run and test a Funke game from the command line: funke run and its runtime flags, input scripts with keys, mouse, touch, text and gamepad, game-time screenshots, isolated save profiles, simulation runs without rendering, and funke test suites with waitUntil and assert steps and screenshot baselines. Use to verify gameplay without a person at the keyboard, to reproduce a bug deterministically, or to write an automated core-loop test."
 ---
 
 # Running and testing from the command line
@@ -33,10 +33,55 @@ funke run --project <root> --scene Level2 --input-script Tests\Input\win.json --
 | `--fixed-step 60` | fixed frame time, for reproducible runs |
 | `--quit-at <time>` | end the run at a game time |
 | `--exec "cmd; cmd"` | console and `[DevCommand]` lines on the first game frame |
+| `--headless` | no window and no GPU work; the game logic runs as usual (next section) |
 
 When these flags are passed directly to `Funke-Runtime.exe` or a built game, they take the `--flag=value` form; a space-separated value is silently ignored there.
 
 Any of these flags marks the run as automated: the engine mutes audio (`Application.IsAutomatedRun`) and the window must not take focus. Always give test runs their own `--prefs-profile`, so the player's real saves stay untouched, and delete the profile folder afterwards when the test wrote saves.
+
+## Simulate without rendering
+
+A run whose result is a log or a number must not load the person's graphics card. Add `--headless`:
+
+```powershell
+funke run --project <root> --headless --input-script Tests\Input\win.json --fixed-step 60 --prefs-profile qa
+```
+
+- No window opens and the GPU stays idle. Scripts, physics, animation, input scripts, UI layout and clicks, cameras, texture sizes, dev commands, logs and exit codes work as in a drawn run.
+- With a fixed step (`--fixed-step` or `"fixedStep"` in the script) frames run as fast as the CPU allows, whatever VSync and `TargetFrameRate` say. The game needs no code for it. `Time.ElapsedTime` and `Time.RealtimeSinceStartup` follow the frames there; `Stopwatch`, `DateTime` and `Task.Delay` stay on the wall clock, so game logic built on them behaves differently.
+- The screen has the project's build size, so scripted clicks land where they do in a window of that size.
+- Nothing is drawn: screenshot steps are skipped with a warning that names the file, pixels read back from camera textures or compute shaders are empty, draw statistics are 0. Check looks, and logic that depends on such pixels, in a drawn run.
+- Also `Funke-Runtime.exe --headless`, a built desktop game and `Run.ps1 -App Runtime -Headless` (engine repository).
+
+### Without the switch
+
+`funke test` and Play mode in the editor always draw, and engines before 2026-12-24 don't know `--headless`. There, turn drawing off from the game with a test command, on the first step of the input script:
+
+```csharp
+using Funke;
+
+public static class SimulationCommands
+{
+    [DevCommand("sim.on", Description = "Simulates without drawing, as fast as the CPU allows")]
+    public static void Simulate()
+    {
+        Application.VsyncEnabled = false;
+        Application.TargetFrameRate = 0f;                                              // only because nothing is drawn
+        RenderSettings.ShadowQuality = ShadowQualityLevel.Off;
+        RenderSettings.ParticleQuality = ParticleQualityLevel.Off;
+        RenderSettings.PostProcessingEnabled = false;
+        Camera3D.Main?.RenderToTexture(16, 16, CameraTextureUpdate.OnDemand);          // a picture nobody asks for
+    }
+}
+```
+
+- Disable the entity that owns the UI as well. Repeat the camera and UI part after every scene load: a new scene brings a new camera.
+- Use `"fixedStep": 60` in the input script. Each frame still advances 1/60 s, so the logic is the same and only the waiting disappears. Measured on a 5v5 bot shooter: 1 ms instead of 10.5 ms a frame, a whole match in 12 s.
+- Pass a tiny window (`Run.ps1 … -ExtraArgs "--resolution","320x180"`) and end the run from the game with `Application.Quit()` once the result is logged.
+- An `Animator` or `SkinnedMeshRenderer` whose Culling Mode is not **Always Animate** stops writing its pose, so hit shapes on bones freeze. Leave the mode at its default or compare one drawn run.
+- Needs the scene drawn after all? Lowest settings: `RenderSettings.RenderScale = 0.5f`, shadows, ambient occlusion, reflections, fog, soft shadows and post-processing off, `TextureQuality` lowest, `AntiAliasing` off, and keep a frame limit.
+- Set these values directly, not through the game's settings menu code, which would save them to the profile.
+- A 2D game does the same with `Camera2D.Main?.RenderToTexture(…)`.
 
 ## Input scripts
 

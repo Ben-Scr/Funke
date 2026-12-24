@@ -1,6 +1,6 @@
 ---
 name: game-test-budget
-description: "Decide how much to test, and keep it small and deterministic: pick only the checks a change can break, prefer unit tests and asserted fixed-step runs over long playthroughs and screenshots, keep each run short, and say what was left out. Use BEFORE starting any test run of a game or the engine, before rerunning a suite, when a project has piled up many scripted runs, and when tests take minutes, time out or give different results each time."
+description: "Decide how much to test, and keep it small and deterministic: pick only the checks a change can break, prefer unit tests and asserted fixed-step runs over long playthroughs and screenshots, run logic tests without rendering or at the lowest graphics settings, keep each run short, and say what was left out. Use BEFORE starting any test run of a game or the engine, before rerunning a suite, when a project has piled up many scripted runs, and when tests take minutes, time out or give different results each time."
 ---
 
 # Test budget
@@ -49,7 +49,24 @@ Go down the list only when the step above cannot show the fault.
 - Decide pass or fail with a number and a tolerance. A run that only ends with exit code 0 proves that it did not crash, nothing more.
 - Speed up slow processes (burning, filling, growth) with a test setting where the outcome stays the same; keep one run at normal speed when the duration itself matters.
 - Click UI by element name or through a command where possible. Fixed coordinates miss their button after the next layout change, and the test still passes when nothing asserts the result.
-- Low resolution unless the picture is judged. Quit as soon as the last check is done.
+- Quit as soon as the last check is done.
+
+## Draw only what the check looks at
+
+The person works on the same PC. Before each run ask: does anyone or anything look at the picture?
+
+| What the run proves | How it runs |
+|---|---|
+| Rules, AI, economy, physics, saves, balance: the result is a log or a number | **No rendering.** Unit test or headless run (Funke: `funke run --headless`); otherwise simulate with the camera and the UI switched off |
+| Logic that needs the scene drawn or real clicks in the UI | Lowest graphics settings, smallest window that still works, capped frame rate |
+| Looks, effects, layout, graphics settings | The quality under test, only for this run, and as short as possible |
+| Speed | The settings the players use, one run at a time |
+
+- Never leave a logic run at the game's default quality, and never uncap the frame rate while a scene is being drawn: that takes the whole graphics card.
+- Without drawing, an uncapped fixed-step run is welcome: it finishes many times faster than real time.
+- Switch settings for the run only (`RenderSettings`, a test command). Do not save them to the player's settings.
+- Start such runs with low process priority, at most two at once.
+- Check once that the simulated run gives the same kind of results as a drawn one: animation, hit shapes and triggers can depend on visibility.
 
 ## Running
 
@@ -78,6 +95,7 @@ A crash or failure that did not come back is reported as seen once and unexplain
 - Engine: `scripts\dev\Test.ps1 -Suite Engine -Filter "*Prefab*"` instead of all suites.
 - Game logic with pass or fail: `funke test Tests\<name>.test.json --json` with a small `size` such as `640x360`, `fixedStep`, `waitUntil` and `assert` steps, and `baseline` for looks.
 - A quick look at one moment: `funke run` or `scripts\dev\Run.ps1 -App Runtime` with `--fixed-step 60` (`-FixedStep 60`), an input script that ends with `quit`, and one or two screenshots.
+- Logic runs without rendering: `funke-cli-testing` → *Simulate without rendering*.
 - Files: `funke validate --project <root>`.
 - Syntax and options: `funke-cli-testing`.
 

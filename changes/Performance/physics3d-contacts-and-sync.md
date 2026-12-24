@@ -1,0 +1,1 @@
+- 3D physics with many moving bodies costs about a third less (6,000 bodies: 13.0 to 8.6 ms per frame). Contacts are queued per thread, unchanged colliders are skipped, and poses are written in parallel.

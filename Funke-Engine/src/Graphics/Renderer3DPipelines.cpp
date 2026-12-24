@@ -46,6 +46,9 @@ namespace Funke {
 			MeshVertexStreams& operator=(const MeshVertexStreams&) = delete;
 		};
 
+		// More would take the processor cores the game needs on a phone.
+		constexpr size_t k_MaxBackgroundPipelines = 2;
+
 		// Cache key of a pipeline that draws into the scene target; variant tells apart pipelines of one kind.
 		// Matches a pass with a depth attachment without testing or writing it.
 		wgpu::DepthStencilState UntestedDepth() {
@@ -66,11 +69,13 @@ namespace Funke {
 	// BackFaces culls front faces; WeightedBlended renders fs_oit into the WeightedBlendedOit formats (colorFormat unused).
 	wgpu::RenderPipeline Renderer3D::GpuState::GetMeshPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool transparent, bool doubleSided,
 		MeshPass meshPass) {
+		const bool outline = meshPass == MeshPass::Outline;
 		const uint64_t key = ScenePipelineKey(colorFormat, sampleCount, (transparent ? 1u : 0u) | (doubleSided ? 2u : 0u)
 			| (static_cast<uint64_t>(meshPass) << 2));
-		if (auto it = MeshPipelines.find(key); it != MeshPipelines.end()) {
-			return it->second;
+		if (outline) {
+			if (auto it = MeshPipelines.find(key); it != MeshPipelines.end()) return it->second;
 		}
+		else if (auto ready = FindLitPipeline(MeshPipelines, key, false)) return *ready;
 
 		MeshVertexStreams streams;
 		const bool solid = meshPass == MeshPass::Solid;
@@ -79,7 +84,6 @@ namespace Funke {
 			streams.Buffers[1].attributeCount = k_InstanceVec4Count - 1;  // no UV transform
 		}
 		const bool oit = meshPass == MeshPass::WeightedBlended;
-		const bool outline = meshPass == MeshPass::Outline;
 
 		wgpu::BlendState blend{};
 		blend.color.operation = wgpu::BlendOperation::Add;
@@ -140,16 +144,74 @@ namespace Funke {
 		desc.multisample.count = sampleCount;
 		desc.multisample.mask = 0xFFFFFFFF;
 
-		if (Batch) {
-			Batch->Add(device, desc, [this, key](wgpu::RenderPipeline created, const std::string& error) {
+		if (!outline) return CreateLitPipeline(MeshPipelines, key, desc, fragment, nullptr);
+		wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
+		if (pipeline) MeshPipelines.emplace(key, pipeline);
+		return pipeline;
+	}
+
+	std::optional<wgpu::RenderPipeline> Renderer3D::GpuState::FindLitPipeline(const std::unordered_map<uint64_t, wgpu::RenderPipeline>& general,
+		uint64_t key, bool custom) const {
+		const auto found = general.find(key);
+		if (Features != MeshFeature_All) {
+			const auto special = FeaturePipelines.find({ key, Features, custom });
+			if (special != FeaturePipelines.end() && special->second) return special->second;
+			if (special == FeaturePipelines.end() && found != general.end() && found->second
+				&& BackgroundPipelines.PendingCount() < k_MaxBackgroundPipelines) return std::nullopt;
+		}
+		if (found == general.end()) return std::nullopt;
+		return found->second;
+	}
+
+	wgpu::RenderPipeline Renderer3D::GpuState::CreateLitPipeline(std::unordered_map<uint64_t, wgpu::RenderPipeline>& general, uint64_t key,
+		const wgpu::RenderPipelineDescriptor& desc, wgpu::FragmentState& fragment, const CustomShaderProgram* program) {
+		const wgpu::Device device = WebGPUBackend::GetDevice();
+		const wgpu::ConstantEntry features{ .key = "fnk_features", .value = double(Features) };
+		const FeaturePipelineKey featureKey{ key, Features, program != nullptr };
+		if (Features != MeshFeature_All && !FeaturePipelines.contains(featureKey)) {
+			// Old shader versions and light setups leave entries behind; the live ones come back in the background.
+			if (FeaturePipelines.size() > 512) FeaturePipelines.clear();
+			fragment.constantCount = 1;
+			fragment.constants = &features;
+			const auto store = [this, featureKey](wgpu::RenderPipeline created, const std::string& error) {
 				++g_PipelineCreations;
-				if (created) MeshPipelines.emplace(key, std::move(created));
+				if (!created) FNK_CORE_WARN_TAG("Renderer3D", "A mesh pipeline for the lighting paths {:#x} could not be created: {}", featureKey.Features, error);
+				FeaturePipelines.insert_or_assign(featureKey, std::move(created));
+			};
+			if (const auto found = general.find(key); found != general.end()) {
+				// Drawing with the general pipeline meanwhile looks the same, so the frame does not wait.
+				if (BackgroundPipelines.Add(device, desc, store)) FeaturePipelines.emplace(featureKey, nullptr);
+				return found->second;
+			}
+			if (Batch) {
+				Batch->Add(device, desc, store);
+				return nullptr;
+			}
+			wgpu::RenderPipeline pipeline = program ? CustomShaderGpu::CreatePipeline(desc, *program) : device.CreateRenderPipeline(&desc);
+			++g_PipelineCreations;
+			FeaturePipelines.insert_or_assign(featureKey, pipeline);
+			return pipeline;
+		}
+		if (Batch == &BackgroundPipelines) {
+			// The program may be gone when this finishes.
+			Batch->Add(device, desc, [&general, key](wgpu::RenderPipeline created, const std::string& error) {
+				++g_PipelineCreations;
+				if (!created) FNK_CORE_WARN_TAG("Renderer3D", "A mesh pipeline could not be created: {}", error);
+				general.emplace(key, std::move(created));
+			});
+			return nullptr;
+		}
+		if (program) return CreateCustomPipeline(general, key, desc, *program);
+		if (Batch) {
+			Batch->Add(device, desc, [&general, key](wgpu::RenderPipeline created, const std::string& error) {
+				++g_PipelineCreations;
+				if (created) general.emplace(key, std::move(created));
 				else FNK_CORE_ERROR_TAG("Renderer3D", "A mesh pipeline could not be created: {}", error);
 			});
 			return nullptr;
 		}
 		wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
-		if (pipeline) MeshPipelines.emplace(key, pipeline);
+		if (pipeline) general.emplace(key, pipeline);
 		return pipeline;
 	}
 
@@ -198,7 +260,10 @@ namespace Funke {
 	// User shader: same vertex streams as "mesh", group 0 = frame, group 1 = the shader's globals/properties/textures.
 	wgpu::RenderPipeline Renderer3D::GpuState::GetCustomPipeline(wgpu::TextureFormat colorFormat, uint32_t sampleCount, const CustomShaderProgram& program, bool outline) {
 		const uint64_t key = ScenePipelineKey(colorFormat, sampleCount, (program.Id << 1) | (outline ? 1u : 0u));
-		if (auto it = CustomPipelines.find(key); it != CustomPipelines.end()) return it->second;
+		if (outline) {
+			if (auto it = CustomPipelines.find(key); it != CustomPipelines.end()) return it->second;
+		}
+		else if (auto ready = FindLitPipeline(CustomPipelines, key, true)) return *ready;
 		// Recompiles leave old ids behind; rebuilding the few live ones is cheap.
 		if (CustomPipelines.size() > 128) CustomPipelines.clear();
 
@@ -241,7 +306,7 @@ namespace Funke {
 		desc.multisample.count = sampleCount;
 		desc.multisample.mask = 0xFFFFFFFF;
 
-		if (layout) return CreateCustomPipeline(CustomPipelines, key, desc, program);
+		if (layout) return outline ? CreateCustomPipeline(CustomPipelines, key, desc, program) : CreateLitPipeline(CustomPipelines, key, desc, fragment, &program);
 		CustomPipelines.emplace(key, nullptr);
 		return nullptr;
 	}
@@ -376,21 +441,26 @@ namespace Funke {
 	void Renderer3D::GpuState::PrepareFramePipelines(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool prepass,
 		VolumetricFogState* fog, bool reflections) {
 		if (!PipelineBatch::IsSupported()) return;
+		BackgroundPipelines.Poll();
 		PipelineBatch batch;
 		Batch = &batch;
-		for (const FrameMaterial& material : FrameMaterials) {
-			if (!material.ResourcesResolved) continue;
+		const auto requestColor = [&](const FrameMaterial& material) {
 			if (material.Program) {
-				const ShaderDescription& description = material.Program->Description;
 				GetCustomPipeline(colorFormat, sampleCount, *material.Program);
-				if (description.HasOwnShadowPass()) GetCustomShadowPipeline(*material.Program);
-				if (prepass && description.DepthWrite && description.Blend == ShaderBlend::Opaque) GetCustomPrepassPipeline(device, *material.Program, false);
-				continue;
+				return;
 			}
 			const bool doubleSided = material.Value && material.Value->DoubleSided;
 			if (material.WeightedBlended) GetMeshPipeline(device, colorFormat, sampleCount, true, doubleSided, MeshPass::WeightedBlended);
 			else GetMeshPipeline(device, colorFormat, sampleCount, material.Transparent, doubleSided,
 				material.Transparent ? MeshPass::Standard : material.Pass);
+		};
+		for (const FrameMaterial& material : FrameMaterials) {
+			if (!material.ResourcesResolved) continue;
+			requestColor(material);
+			if (!material.Program) continue;
+			const ShaderDescription& description = material.Program->Description;
+			if (description.HasOwnShadowPass()) GetCustomShadowPipeline(*material.Program);
+			if (prepass && description.DepthWrite && description.Blend == ShaderBlend::Opaque) GetCustomPrepassPipeline(device, *material.Program, false);
 		}
 		if (fog) fog->Ensure(device, FrameLayout, &batch);
 		if (reflections && SsrPipelines.empty()) {
@@ -399,6 +469,16 @@ namespace Funke {
 			if (glossy != DrawItems.end()) GetSsrPipeline(device, colorFormat, sampleCount, false);
 		}
 		batch.Finish();
+		if (Features != MeshFeature_All) {
+			// The general pipelines follow in the background, for the first frame with a light or shadow this view lacks.
+			const uint32_t features = std::exchange(Features, MeshFeature_All);
+			Batch = &BackgroundPipelines;
+			for (const FrameMaterial& material : FrameMaterials) {
+				if (BackgroundPipelines.PendingCount() >= k_MaxBackgroundPipelines) break;
+				if (material.ResourcesResolved) requestColor(material);
+			}
+			Features = features;
+		}
 		Batch = nullptr;
 	}
 

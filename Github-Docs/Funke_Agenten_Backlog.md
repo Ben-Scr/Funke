@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 23. Dezember 2026. **24 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 23. Dezember 2026. **29 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -11,14 +11,19 @@ Stand 23. Dezember 2026. **24 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 
 ## Aufgabenübersicht
 
-### K2 · Mittel (4 offen)
+### K2 · Mittel (9 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
 | [EDT-045](#task-edt-045) | Scripting | iOS-Exporte ohne C# vom Mono-Runtime befreien |
+| [EDT-065](#task-edt-065) | Game UI und Text | Funke.UI: Schriften mit hohen Großbuchstaben nicht mehr oben abschneiden |
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
+| [QAL-036](#task-qal-036) | Auslieferung | Export aus dem installierten SDK mit nativen Engine-Paketen wie Funke.UI reparieren |
+| [QAL-037](#task-qal-037) | Auslieferung | Export abbrechen, wenn Player und Engine-DLL aus verschiedenen Quellständen stammen |
+| [QAL-038](#task-qal-038) | CI und Tests | Testläufe mit fehlendem oder ungültigem Inputscript sofort mit Fehler beenden |
+| [QAL-039](#task-qal-039) | CI und Tests | Absturzbericht beim Beenden des Players von außen klären |
 
 ### K3 · Hoch (17 offen)
 
@@ -116,6 +121,34 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 - `Funke:scripts/platform/funke_platform_sdk/protocol.py`
 - `Funke:Github-Docs/Documentation/Engine-Core/Engine-Modules.md`
 
+<a id="task-edt-065"></a>
+
+### EDT-065 – Funke.UI: Schriften mit hohen Großbuchstaben nicht mehr oben abschneiden
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler · **Belegstatus:** bestätigt
+
+**Herkunft:** Beim Bau des Spiels Hot Parcel gefunden (Stand `b311cd34` mit lokalen Änderungen, 23.12.2026).
+
+**Ausgangslage:** Ein `Text` mit `Overflow = Clip`, dessen Höhe der Schriftgröße entspricht, verliert mit `PressStart2P.ttf` die oberste Pixelzeile, obwohl darunter Platz frei bleibt. Ursache: `PackageEntry.cpp` setzt die Grundlinie fest auf Mitte + 0,35 × Schriftgröße und liest die Maße der Schrift nicht. Das passt zu Großbuchstaben von etwa 0,7 em. Press Start 2P hat 1,0 em Oberlänge und keine Unterlänge und ragt deshalb 0,15 em über die Box. `Document.cpp` rechnet bei Rich Text ebenfalls mit festen Werten (Grundlinie 1,0 em, Unterlänge 0,3 em); dort wurde kein Fehler beobachtet.
+
+**Umgehung im Spiel:** Box 1,5 × Schriftgröße hoch und um 0,09 × Schriftgröße nach oben versetzt (`PixelView.cs`).
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:packages/Funke.UI/src/PackageEntry.cpp` (`fontSize * .35f`, zwei Stellen: Textbild und normaler Text)
+- `Funke:packages/Funke.UI/src/Document.cpp` (`line.Base`, `line.Height`)
+
+**Anweisungen:**
+
+1. Einen kleinen Fall mit Press Start 2P und der Standardschrift anlegen, Box genau so hoch wie die Schriftgröße.
+2. Die Grundlinie aus den Maßen der Schrift bestimmen. Die Lage der Standardschrift darf sich dabei nicht ändern, sonst verschieben sich Editor, Launcher und bestehende Spiele.
+3. Auswahl, Caret, Unterstreichung, Links und Schrift-Fallbacks mitprüfen, weil sie dieselben festen Werte verwenden.
+
+**Abnahme:**
+
+- [ ] Press Start 2P ist in einer Box von 1,0 × Schriftgröße vollständig sichtbar.
+- [ ] Bildvergleich: Editor und Launcher bleiben mit der Standardschrift pixelgleich.
+
 <a id="task-qal-030"></a>
 
 ### QAL-030 – Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen
@@ -168,6 +201,113 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 - [ ] Ein veröffentlichter Stand wird nicht nachträglich stillschweigend durch andere Binaries ersetzt.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/releases) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/.github/workflows/ci.yml) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/README.md)
+
+<a id="task-qal-036"></a>
+
+### QAL-036 – Export aus dem installierten SDK mit nativen Engine-Paketen wie Funke.UI reparieren
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** bestätigt
+
+**Herkunft:** Beim Bau des Spiels Hot Parcel gefunden (Stand `b311cd34` mit lokalen Änderungen, 23.12.2026).
+
+**Ausgangslage:** Ein Projekt mit Funke.UI lässt sich mit dem gepackten SDK (`bin/Dist-windows-x86_64/Funke-Launcher`, außerhalb des Repositorys) nicht exportieren. Der Build endet mit `Required Pkg.Funke.UI.Native.dll not found at Pkg.Funke.UI.Native.dll` und `Required artifact staging failed`, mit Development- und mit Release-Profil. Der Editor nutzt denselben Code, wurde aber nicht eigens geprüft. Aus dem Source-Checkout tritt der Fehler nicht auf.
+
+**Ursache:** `GameBuilder.cpp` sucht native Engine-Pakete neben dem Runtime-Ordner, im SDK also unter `EngineSDK/Pkg.<Name>.Native`. `CopyEngineSdk.py` legt sie unter `EngineSDK/bin/<Konfiguration>/Pkg.<Name>.Native` ab. Auch der Paketbau des Projekts unter `.funke/build/packages/bin/<Konfiguration>/` wird nicht durchsucht, weil dieser Pfad nur für Pakete gilt, die keine Engine-Pakete sind. Nach dem Kopieren des Paketordners direkt nach `EngineSDK/` lief der Export durch, und das Spiel startete ohne Fehler im Log.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-EditorCore/src/Build/GameBuilder.cpp` (`candidateDirectories` beim Kopieren der nativen Pakete)
+- `Funke:scripts/CopyEngineSdk.py`
+- `Funke:scripts/ci/standalone_sdk_test.py`
+
+**Anweisungen:**
+
+1. Den Paketordner des SDK und den Paketbau des Projekts als weitere Kandidaten aufnehmen. Die Prüfung des Engine-Hashs bleibt und entscheidet, welches Paket passt.
+2. Den Standalone-Test um ein Engine-Paket mit nativer Schicht (Funke.UI) erweitern. Bisher prüft er nur Pakete mit C#-Schicht.
+
+**Abnahme:**
+
+- [ ] Ein Projekt mit Funke.UI wird mit einem SDK außerhalb des Repositorys als Development und als Release exportiert.
+- [ ] Beide Exporte starten, und `PackageHost` meldet das geladene Paket.
+- [ ] Der Standalone-Test schlägt ohne die Korrektur fehl.
+
+<a id="task-qal-037"></a>
+
+### QAL-037 – Export abbrechen, wenn Player und Engine-DLL aus verschiedenen Quellständen stammen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler · **Belegstatus:** bestätigt
+
+**Herkunft:** Beim Bau des Spiels Hot Parcel gefunden (Stand `b311cd34` mit lokalen Änderungen, 23.12.2026).
+
+**Ausgangslage:** Ein Export aus dem Source-Checkout baut Engine, Player und Pakete nacheinander. Ändern sich währenddessen Engine-Header, etwa durch eine andere Sitzung, stammen `Funke-Engine.dll` und die Spieldatei aus verschiedenen Ständen. `funke build` meldete trotzdem `Build complete` mit Exitcode 0. Erst das gestartete Spiel schrieb `HotParcel.exe was compiled against other engine headers (864b0531c73fdc03) than the loaded Funke-Engine.dll (081747a15b41d0c8)`; dazu kam ein WebGPU-Validierungsfehler.
+
+**Ursache:** `GameBuilder.cpp` vergleicht nur native Pakete mit dem Hash der Engine. Der Header-Schlüssel des Players (`EngineAbi.hpp`) wird erst beim Spielstart geprüft und dort nur gemeldet.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-EditorCore/src/Build/GameBuilder.cpp`
+- `Funke:Funke-Engine/src/Core/EngineAbi.hpp`
+- `Funke:scripts/generate_build_metadata.py`
+
+**Anweisungen:**
+
+1. Den Header-Schlüssel von Player und Engine-DLL vor dem Abschluss des Exports vergleichen, ohne das Spiel zu starten.
+2. Bei Abweichung einmal neu bauen. Bleibt sie bestehen, mit einer klaren Meldung und Exitcode ungleich 0 abbrechen.
+
+**Abnahme:**
+
+- [ ] Ein Export mit absichtlich veraltetem Player schlägt fehl und nennt beide Schlüssel.
+- [ ] Ein normaler Export läuft unverändert durch.
+
+<a id="task-qal-038"></a>
+
+### QAL-038 – Testläufe mit fehlendem oder ungültigem Inputscript sofort mit Fehler beenden
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler · **Belegstatus:** bestätigt
+
+**Herkunft:** Beim Bau des Spiels Hot Parcel gefunden (Stand `b311cd34` mit lokalen Änderungen, 23.12.2026).
+
+**Ausgangslage:** Zeigt `--input-script` auf eine fehlende Datei, schreibt der Player `Input script not found` ins Log und läuft danach unbegrenzt weiter. Ein Schreibfehler im Dateinamen blockiert so einen automatischen Lauf bis zu dessen Zeitlimit und sieht wie ein Hänger aus. Reproduziert mit `Funke-Runtime.exe --background --mute --input-script=<fehlende Datei>`: Der Prozess lief nach 14 Sekunden noch. Ein nicht lesbares Script nimmt im Code denselben Weg. `funke run` prüft die Datei ebenfalls nicht.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/DevTools/RunAutomation.cpp` (`Input script not found`)
+- `Funke:Funke-CLI/src/Commands/ProjectCommands.cpp` (Weitergabe von `input-script`)
+- `Funke:Github-Docs/Documentation/Editor/Testing.md`
+
+**Anweisungen:**
+
+1. Den Lauf bei fehlendem oder ungültigem Script mit Exitcode ungleich 0 beenden, bevor die Szene startet.
+2. In `funke run` die Datei prüfen, bevor Pakete und Scripts gebaut werden.
+
+**Abnahme:**
+
+- [ ] Fehlende Datei und ungültiges JSON beenden Player und `funke run` jeweils mit Fehlertext und Exitcode ungleich 0.
+- [ ] Gültige Scripts laufen unverändert.
+
+<a id="task-qal-039"></a>
+
+### QAL-039 – Absturzbericht beim Beenden des Players von außen klären
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P3 · **Art:** Prüfauftrag · **Belegstatus:** Verhalten bestätigt, Ursache offen
+
+**Herkunft:** Beim Bau des Spiels Hot Parcel gefunden (Stand `b311cd34` mit lokalen Änderungen, 23.12.2026).
+
+**Ausgangslage:** Beendet Git Bash den laufenden Player mit `kill` oder `timeout`, schreibt der CrashReporter ein Minidump, obwohl das Spiel nicht abgestürzt ist. Zweimal beobachtet. Der ausgelesene Dump enthält den Code `0xE0000104` (`k_AbortCode`), es wurde also `abort()` aufgerufen. Ein Lauf mit `--quit-at=5s` endet mit Exitcode 0 und ohne Dump. Solche Dumps sammeln sich in `%LOCALAPPDATA%\Funke\CrashDumps` und lassen sich nicht von echten Abstürzen unterscheiden.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Core/CrashReporter.cpp`
+
+**Anweisungen:**
+
+1. Mit den PDBs feststellen, wer `abort()` aufruft. Vermutung: Statische Objekte werden abgebaut, nachdem die übrigen Threads schon beendet sind.
+2. Prüfen, ob derselbe Weg ohne Git Bash vorkommt, zum Beispiel beim Abmelden von Windows. Nur dann das Herunterfahren korrigieren.
+3. Sonst das Verhalten in `Testing.md` festhalten. Echte `abort()`-Aufrufe müssen weiter einen Dump erzeugen.
+
+**Abnahme:**
+
+- [ ] Der Aufrufer von `abort()` ist benannt und das Ergebnis dokumentiert oder behoben.
 
 ## Aufträge mit Komplexität K3
 

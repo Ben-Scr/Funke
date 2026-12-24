@@ -2,6 +2,7 @@
 #include "WidgetTree.hpp"
 #include "../src/PathShape.hpp"
 #include "../src/RoundedPixels.hpp"
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -2405,6 +2406,26 @@ static uint8_t AlphaAt(const std::vector<uint8_t>& rgba, int width, int x, int y
 static void PathShapeTests() {
 	namespace P = PathShape;
 	P::Outline o;
+	// Tiles hold the pixels of the whole raster, without the empty ones and with solid areas stored once.
+	{
+		constexpr int w = 1000, h = 700;
+		assert(P::Parse("M20 20 H420 V320 H20 Z M900 600 L990 690 L880 690 Z", o));
+		std::vector<uint8_t> whole;
+		P::Rasterize(o, { .Fill = 0xff8800ff }, 1, 1, 0, 0, w, h, whole);
+		P::Tiles tiles;
+		assert(P::RasterizeTiles(o, { .Fill = 0xff8800ff }, 1, 1, 0, 0, w, h, .6f, tiles));
+		assert(tiles.Rgba.size() * 4 < whole.size());
+		std::vector<uint8_t> back(whole.size());
+		constexpr int cell = P::k_TileSize + 2;
+		for (const P::Tile& tile : tiles.Cells) for (int i = 0; i < tile.Span; ++i)
+			for (int y = 0; y < P::k_TileSize; ++y) for (int x = 0; x < P::k_TileSize; ++x) {
+				const int px = (tile.X + i) * P::k_TileSize + x, py = tile.Y * P::k_TileSize + y;
+				if (px >= w || py >= h) continue;
+				const int sx = int(tile.Cell) % tiles.Columns * cell + 1 + x, sy = int(tile.Cell) / tiles.Columns * cell + 1 + y;
+				std::copy_n(&tiles.Rgba[(size_t(sy) * tiles.Width + sx) * 4], 4, &back[(size_t(py) * w + px) * 4]);
+			}
+		for (size_t i = 3; i < whole.size(); i += 4) assert(std::abs(whole[i] - back[i]) <= 32);
+	}
 	assert(P::Parse("M0 0 L10 0 L10 10 Z", o) && o.Contours.size() == 1 && o.Contours[0].Count == 3 && o.Contours[0].Closed);
 	assert(o.MinX == 0 && o.MaxX == 10 && o.MinY == 0 && o.MaxY == 10);
 	// Relative commands, H and V, implicit lines after a move and packed arc flags.

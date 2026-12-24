@@ -38,8 +38,8 @@ namespace Funke::WebGPUSpriteResources {
 		constexpr uint16_t k_QuadWireIndices[] = { 0, 1, 1, 2, 2, 0, 0, 2, 2, 3, 3, 0 };
 
 		uint32_t MakePipelineKey(wgpu::TextureFormat fmt, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount,
-			SceneSurface2D::Targets surface) {
-			return (static_cast<uint32_t>(fmt) << 8) | (static_cast<uint32_t>(surface) << 6) | (sampleCount << 3) | (depthTest ? 4u : 0u)
+			SceneSurface2D::Targets surface, SpriteStream stream) {
+			return (static_cast<uint32_t>(fmt) << 8) | (stream == SpriteStream::Plain ? 1u << 27 : 0u) | (static_cast<uint32_t>(surface) << 6) | (sampleCount << 3) | (depthTest ? 4u : 0u)
 				| (hasDepth ? 1u : 0u)
 				| (mode == SpritePipelineMode::Wireframe ? 2u : 0u)
 				| (static_cast<uint32_t>(mode) << 28);
@@ -51,6 +51,7 @@ namespace Funke::WebGPUSpriteResources {
 			wgpu::Buffer            QuadVertexBuffer;
 			wgpu::Buffer            QuadIndexBuffer;
 			wgpu::Buffer            QuadWireIndexBuffer;
+			wgpu::Buffer            UnmaskedBuffer;
 			wgpu::BindGroupLayout   BindGroupLayout;
 			wgpu::PipelineLayout    PipelineLayout;
 			std::unordered_map<uint32_t, wgpu::RenderPipeline> PipelineCache;
@@ -138,8 +139,10 @@ namespace Funke::WebGPUSpriteResources {
 		wgpu::RenderPipeline CreateSpritePipeline(wgpu::Device device,
 			wgpu::ShaderModule module, wgpu::PipelineLayout layout,
 			wgpu::TextureFormat colorFormat, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount,
-			SceneSurface2D::Targets surface)
+			SceneSurface2D::Targets surface, SpriteStream stream)
 		{
+			const bool plain = stream == SpriteStream::Plain;
+			static_assert(offsetof(SpriteInstance, Uv) == offsetof(PlainSpriteInstance, Uv) && offsetof(SpriteInstance, MaskRect) == sizeof(PlainSpriteInstance));
 			wgpu::VertexAttribute vertexAttrs[1] = {};
 			vertexAttrs[0].format         = wgpu::VertexFormat::Float32x3;
 			vertexAttrs[0].offset         = 0;
@@ -177,9 +180,9 @@ namespace Funke::WebGPUSpriteResources {
 			buffers[0].attributeCount = 1;
 			buffers[0].attributes     = vertexAttrs;
 
-			buffers[1].arrayStride    = sizeof(SpriteInstance);
+			buffers[1].arrayStride    = plain ? sizeof(PlainSpriteInstance) : sizeof(SpriteInstance);
 			buffers[1].stepMode       = wgpu::VertexStepMode::Instance;
-			buffers[1].attributeCount = 8;
+			buffers[1].attributeCount = plain ? 4 : 8;
 			buffers[1].attributes     = instanceAttrs;
 
 			// Alpha-blended colour target — engine default for sprites and UI.
@@ -220,14 +223,17 @@ namespace Funke::WebGPUSpriteResources {
 			wgpu::FragmentState fragState{};
 			fragState.module        = module;
 			fragState.entryPoint    = mode == SpritePipelineMode::Wireframe ? "fs_wire_main" : premul ? "fs_premul"
-				: mode == SpritePipelineMode::Darken ? "fs_darken" : "fs_main";
+				: mode == SpritePipelineMode::Darken ? "fs_darken" : plain ? "fs_plain" : "fs_main";
+			FNK_CORE_ASSERT(!plain || mode == SpritePipelineMode::Filled || mode == SpritePipelineMode::Wireframe,
+				FunkeErrorCode::InvalidArgument, "Blend modes have no plain sprite shader");
 			fragState.targetCount   = 1;
 			fragState.targets       = &colorTarget;
 			wgpu::ColorTargetState surfaceTargets[SceneSurface2D::k_MaxColorTargets];
 			if (surface != SceneSurface2D::Targets::None && mode == SpritePipelineMode::Filled) {
 				MakeSurfaceTargets(&blend, surfaceTargets);
 				surfaceTargets[0].format = colorFormat;
-				fragState.entryPoint  = surface == SceneSurface2D::Targets::TagsAndNormals ? "fs_surface_normals" : "fs_surface";
+				fragState.entryPoint  = surface == SceneSurface2D::Targets::TagsAndNormals ? "fs_surface_normals"
+					: plain ? "fs_surface_plain" : "fs_surface";
 				fragState.targetCount = SceneSurface2D::ColorTargetCount(surface);
 				fragState.targets     = surfaceTargets;
 			}
@@ -253,7 +259,7 @@ namespace Funke::WebGPUSpriteResources {
 			desc.layout = layout;
 
 			desc.vertex.module      = module;
-			desc.vertex.entryPoint  = "vs_main";
+			desc.vertex.entryPoint  = plain ? "vs_plain" : "vs_main";
 			desc.vertex.bufferCount = 2;
 			desc.vertex.buffers     = buffers;
 
@@ -319,6 +325,15 @@ namespace Funke::WebGPUSpriteResources {
 				return false;
 			}
 
+			static constexpr float k_Unmasked[16] = { 0, 0, 0, 0,  0, 0, 1, 0,  0, 0, 1, 1,  0, 0, 0, 0 };
+			static_assert(sizeof(k_Unmasked) == sizeof(SpriteInstance) - sizeof(PlainSpriteInstance));
+			g_Res.UnmaskedBuffer = CreateInitialisedBuffer(device, wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst,
+				k_Unmasked, sizeof(k_Unmasked), "sprite-unmasked-vbo");
+			if (!g_Res.UnmaskedBuffer) {
+				FNK_CORE_ERROR_TAG("WebGPUSpriteResources", "Failed to create the unmasked sprite buffer");
+				return false;
+			}
+
 			g_Res.BindGroupLayout = CreateSpriteBindGroupLayout(device);
 			if (!g_Res.BindGroupLayout) {
 				FNK_CORE_ERROR_TAG("WebGPUSpriteResources", "Failed to create bind group layout");
@@ -337,6 +352,7 @@ namespace Funke::WebGPUSpriteResources {
 			g_Res.PipelineCache.clear();
 			g_Res.PipelineLayout    = nullptr;
 			g_Res.BindGroupLayout   = nullptr;
+			g_Res.UnmaskedBuffer    = nullptr;
 			g_Res.QuadWireIndexBuffer = nullptr;
 			g_Res.QuadIndexBuffer   = nullptr;
 			g_Res.QuadVertexBuffer  = nullptr;
@@ -378,6 +394,7 @@ namespace Funke::WebGPUSpriteResources {
 			? static_cast<std::uint32_t>(std::size(k_QuadWireIndices))
 			: static_cast<std::uint32_t>(std::size(k_QuadIndices));
 	}
+	wgpu::Buffer          GetUnmaskedBuffer()  { return g_Res.UnmaskedBuffer; }
 	wgpu::BindGroupLayout GetBindGroupLayout() { return g_Res.BindGroupLayout; }
 	wgpu::PipelineLayout  GetPipelineLayout()  { return g_Res.PipelineLayout; }
 
@@ -409,10 +426,10 @@ namespace Funke::WebGPUSpriteResources {
 	}
 
 	wgpu::RenderPipeline GetSpritePipeline(wgpu::TextureFormat colorFormat, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount,
-		SceneSurface2D::Targets surface) {
+		SceneSurface2D::Targets surface, SpriteStream stream) {
 		if (!g_Ready) return nullptr;
 
-		const uint32_t key = MakePipelineKey(colorFormat, hasDepth, mode, depthTest, sampleCount, surface);
+		const uint32_t key = MakePipelineKey(colorFormat, hasDepth, mode, depthTest, sampleCount, surface, stream);
 		auto it = g_Res.PipelineCache.find(key);
 		if (it != g_Res.PipelineCache.end()) return it->second;
 
@@ -420,7 +437,7 @@ namespace Funke::WebGPUSpriteResources {
 		if (!device) return nullptr;
 
 		wgpu::RenderPipeline pipeline = CreateSpritePipeline(
-			device, g_Res.SpriteModule, g_Res.PipelineLayout, colorFormat, hasDepth, mode, depthTest, sampleCount, surface);
+			device, g_Res.SpriteModule, g_Res.PipelineLayout, colorFormat, hasDepth, mode, depthTest, sampleCount, surface, stream);
 		if (!pipeline) {
 			FNK_CORE_ERROR_TAG("WebGPUSpriteResources",
 				"Failed to create pipeline for color format {} (hasDepth={})",
@@ -431,7 +448,14 @@ namespace Funke::WebGPUSpriteResources {
 		return pipeline;
 	}
 
-	void EncodeInstance44(const Instance44& src, SpriteInstance& dst) {
+	std::vector<SpriteTextureMask>& WorldTextureMasks() {
+		static std::vector<SpriteTextureMask> masks;
+		return masks;
+	}
+
+	namespace {
+	template <class Gpu>
+	void EncodeQuad(const Instance44& src, Gpu& dst) {
 		// Copy packed fields as units. MSVC otherwise emits a scalar load/store per float.
 		static_assert(sizeof(Vec2) == sizeof(dst.Pos) && sizeof(Color) == sizeof(dst.Color));
 		static_assert(offsetof(SpriteUVRect, IsFullTexture) == sizeof(dst.Uv));
@@ -445,6 +469,55 @@ namespace Funke::WebGPUSpriteResources {
 		// Negative: 1 marks a UI arc. A float holds every 24-bit tag exactly.
 		dst.Rot[3] = -static_cast<float>(src.SurfaceTag & SceneSurface2D::k_MaxTag);
 		std::memcpy(dst.Uv, &src.UvRect, sizeof(dst.Uv));
+	}
+
+	void ClearMask(SpriteInstance& dst);
+
+	void EncodeMask(const SpriteTextureMask& mask, SpriteInstance& dst) {
+		const float width = mask.RectMax.x - mask.RectMin.x;
+		const float height = mask.RectMax.y - mask.RectMin.y;
+		if (width <= 0.0f || height <= 0.0f) {
+			ClearMask(dst);
+			return;
+		}
+		dst.MaskRect[0] = mask.RectMin.x;
+		dst.MaskRect[1] = mask.RectMin.y;
+		dst.MaskRect[2] = 1.0f / width;
+		dst.MaskRect[3] = 1.0f / height;
+		dst.MaskRot[0] = mask.Pivot.x;
+		dst.MaskRot[1] = mask.Pivot.y;
+		dst.MaskRot[2] = std::cos(-mask.Rotation);
+		dst.MaskRot[3] = std::sin(-mask.Rotation);
+		std::memcpy(dst.MaskUv, &mask.UvRect, sizeof(dst.MaskUv));
+		std::memcpy(dst.MaskSlice, mask.Slice.Packed, sizeof(dst.MaskSlice));
+	}
+
+	void ClearMask(SpriteInstance& dst) {
+		static constexpr float identityRotation[] = { 0, 0, 1, 0 };
+		static constexpr float fullTexture[] = { 0, 0, 1, 1 };
+		std::memset(dst.MaskRect, 0, sizeof(dst.MaskRect));
+		std::memcpy(dst.MaskRot, identityRotation, sizeof(dst.MaskRot));
+		std::memcpy(dst.MaskUv, fullTexture, sizeof(dst.MaskUv));
+		std::memset(dst.MaskSlice, 0, sizeof(dst.MaskSlice));
+	}
+	}
+
+	void EncodeInstance44(const Instance44& src, PlainSpriteInstance& dst) {
+		EncodeQuad(src, dst);
+	}
+
+	void EncodeInstance44(const Instance44& src, SpriteInstance& dst) {
+		EncodeQuad(src, dst);
+		if (const SpriteTextureMask* mask = FindWorldTextureMask(src)) {
+			EncodeMask(*mask, dst);
+			return;
+		}
+		ClearMask(dst);
+		dst.MaskSlice[0] = src.HasNormalMap ? 1u : 0u;
+	}
+
+	void EncodeInstance44(const GuiInstance& src, SpriteInstance& dst) {
+		EncodeQuad(src, dst);
 		if (src.Arc.HalfWidth > 0.0f) {
 			// Arcs have no texture: the UV and shear slots carry their shape. A float holds 24 bits exactly.
 			dst.Rot[1] = static_cast<float>(src.Arc.EndColor >> 8);
@@ -456,32 +529,10 @@ namespace Funke::WebGPUSpriteResources {
 			dst.Uv[3] = src.Arc.Span;
 		}
 		if (src.HasTextureMask) {
-			const float maskWidth = src.MaskRectMax.x - src.MaskRectMin.x;
-			const float maskHeight = src.MaskRectMax.y - src.MaskRectMin.y;
-			if (maskWidth > 0.0f && maskHeight > 0.0f) {
-				dst.MaskRect[0] = src.MaskRectMin.x;
-				dst.MaskRect[1] = src.MaskRectMin.y;
-				dst.MaskRect[2] = 1.0f / maskWidth;
-				dst.MaskRect[3] = 1.0f / maskHeight;
-				const float c = std::cos(-src.MaskRotation);
-				const float s = std::sin(-src.MaskRotation);
-				dst.MaskRot[0] = src.MaskPivot.x;
-				dst.MaskRot[1] = src.MaskPivot.y;
-				dst.MaskRot[2] = c;
-				dst.MaskRot[3] = s;
-				std::memcpy(dst.MaskUv, &src.MaskUvRect, sizeof(dst.MaskUv));
-				std::memcpy(dst.MaskSlice, src.MaskSlice.Packed, sizeof(dst.MaskSlice));
-				return;
-			}
+			EncodeMask({ src.MaskTextureHandle, src.MaskUvRect, src.MaskRectMin, src.MaskRectMax, src.MaskPivot, src.MaskRotation, src.MaskSlice }, dst);
+			return;
 		}
-
-		static constexpr float identityRotation[] = { 0, 0, 1, 0 };
-		static constexpr float fullTexture[] = { 0, 0, 1, 1 };
-		std::memset(dst.MaskRect, 0, sizeof(dst.MaskRect));
-		std::memcpy(dst.MaskRot, identityRotation, sizeof(dst.MaskRot));
-		std::memcpy(dst.MaskUv, fullTexture, sizeof(dst.MaskUv));
-		std::memset(dst.MaskSlice, 0, sizeof(dst.MaskSlice));
-		dst.MaskSlice[0] = src.HasNormalMap && !src.HasTextureMask ? 1u : 0u;
+		ClearMask(dst);
 	}
 
 }  // namespace Funke::WebGPUSpriteResources

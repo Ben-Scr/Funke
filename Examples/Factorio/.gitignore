@@ -3,6 +3,7 @@ obj/
 .vs/
 *.user
 NativeScripts/build/
+FunkeAssets/
 Packages/
 UserData/
 Tests/UserData/

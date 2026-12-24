@@ -1,0 +1,1 @@
+- Large animated vector shapes in Funke.UI (rays, rings, sparks) upload only the parts that have ink. In a test game a full-screen effect uploaded at most 16 MB per frame instead of 92 MB, and its slowest frame spent about 21 ms on UI instead of 80 ms.

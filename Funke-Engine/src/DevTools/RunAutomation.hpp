@@ -20,6 +20,8 @@ namespace Funke {
 	//   --exec="<cmd>; <cmd>"          console commands on the first game frame
 	//   --background                   never take focus: opens behind other windows, keeps running unfocused,
 	//                                  fullscreen and maximize become a plain window filling the screen
+	//   --headless                     player only: no window and no GPU work, everything else runs as usual;
+	//                                  with a fixed step as fast as the CPU allows
 	//   --scripted-input-only          the real mouse, keyboard, touch and gamepads do nothing (funke test);
 	//                                  an input script with input steps does the same until it is finished
 	//   --sound / --mute               keep an automated run audible / silence any run
@@ -62,6 +64,7 @@ namespace Funke {
 			std::optional<Moment> QuitAt;
 			std::string Exec;
 			bool Background = false;
+			bool Headless = false;
 			bool PrefsProfile = false; // --prefs-profile=<name>: a run kept off the real saves
 			std::optional<std::string> PrefsProfileOverride;
 			bool Sound = false;
@@ -87,6 +90,8 @@ namespace Funke {
 		static bool IsActive();
 		// --background: windows must neither take focus nor come to the front.
 		static bool IsBackground();
+		// --headless was given. The host decides (RuntimeApplication sets ApplicationConfig::EnableDrawing).
+		static bool IsHeadless();
 		// Started by a test or an agent: any flag above, --background or --prefs-profile=<name> (C# Application.IsAutomatedRun).
 		static bool IsAutomatedRun();
 		// Automated runs are silent unless --sound; --mute silences any run.

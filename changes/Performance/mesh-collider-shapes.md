@@ -1,0 +1,1 @@
+- Mesh colliders of an imported or built-in mesh reuse the finished collision shape of an earlier collider with the same mesh and size, for example when a level is loaded again.

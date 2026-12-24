@@ -436,7 +436,9 @@ namespace Funke {
 		}
 		if (count == 0 || m_Particles.size() >= maxParticles) return;
 		count = std::min<size_t>(count, maxParticles - m_Particles.size());
-		m_Particles.reserve(m_Particles.size() + count);
+		// Grows by at least half: an exact size would copy every particle on each emission.
+		if (const size_t needed = m_Particles.size() + count; needed > m_Particles.capacity())
+			m_Particles.reserve(std::min<size_t>(std::max(needed, m_Particles.capacity() * 3 / 2), maxParticles));
 
 		const float radius = std::max(Radius, 0.0f);
 		const float coneAngle = glm::radians(std::clamp(ConeAngle, 0.0f, 89.9f));

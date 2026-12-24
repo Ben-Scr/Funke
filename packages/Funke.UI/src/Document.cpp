@@ -1806,6 +1806,9 @@ namespace Funke::UI {
 		uint32_t CaretInk(const Node& n) const { return n.Spec.CaretColor ? n.Spec.CaretColor : n.Ink; }
 		float PlainWidth(std::string_view text, float size) const {
 			if (MeasureFont && ActiveFont) return MeasureFont(ActiveFont, text, size, false);
+			return DocumentWidth(text, size);
+		}
+		float DocumentWidth(std::string_view text, float size) const {
 			if (MeasureText) return MeasureText(text, size);
 			size_t count = 0;
 			for (unsigned char ch : text) count += (ch & 0xc0) != 0x80;
@@ -6708,6 +6711,10 @@ namespace Funke::UI {
 		d.MeasureText = measure;
 		d.MeasureRich = rich;
 		d.FontRevision = revision;
+	}
+	float Document::MeasureText(std::string_view text, float size, uint64_t font) const {
+		const auto& d = *m_Data;
+		return font && d.MeasureFont ? d.MeasureFont(font, text, size, false) : d.DocumentWidth(text, size);
 	}
 	void Document::SetFontMeasure(FontMeasure measure, uint64_t revision) {
 		auto& d = *m_Data;

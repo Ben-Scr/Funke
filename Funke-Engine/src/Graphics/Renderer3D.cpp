@@ -98,6 +98,10 @@ namespace Funke {
 		gpu.SkyModule = skyLookup.Module;
 		gpu.ShadowModule = shadowLookup.Module;
 		gpu.LineModule = lineLookup.Module;
+		// Phone GPUs keep fewer threads busy the more registers a shader could need, used or not. Desktop GPUs showed no
+		// difference, so they do without the extra pipelines.
+		const char* variants = std::getenv("FUNKE_TEST_MESH_VARIANTS");
+		gpu.SpecializesMeshes = PipelineBatch::IsSupported() && (variants ? variants[0] == '1' : FNK_PLATFORM_MOBILE != 0);
 
 		{
 			wgpu::BindGroupLayoutEntry entries[14] = {

@@ -636,7 +636,7 @@ namespace Funke {
 			const size_t byteCount = static_cast<size_t>(result.AtlasSide)
 				* static_cast<size_t>(result.AtlasSide) * texelBytes;
 
-			queue.WriteTexture(&dst, result.Bitmap.data(), byteCount, &layout, &writeSize);
+			WebGPUBackend::WriteTexture(dst, result.Bitmap.data(), byteCount, layout, writeSize);
 			FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
 			FUNKE_PROFILE_VALUE("Text.AtlasUploadBytes", float(byteCount));
 
@@ -767,7 +767,7 @@ namespace Funke {
 			layout.bytesPerRow = static_cast<uint32_t>(pitch);
 			layout.rowsPerImage = static_cast<uint32_t>(glyph.Height);
 			wgpu::Extent3D size{ static_cast<uint32_t>(glyph.Width), static_cast<uint32_t>(glyph.Height), 1 };
-			queue.WriteTexture(&destination, upload.data(), upload.size(), &layout, &size);
+			WebGPUBackend::WriteTexture(destination, upload.data(), upload.size(), layout, size);
 			++cache.Stats.UploadedGlyphs;
 			cache.Stats.UploadedBytes += upload.size();
 			FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(upload.size()));

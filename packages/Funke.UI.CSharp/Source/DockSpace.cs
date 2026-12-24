@@ -68,7 +68,20 @@ public sealed class DockSpace
         public int Active;
         // Tabs that do not fit the tab bar; the bar's overflow menu lists them.
         public HashSet<string> Hidden = [];
+        public TabFit Fit;
     }
+    // How a tab strip deals with too little room. The unchosen tabs first lose their close buttons (Compact), then share the
+    // room with shortened titles (Squeezed), then show only their icons. Tabs that still do not fit go behind the overflow
+    // button. The chosen tab keeps its own width at 0, has a fixed one above 0, and below 0 takes the room the others leave.
+    // The C++ kit's DockSpace follows the same rules (KitInternal.hpp).
+    private record struct TabFit(bool Compact, bool Squeezed, bool IconsOnly, float Chosen)
+    {
+        // Whether the tabs use up the strip, so the space after them must not take a share.
+        public readonly bool Fills => Squeezed || Chosen < 0;
+    }
+    // Width has the close button in it, Close is what dropping that button saves. Icon is the width without a title, 0 for
+    // tabs without an icon.
+    private record struct TabSize(float Width, float Close, float Icon);
     private sealed class Branch : Area
     {
         public bool Horizontal;
@@ -96,7 +109,6 @@ public sealed class DockSpace
     private readonly Dictionary<string, DockPanel> panels = [];
     private readonly List<Window> windows = [];
     private readonly Dictionary<string, Place> closedPlaces = [];
-    private readonly Dictionary<string, float> tabWidths = [];
     private Area? root;
     private Group? focus;
     private string? dragging;
@@ -120,6 +132,12 @@ public sealed class DockSpace
     // What each built widget does, refreshed by Build.
     private readonly Dictionary<ulong, (Group Group, int Tab)> tabs = [];
     private readonly Dictionary<ulong, string> closers = [];
+    // The title and icon texts of the last build, whose styles decide how wide tabs want to be.
+    private int titleAt = -1, iconAt = -1;
+    private (float Size, ulong Font) titleText, iconText;
+    private readonly Dictionary<string, TabSize> tabSizes = [];
+    private readonly List<TabSize> sizes = [];
+    private readonly HashSet<string> nextHidden = [];
     private readonly Dictionary<ulong, Window> windowClosers = [], movers = [], frames = [];
     private readonly Dictionary<ulong, Group> overflows = [];
     private readonly Dictionary<ulong, Zone> zones = [];
@@ -329,8 +347,12 @@ public sealed class DockSpace
     public void Build(WidgetTree tree, ulong parent)
     {
         int start = tree.Count;
+        titleText = iconText = (FontSize, 0);
+        titleAt = iconAt = -1;
         BuildCore(tree, parent);
         tree.ApplyStyles(start, styles);
+        if (titleAt >= 0) titleText = (tree.Nodes[titleAt].FontSize, tree.Nodes[titleAt].Font);
+        if (iconAt >= 0) iconText = (tree.Nodes[iconAt].FontSize, tree.Nodes[iconAt].Font);
         tree.ApplyState(start, enabled, readOnly);
     }
 
@@ -691,7 +713,7 @@ public sealed class DockSpace
         bool focused = group == focus;
         ulong bar = Key($"g{group.Number}/bar");
         // No vertical padding: the chosen tab sits on the bar's bottom edge, the others float in the middle.
-        tree.Add(new(bar, Kind.Row, frame) { Height = TabHeight, Gap = 3, Background = TabBarColor, Options = Options.ClipChildren }).Part("dockSpace.tabBar");
+        tree.Add(new(bar, Kind.Row, frame) { Height = TabHeight, Gap = TabGap, Background = TabBarColor, Options = Options.ClipChildren }).Part("dockSpace.tabBar");
         tree.Add(new(Key($"g{group.Number}/lead"), Kind.Spacer, bar) { Width = 2 });
         // The dragged window takes no drops: its own tab is under the pointer the whole time.
         bool joinable = dragging is not null && Movable(dragging) && group != torn?.Group;
@@ -704,30 +726,40 @@ public sealed class DockSpace
             bool active = i == group.Active, target = joinable && panel.Key != dragging;
             if (target) zones[tab] = new Zone(ZoneKind.Tab, group, DockSide.Center, i);
             var options = (Movable(panel.Key) ? Options.Draggable : Options.None) | (target ? Options.DropTarget : Options.None);
+            var (tabWidth, tabMax) = tabSizes.TryGetValue(panel.Key, out var size) ? WidthOf(group.Fit, size, active) : (-1, 0);
+            bool narrow = tabWidth >= 0, iconOnly = group.Fit.IconsOnly && !active && panel.Icon.Length > 0;
             tree.Add(new(tab, Kind.Button, bar)
             {
                 // A transparent accent: hovered as a target the tab shows its own border, and dragged off it shows
                 // the torn-off window instead of a ghost. Panels that cannot float keep the ghost.
                 // The shown tab reaches down to the content and takes the panel's color, rounded only on top, so tab
                 // and panel read as one sheet, as in browsers.
-                Options = options, DragGroup = DragGroup, Accent = CanFloat(panel.Key) ? Quiet : Fade(AccentColor, 1), Width = -1, Padding = 0, Radius = TabRadius,
+                Options = options, DragGroup = DragGroup, Accent = CanFloat(panel.Key) ? Quiet : Fade(AccentColor, 1), Width = tabWidth, MaxWidth = tabMax, Padding = 0, Radius = TabRadius,
                 Height = active ? TabHeight - 5 : TabHeight - 10, AlignY = active ? 1 : .5f, RadiusBottomLeft = active ? -1 : 0, RadiusBottomRight = active ? -1 : 0,
                 Background = active ? PanelColor : TabColor, BorderWidth = hover == tab ? 1.5f : -1, BorderColor = AccentColor
-            }, "", panel.Title, panel.Tooltip).Part(active ? "dockSpace.tab dockSpace.tab.active" : "dockSpace.tab");
+            }, "", panel.Title, (narrow || iconOnly) && panel.Tooltip.Length == 0 ? panel.Title : panel.Tooltip).Part(active ? "dockSpace.tab dockSpace.tab.active" : "dockSpace.tab");
             ulong line = Key($"t:{panel.Key}/row");
-            tree.Add(new(line, Kind.Row, tab) { Width = -1, Gap = 7 });
+            tree.Add(new(line, Kind.Row, tab) { Width = narrow ? 0 : -1, Gap = TabSpacing });
             tree.Add(new(Key($"t:{panel.Key}/l"), Kind.Spacer, line) { Width = 7 });
             if (panel.Icon.Length > 0)
+            {
                 tree.Add(new(Key($"t:{panel.Key}/i"), Kind.Text, line)
                 {
                     Width = -1, FontSize = FontSize, Foreground = panel.IconColor != 0 ? panel.IconColor : active ? TextColor : MutedTextColor
                 }, panel.Icon).Part(active ? "dockSpace.tabIcon dockSpace.tabIcon.active" : "dockSpace.tabIcon");
-            tree.Add(new(Key($"t:{panel.Key}/t"), Kind.Text, line)
+                iconAt = tree.Count - 1;
+            }
+            if (!iconOnly)
             {
-                Width = -1, MaxWidth = MaxTitleWidth, FontSize = FontSize, Overflow = TextOverflow.Ellipsis,
-                Foreground = active ? TextColor : MutedTextColor
-            }, panel.Title).Part(active ? "dockSpace.tabTitle dockSpace.tabTitle.active" : "dockSpace.tabTitle");
-            if (panel.Closable && !readOnly)
+                tree.Add(new(Key($"t:{panel.Key}/t"), Kind.Text, line)
+                {
+                    Width = narrow ? 0 : -1, MaxWidth = MaxTitleWidth, FontSize = FontSize, Overflow = TextOverflow.Ellipsis,
+                    Foreground = active ? TextColor : MutedTextColor
+                }, panel.Title).Part(active ? "dockSpace.tabTitle dockSpace.tabTitle.active" : "dockSpace.tabTitle");
+                titleAt = tree.Count - 1;
+            }
+            bool closer = panel.Closable && !readOnly && (active || !group.Fit.Compact);
+            if (closer)
             {
                 ulong close = Key($"x:{panel.Key}");
                 closers[close] = panel.Key;
@@ -735,7 +767,7 @@ public sealed class DockSpace
                 // the pointer, brighter on hover and darker while pressed.
                 tree.Add(new(close, Kind.Button, line)
                 {
-                    Width = 30, Height = 30, AlignY = .5f, Radius = 8, Padding = 0, Background = 0x00000001, BorderWidth = -1
+                    Width = CloseSize, Height = CloseSize, AlignY = .5f, Radius = 8, Padding = 0, Background = 0x00000001, BorderWidth = -1
                 }, "", UiStrings.Format("dockSpace.closePanel", panel.Title)).Part("dockSpace.tabClose");
                 tree.Add(new(Key($"x:{panel.Key}/i"), Kind.Path, close)
                 {
@@ -743,7 +775,7 @@ public sealed class DockSpace
                     BorderColor = active ? MutedTextColor : Fade(MutedTextColor, 0xaa), Options = Options.ExcludeSemantics
                 }, "M0 0M12 12M2 2L10 10M10 2L2 10").Part("dockSpace.tabCloseGlyph");
             }
-            tree.Add(new(Key($"t:{panel.Key}/r"), Kind.Spacer, line) { Width = panel.Closable ? 2 : 7 });
+            tree.Add(new(Key($"t:{panel.Key}/r"), Kind.Spacer, line) { Width = closer ? 2 : 7 });
             // The chosen tab of the group in use carries an accent line.
             if (active && focused)
                 tree.Add(new(Key($"t:{panel.Key}/a"), Kind.Box, tab) { Height = 2.5f, AlignY = 0, AlignX = .5f, WidthPercent = 70, Radius = 1.25f, Background = AccentColor })
@@ -756,7 +788,9 @@ public sealed class DockSpace
         tree.Add(new(fill, Kind.Box, bar)
         {
             Options = (window is not null ? Options.PointerEvents : Options.None) | (joinable ? Options.DropTarget : Options.None),
-            DragGroup = DragGroup, Accent = Quiet
+            DragGroup = DragGroup, Accent = Quiet,
+            // Shared room goes to the tabs; a sliver stays to grab the window or to drop at the end.
+            Width = group.Fit.Fills ? FreeRoom(window) : 0
         });
         if (group.Hidden.Count > 0)
         {
@@ -764,9 +798,21 @@ public sealed class DockSpace
             overflows[more] = group;
             tree.Add(new(more, Kind.Button, bar)
             {
-                Width = -1, Height = TabHeight - 10, AlignY = .5f, Padding = 9, Radius = TabRadius, FontSize = FontSize * .9f, Background = TabColor,
-                BorderWidth = -1, Foreground = MutedTextColor
-            }, $"+{group.Hidden.Count}  »", UiStrings.Get("dockSpace.allTabs"), UiStrings.Get("dockSpace.allTabs")).Part("dockSpace.more");
+                Width = OverflowWidth(group.Tabs.Count), Height = TabHeight - 10, AlignY = .5f, Padding = 0, Radius = TabRadius,
+                Background = Fade(MutedTextColor, 0x24), BorderWidth = -1, Foreground = TextColor
+            }, "", UiStrings.Get("dockSpace.allTabs"), UiStrings.Get("dockSpace.allTabs")).Part("dockSpace.more");
+            ulong line = Key($"g{group.Number}/more/row");
+            tree.Add(new(line, Kind.Row, more) { Width = -1, AlignX = .5f, Gap = 4, Options = Options.ExcludeSemantics });
+            tree.Add(new(Key($"g{group.Number}/more/n"), Kind.Text, line)
+            {
+                Width = -1, AlignY = .5f, FontSize = FontSize * .9f, Options = Options.ExcludeSemantics
+            }, $"+{group.Hidden.Count}").Part("dockSpace.moreCount");
+            tree.Add(new(Key($"g{group.Number}/more/i"), Kind.Path, line)
+            {
+                Width = FontSize * .75f, Height = FontSize * .75f, AlignY = .5f, Fit = ImageFit.Contain, BorderWidth = 2, BorderColor = TextColor,
+                Options = Options.ExcludeSemantics
+            }, "M0 0M24 24M5 9L12 16L19 9").Part("dockSpace.moreGlyph");
+            tree.Add(new(Key($"g{group.Number}/more/end"), Kind.Spacer, bar) { Width = OverflowEnd });
         }
         if (window is not null && !readOnly && window.Group.Tabs.Any(k => panels[k].Closable))
         {
@@ -951,39 +997,92 @@ public sealed class DockSpace
         };
     }
 
-    // Hides the tabs that do not fit their bar, always keeping the chosen one; returns whether that changed.
+    private const float TabGap = 3, TabSpacing = 7, OverflowEnd = 2;
+    private float CloseSize => Math.Min(30, TabHeight - 10);
+    private float OverflowWidth(int count) => FontSize * (count > 10 ? 3.5f : 2.9f);
+    private static float FreeRoom(Window? window) => window is null ? 8 : 24;
+
+    // The width of a tab button under a fit; the maximum stops shared room at the tab's own width.
+    private static (float Width, float Max) WidthOf(TabFit fit, TabSize size, bool chosen)
+    {
+        if (chosen ? fit.Chosen < 0 : fit.Squeezed && !(fit.IconsOnly && size.Icon > 0)) return (0, chosen ? size.Width : size.Width - size.Close);
+        return (chosen && fit.Chosen > 0 ? fit.Chosen : -1, 0);
+    }
+
+    // Adapts the tabs to their bar and hides those that would become unreadable, always keeping the chosen one; returns
+    // whether the bar has to be built again.
     private bool FitTabs(WidgetCanvas canvas, Group group, Window? window)
     {
         if (group.Tabs.Count == 0 || !canvas.TryGetBounds(Key($"g{group.Number}/bar"), out var bar)) return false;
+        float room = bar.Width - 2 - TabGap - FreeRoom(window) - 2;
+        if (window is not null && !readOnly && window.Group.Tabs.Any(k => panels[k].Closable)) room -= TabHeight - 10 + TabGap;
+        bool resized = false;
+        sizes.Clear();
         foreach (var key in group.Tabs)
-            if (!group.Hidden.Contains(key) && canvas.TryGetBounds(Key($"t:{key}"), out var tab)) tabWidths[key] = tab.Width;
-        const float gap = 3;
-        float room = bar.Width - 10 - 24;
-        if (window is not null && !readOnly && window.Group.Tabs.Any(k => panels[k].Closable)) room -= TabHeight - 10 + gap;
-        float Width(string key) => (tabWidths.TryGetValue(key, out var w) ? w : Estimate(key)) + gap;
-        var hidden = new HashSet<string>();
-        if (group.Tabs.Sum(Width) > room)
         {
-            room -= FontSize * 3.2f + 18 + gap;
-            string active = group.Tabs[group.Active];
-            float used = Width(active);
-            foreach (var key in group.Tabs)
-            {
-                if (key == active) continue;
-                if (used + Width(key) <= room) used += Width(key);
-                else hidden.Add(key);
-            }
+            var panel = panels[key];
+            float icon = panel.Icon.Length > 0 ? canvas.MeasureText(panel.Icon, iconText.Size, iconText.Font) : 0;
+            // The close button and its gap, less the wider end of a tab without one.
+            float close = panel.Closable && !readOnly ? CloseSize + TabSpacing - 5 : 0;
+            float width = Math.Min(MaxTitleWidth, canvas.MeasureText(panel.Title, titleText.Size, titleText.Font)) + 4 * TabSpacing + close;
+            var size = new TabSize(width + (icon > 0 ? icon + TabSpacing : 0), close, icon > 0 ? icon + 4 * TabSpacing : 0);
+            sizes.Add(size);
+            if (tabSizes.TryGetValue(key, out var last) && Math.Abs(last.Width - size.Width) <= .5f && last.Close == size.Close && last.Icon == size.Icon) continue;
+            resized = true;
+            tabSizes[key] = size;
         }
-        if (hidden.SetEquals(group.Hidden)) return false;
-        group.Hidden = hidden;
+        var fit = Fit(group, room);
+        if (fit == group.Fit && !(resized && fit.Fills) && nextHidden.SetEquals(group.Hidden)) return false;
+        group.Fit = fit;
+        group.Hidden.Clear();
+        group.Hidden.UnionWith(nextHidden);
         return true;
     }
 
-    private float Estimate(string key)
+    // Picks the fit for `sizes` and lists the tabs to hide in `nextHidden`.
+    private TabFit Fit(Group group, float room)
     {
-        var panel = panels[key];
-        float text = Math.Min(MaxTitleWidth, panel.Title.Length * FontSize * .55f);
-        return text + (panel.Icon.Length > 0 ? FontSize + 7 : 0) + (panel.Closable ? 31 : 14) + 7;
+        nextHidden.Clear();
+        int chosen = Math.Clamp(group.Active, 0, group.Tabs.Count - 1);
+        float readable = FontSize * 6, own = sizes[chosen].Width + TabGap, shortened = Math.Min(own, FontSize * 9 + TabGap);
+        bool icons = false;
+        float Natural(TabSize t) => (icons && t.Icon > 0 ? t.Icon : t.Width - t.Close) + TabGap;
+        float Least(TabSize t) => Math.Min(Natural(t), readable + TabGap);
+        float total = own, wanted = 0, needed = 0;
+        for (int i = 0; i < sizes.Count; ++i)
+        {
+            if (i == chosen) continue;
+            total += sizes[i].Width + TabGap;
+            wanted += Natural(sizes[i]);
+            needed += Least(sizes[i]);
+        }
+        if (total <= room) return default;
+        if (shortened + needed > room)
+        {
+            icons = true;
+            wanted = needed = 0;
+            for (int i = 0; i < sizes.Count; ++i)
+            {
+                if (i == chosen) continue;
+                wanted += Natural(sizes[i]);
+                needed += Least(sizes[i]);
+            }
+        }
+        if (shortened + needed > room && sizes.Count > 1)
+        {
+            room -= OverflowWidth(sizes.Count) + OverflowEnd + 2 * TabGap;
+            wanted = needed = 0;
+            for (int i = 0; i < sizes.Count; ++i)
+            {
+                if (i == chosen) continue;
+                if (shortened + needed + Least(sizes[i]) > room) { nextHidden.Add(group.Tabs[i]); continue; }
+                wanted += Natural(sizes[i]);
+                needed += Least(sizes[i]);
+            }
+        }
+        if (own + wanted <= room) return new TabFit(true, false, icons, 0);
+        if (shortened + wanted <= room || wanted <= needed) return new TabFit(true, false, icons, -1);
+        return new TabFit(true, true, icons, own + needed > room ? shortened - TabGap : 0);
     }
 
     private string Label(string key) => panels[key].Icon.Length > 0 ? $"{panels[key].Icon}  {panels[key].Title}" : panels[key].Title;

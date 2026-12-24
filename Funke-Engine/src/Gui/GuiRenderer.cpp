@@ -235,7 +235,7 @@ namespace Funke {
 			MaskSlice Slice{};
 		};
 
-		void ApplyMaskClipToInstance(const UIMaskClip& clip, Instance44& inst)
+		void ApplyMaskClipToInstance(const UIMaskClip& clip, GuiInstance& inst)
 		{
 			inst.MaskSlice = clip.Slice;
 			inst.HasClip = clip.HasClip;
@@ -265,7 +265,7 @@ namespace Funke {
 			cmd.MaskRotation = clip.MaskRotation;
 		}
 
-		void ApplyImageSliceToInstance(Instance44& inst, const ImageComponent& image)
+		void ApplyImageSliceToInstance(GuiInstance& inst, const ImageComponent& image)
 		{
 			Texture2D* tex = TextureManager::GetTexture(image.TextureHandle);
 			if (!tex) return;
@@ -343,7 +343,7 @@ namespace Funke {
 		// Per-pass scratch shared by both GuiRenderers; CollectAndDraw is not re-entrant.
 		UIDrawOrder::OrderLookup s_OrderLookup;
 		std::vector<UIMaskClip> s_ClipByOrder;
-		// Instance44::InstanceValues - 1 of this pass; the components stay put until it is encoded.
+		// GuiInstance::InstanceValues - 1 of this pass; the components stay put until it is encoded.
 		std::vector<const MaterialInstanceValuesComponent*> s_InstanceValues;
 		std::vector<glm::vec4> s_EncodedInstanceValues;
 
@@ -1019,7 +1019,7 @@ namespace Funke {
 		if (!target.Valid) return;
 		uint32_t viewportX = 0, viewportY = 0, viewportWidth = target.Width, viewportHeight = target.Height;
 		WebGPUBackend::GetCachedViewport(viewportX, viewportY, viewportWidth, viewportHeight);
-		auto quadCorners = [](const Instance44& instance) -> std::array<Vec2, 4> {
+		auto quadCorners = [](const GuiInstance& instance) -> std::array<Vec2, 4> {
 			const float c = std::cos(instance.Rotation);
 			const float s = std::sin(instance.Rotation);
 			auto corner = [&](float x, float y) -> Vec2 {
@@ -1029,7 +1029,7 @@ namespace Funke {
 			};
 			return { corner(-0.5f, -0.5f), corner(0.5f, -0.5f), corner(0.5f, 0.5f), corner(-0.5f, 0.5f) };
 		};
-		auto imageVisible = [&](const Instance44& instance) {
+		auto imageVisible = [&](const GuiInstance& instance) {
 			QuadVisibility::Clip clip;
 			if (instance.HasClip) {
 				const ScissorPx sc = ComputeScissor(mvp, instance.ClipMin, instance.ClipMax, target.Width, target.Height);
@@ -1052,7 +1052,7 @@ namespace Funke {
 
 		// Replaces `whole` by 9-slice or tiled quads sharing its sort keys and clip; false = draw it as one quad.
 		std::vector<NineSliceQuad> tiles;
-		auto emitSlicedOrTiled = [&](const Instance44& whole, const ImageComponent& image,
+		auto emitSlicedOrTiled = [&](const GuiInstance& whole, const ImageComponent& image,
 			const RectTransform2DComponent& rect, Vec2 size) {
 			const Texture2D* tex = TextureManager::GetTexture(image.TextureHandle);
 			if (!tex) return false;
@@ -1075,7 +1075,7 @@ namespace Funke {
 			const float c = std::cos(whole.Rotation);
 			const float s = std::sin(whole.Rotation);
 			for (int i = 0; i < count; ++i) {
-				Instance44 part = whole;
+				GuiInstance part = whole;
 				part.Position = { whole.Position.x + c * quads[i].Center.x - s * quads[i].Center.y,
 					whole.Position.y + s * quads[i].Center.x + c * quads[i].Center.y };
 				part.Scale = quads[i].Size;
@@ -1113,7 +1113,7 @@ namespace Funke {
 				};
 			}
 
-			Instance44 inst(
+			GuiInstance inst(
 				spritePos,
 				size,
 				rect.Rotation,
@@ -1155,7 +1155,7 @@ namespace Funke {
 			const UIMaskClip& clip = ClipForEntity(entity);
 			auto emitArc = [&](const Color& color, float sweep, uint32_t index) {
 				if (color.a <= 0.0f || std::abs(sweep) < 1e-6f) return;
-				Instance44 arc(shape.Center, Vec2{ extent * 2.0f, extent * 2.0f },
+				GuiInstance arc(shape.Center, Vec2{ extent * 2.0f, extent * 2.0f },
 					shape.StartRadians, color, defaultWhite, cs.SortingOrder, cs.SortingLayer, index);
 				ApplyMaskClipToInstance(clip, arc);
 				arc.Arc.Radius = shape.Radius / extent;
@@ -1549,7 +1549,7 @@ namespace Funke {
 							if (selW <= 0.0f) continue;
 							const Vec2 selCenter{ xA + selW * 0.5f, lineCenterY(li) };
 							const Vec2 selSize{ selW, halfHeight * 2.0f };
-							Instance44 selInst(selCenter, selSize, 0.0f, field.SelectionColor,
+							GuiInstance selInst(selCenter, selSize, 0.0f, field.SelectionColor,
 								TextureHandle{}, selectionOrder, selectionLayer, fieldDI + 1u);
 							ApplyMaskClipToInstance(fieldClipRect, selInst);
 							m_InstancesScratch.push_back(selInst);
@@ -1567,7 +1567,7 @@ namespace Funke {
 					const float caretWidth = std::max(minCaretWidth, field.CaretWidth * fieldRect.Scale.x);
 					const Vec2 caretCenter{ caretX + caretWidth * 0.5f, lineCenterY(caretLine) };
 					const Vec2 caretSize{ caretWidth, halfHeight * 2.0f };
-					Instance44 caretInst(caretCenter, caretSize, 0.0f, field.CaretColor,
+					GuiInstance caretInst(caretCenter, caretSize, 0.0f, field.CaretColor,
 						TextureHandle{}, caretOrder, caretLayer, textDI + 1u);
 					ApplyMaskClipToInstance(fieldClipRect, caretInst);
 					m_InstancesScratch.push_back(caretInst);
@@ -1615,7 +1615,7 @@ namespace Funke {
 					if (selW <= 0.0f) continue;
 					const Vec2 selCenter{ lineLeft + x0 * layout.Scale + selW * 0.5f, centerY };
 					const Vec2 selSize{ selW, halfHeight * 2.0f };
-					Instance44 selInst(
+					GuiInstance selInst(
 						selCenter, selSize, 0.0f,
 						field.SelectionColor,
 						TextureHandle{},
@@ -1634,7 +1634,7 @@ namespace Funke {
 				const float caretWidth = std::max(minCaretWidth, field.CaretWidth * fieldRect.Scale.x);
 				const Vec2 caretCenter{ caretX + caretWidth * 0.5f, centerY };
 				const Vec2 caretSize{ caretWidth, halfHeight * 2.0f };
-				Instance44 caretInst(
+				GuiInstance caretInst(
 					caretCenter, caretSize, 0.0f,
 					field.CaretColor,
 					TextureHandle{},
@@ -1647,9 +1647,9 @@ namespace Funke {
 		}
 
 		// ── 5. Sort image and text instances by unified key ──────────
-		std::erase_if(m_InstancesScratch, [&](const Instance44& instance) { return !imageVisible(instance); });
+		std::erase_if(m_InstancesScratch, [&](const GuiInstance& instance) { return !imageVisible(instance); });
 		std::sort(m_InstancesScratch.begin(), m_InstancesScratch.end(),
-			[](const Instance44& a, const Instance44& b) {
+			[](const GuiInstance& a, const GuiInstance& b) {
 				if (a.SortingLayer != b.SortingLayer)
 					return a.SortingLayer < b.SortingLayer;
 				if (a.SortingOrder != b.SortingOrder)
@@ -1769,7 +1769,7 @@ namespace Funke {
 		// Dawn applies every WriteBuffer of a submit before its passes run, so this call's uploads would overwrite
 		// the instance and view data of passes still pending from an earlier call. Submit those first, only then.
 		const bool anyCustom = std::any_of(m_InstancesScratch.begin(), m_InstancesScratch.end(),
-			[](const Instance44& instance) { return instance.Material != 0; });
+			[](const GuiInstance& instance) { return instance.Material != 0; });
 		if (const uint64_t serial = WebGPUBackend::GetFrameSubmitSerial();
 			canvas.WriteSerial == serial || (anyCustom && state.CustomSerial == serial)) WebGPUBackend::FlushCommands();
 		canvas.WriteSerial = WebGPUBackend::GetFrameSubmitSerial();
@@ -1800,7 +1800,7 @@ namespace Funke {
 		auto resolveHandle = [&](TextureHandle h) {
 			return TextureManager::IsValid(h) ? h : defaultTexture;
 		};
-		auto resolveMaskHandle = [&](const Instance44& inst) {
+		auto resolveMaskHandle = [&](const GuiInstance& inst) {
 			return inst.HasTextureMask && TextureManager::IsValid(inst.MaskTextureHandle)
 				? inst.MaskTextureHandle
 				: defaultTexture;
@@ -1825,7 +1825,7 @@ namespace Funke {
 		auto& needsClip = state.NeedsClip;
 		needsClip.resize(n);
 		for (size_t k = 0; k < n; ++k) {
-			const Instance44& inst = m_InstancesScratch[k];
+			const GuiInstance& inst = m_InstancesScratch[k];
 			needsClip[k] = inst.HasClip;
 			if (!inst.HasClip || inst.Material != 0) continue;
 			const ScissorPx sc = ComputeScissor(mvp, inst.ClipMin, inst.ClipMax, target.Width, target.Height);
@@ -1843,13 +1843,13 @@ namespace Funke {
 			if (!pipeline || start >= end) return;
 			size_t i = start;
 			while (i < end) {
-				const Instance44& first = m_InstancesScratch[i];
+				const GuiInstance& first = m_InstancesScratch[i];
 				const TextureHandle runHandle = resolveHandle(first.TextureHandle);
 				const TextureHandle runMaskHandle = resolveMaskHandle(first);
 				const uint64_t runMaterial = drawCustom ? first.Material : 0;
 				size_t runEnd = i + 1;
 				while (runEnd < end) {
-					const Instance44& other = m_InstancesScratch[runEnd];
+					const GuiInstance& other = m_InstancesScratch[runEnd];
 					if (drawCustom && other.Material != runMaterial) break;
 					if (other.Blend != first.Blend) break;
 					const TextureHandle h = resolveHandle(other.TextureHandle);
@@ -2033,7 +2033,7 @@ namespace Funke {
 		imageBounds.resize(n);
 		{
 			for (size_t k = 0; k < n; ++k) {
-				const Instance44& inst = m_InstancesScratch[k];
+				const GuiInstance& inst = m_InstancesScratch[k];
 				// Custom vertex shaders can move geometry anywhere.
 				if (inst.Material != 0) { imageBounds[k] = everywhere; continue; }
 				const float c = std::cos(inst.Rotation), s = std::sin(inst.Rotation);
@@ -2154,7 +2154,7 @@ namespace Funke {
 			if (!EnsureInstanceBuffer(device, canvas, static_cast<uint32_t>(count))) return;
 			state.EncodedScratch.resize(count);
 			for (size_t k = 0; k < count; ++k) {
-				const Instance44& instance = m_InstancesScratch[state.ImageOrder[k]];
+				const GuiInstance& instance = m_InstancesScratch[state.ImageOrder[k]];
 				WebGPUSpriteResources::EncodeInstance44(instance, state.EncodedScratch[k]);
 			}
 			queue.WriteBuffer(canvas.InstanceBuffer, 0, state.EncodedScratch.data(),

@@ -1,0 +1,1 @@
+- The README is rewritten around the Bell Run sample, with a gameplay clip, current Editor and Launcher screenshots, examples in all three script languages and a platform status table. The logo is now visible in GitHub's light theme.

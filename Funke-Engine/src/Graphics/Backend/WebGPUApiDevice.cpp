@@ -168,6 +168,7 @@ namespace Funke {
 		}
 
 		std::vector<wgpu::BackendType> BackendCandidates() {
+			if (g_Headless) return { wgpu::BackendType::Null };
 			std::vector<wgpu::BackendType> candidates;
 			const wgpu::BackendType preferred = PreferredBackendType();
 #if defined(FNK_DAWN_NO_VULKAN)
@@ -259,7 +260,7 @@ namespace Funke {
 			opts.compatibleSurface = g_Surface;
 			opts.powerPreference   = wgpu::PowerPreference::HighPerformance;
 			opts.backendType       = backendType;
-			const char* testAdapter = std::getenv("FUNKE_TEST_GPU_ADAPTER");
+			const char* testAdapter = g_Headless ? nullptr : std::getenv("FUNKE_TEST_GPU_ADAPTER");
 
 #if defined(FNK_PLATFORM_ANDROID)
 			// Mali drivers (seen on G715) cache a subpass for every distinct VkRenderingInfo and never free it;
@@ -328,13 +329,13 @@ namespace Funke {
 			FUNKE_PROFILE_SCOPE("WebGPU.AdapterInitialization");
 			wgpu::Adapter adapter;
 			std::string error;
-			const char* testAdapter = std::getenv("FUNKE_TEST_GPU_ADAPTER");
+			const char* testAdapter = g_Headless ? nullptr : std::getenv("FUNKE_TEST_GPU_ADAPTER");
 			if (testAdapter && std::string_view(testAdapter) != "software" && std::string_view(testAdapter) != "hardware") {
 				FNK_CORE_ERROR_TAG("WebGPUApi", "FUNKE_TEST_GPU_ADAPTER must be software or hardware");
 				return false;
 			}
 			auto candidates = BackendCandidates();
-			if (const char* testBackend = std::getenv("FUNKE_TEST_GPU_BACKEND")) {
+			if (const char* testBackend = g_Headless ? nullptr : std::getenv("FUNKE_TEST_GPU_BACKEND")) {
 				const std::string_view name(testBackend);
 				wgpu::BackendType backend = wgpu::BackendType::Undefined;
 				if (name == "Vulkan") backend = wgpu::BackendType::Vulkan;
@@ -396,7 +397,7 @@ namespace Funke {
 			wgpu::DeviceDescriptor desc{};
 			static wgpu::FeatureName s_RequestedFeatures[1] = {};
 			uint32_t requestedFeatureCount = 0;
-			if (g_Adapter && g_Adapter.HasFeature(wgpu::FeatureName::TimestampQuery)) {
+			if (!g_Headless && g_Adapter && g_Adapter.HasFeature(wgpu::FeatureName::TimestampQuery)) {
 				s_RequestedFeatures[requestedFeatureCount++] = wgpu::FeatureName::TimestampQuery;
 			}
 			desc.requiredFeatureCount = requestedFeatureCount;
@@ -428,7 +429,7 @@ namespace Funke {
 			desc.nextInChain = &s_DeviceToggles;
 			// Compiled shaders/pipelines persist across launches instead of recompiling every start.
 			static wgpu::DawnCacheDeviceDescriptor s_CacheDesc{};
-			if (PipelineDiskCache::Initialize()) {
+			if (!g_Headless && PipelineDiskCache::Initialize()) {
 				s_CacheDesc.isolationKey = "Funke";
 				s_CacheDesc.loadDataFunction = &PipelineDiskCache::Load;
 				s_CacheDesc.storeDataFunction = &PipelineDiskCache::Store;
@@ -584,6 +585,7 @@ namespace Funke {
 		else SetDllSearchDirectories();
 		const bool deviceReady = g_Instance && g_Adapter && g_Device;
 
+		g_Headless = spec.Headless;
 		g_ClearColor = spec.ClearColor;
 		g_VsyncEnabled = Window::IsVsync();
 
@@ -610,7 +612,7 @@ namespace Funke {
 			return false;
 		}
 
-		{
+		if (!g_Headless) {
 			FUNKE_PROFILE_SCOPE("WebGPU.CreateSurface");
 			Timer timer;
 			if (!CreateSurface()) { Shutdown(); return false; }

@@ -1,0 +1,1 @@
+- `Physics2D.OverlapCircleAll` and the other overlap-all queries no longer allocate an array for every entity in the scene (about 52 to 2 µs in a scene with many entities), and `SceneManager.GetActiveScene` takes less than 0.1 µs instead of 47 µs.

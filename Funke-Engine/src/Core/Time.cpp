@@ -82,9 +82,7 @@ namespace Funke {
 
 	float Time::GetElapsedTime() {
 		const Time* time = TryGetCurrent();
-		if (!time) return 0.0f;
-		std::chrono::duration<float> elapsed = Clock::now() - time->m_StartTime;
-		return elapsed.count();
+		return time ? time->SecondsSince(time->m_StartTime, 0.0) : 0.0f;
 	}
 
 	float Time::GetSimulatedElapsedTime() {
@@ -100,8 +98,12 @@ namespace Funke {
 	float Time::GetRealtimeSinceStartup() {
 		const Time* time = TryGetCurrent();
 		if (!time || !time->m_GameStarted) return 0.0f;
-		std::chrono::duration<float> elapsed = Clock::now() - time->m_GameStartTime;
-		return elapsed.count();
+		return time->SecondsSince(time->m_GameStartTime, time->m_GameStartFrameSeconds);
+	}
+
+	float Time::SecondsSince(Clock::time_point wallStart, double frameStart) const {
+		if (m_FollowsFrames) return static_cast<float>(m_FrameSeconds - frameStart);
+		return std::chrono::duration<float>(Clock::now() - wallStart).count();
 	}
 
 	int Time::GetFrameCount() {
@@ -111,12 +113,14 @@ namespace Funke {
 
 	void Time::MarkGameStart() {
 		m_GameStartTime = Clock::now();
+		m_GameStartFrameSeconds = m_FrameSeconds;
 		m_GameSimulatedElapsedTime = 0.0f;
 		m_GameStarted = true;
 	}
 
 	void Time::Update(float deltaTime) {
 		m_DeltaTime = deltaTime;
+		m_FrameSeconds += deltaTime;
 		m_SimulatedElapsedTime += m_DeltaTime * m_TimeScale;
 		if (m_GameStarted) {
 			m_GameSimulatedElapsedTime += m_DeltaTime * m_TimeScale;

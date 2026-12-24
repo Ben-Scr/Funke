@@ -13,106 +13,94 @@ namespace Funke {
 
 	namespace {
 		BlurUniforms MakeBlurUniforms(float dirX, float dirY, float texel, int halfKernel) {
-			static const auto k_Weights = [] {
-				std::array<decltype(BlurUniforms::Weights), k_MaxBlurHalfKernel + 1> kernels{};
+			static const auto k_Kernels = [] {
+				std::array<decltype(BlurUniforms::Taps), k_MaxBlurHalfKernel + 1> kernels{};
 				for (int half = 1; half <= k_MaxBlurHalfKernel; ++half) {
 					const float sigma = static_cast<float>(half) / 3.0f;
 					float sum = 0.0f;
 					for (int i = 0; i <= half; ++i) {
 						const float weight = std::exp(-static_cast<float>(i * i) / (2.0f * sigma * sigma));
-						kernels[half][i / 4][i % 4] = weight;
+						kernels[half][i] = { weight, static_cast<float>(i), 0.0f, 0.0f };
 						sum += weight * (i == 0 ? 1.0f : 2.0f);
 					}
-					for (auto& packed : kernels[half]) {
-						for (float& weight : packed) weight /= sum;
-					}
+					for (auto& tap : kernels[half]) tap[0] /= sum;
 				}
 				return kernels;
 			}();
 			halfKernel = std::clamp(halfKernel, 1, k_MaxBlurHalfKernel);
-			return { { dirX, dirY, texel, static_cast<float>(halfKernel) }, k_Weights[halfKernel] };
+			return { { dirX, dirY, texel, static_cast<float>(halfKernel) }, k_Kernels[halfKernel] };
 		}
 
-		// Threshold + blur into BloomTempA; returns its view, or null when bloom can't run this frame.
+		// Threshold + blur; returns the blurred level's view, or null when bloom can't run this frame.
 		wgpu::TextureView RunBloomPrepass(
 			PostProcessor::Impl& impl,
 			const Shader& thresholdShader,
 			const Shader& blurShader,
+			const Shader& resampleShader,
 			wgpu::TextureView srcView,
 			uint32_t dstWidth, uint32_t dstHeight,
 			const PostProcessing2DComponent::BloomSettings& b,
 			int maximumTaps, float hdrToneMapping)
 		{
-			// Half resolution: the threshold pass's bilinear fetch doubles as a 2x2 downsample, and the
-			// blur touches a quarter of the pixels. The composite samples by UV, so it's resolution-agnostic.
+			// The threshold pass's bilinear fetch doubles as the 2x2 downsample to half resolution (level 0).
+			// Wide glows are blurred on a smaller level: spreading the taps apart instead would draw a small
+			// bright light as a grid of dots. The composite samples by UV, so it's resolution-agnostic.
+			const BloomBlurPlan plan = PlanBloomBlur(std::max(3, std::min(maximumTaps, b.Taps)), b.Scatter);
+			struct Level { int Width, Height; wgpu::TextureView View; };
+			std::array<Level, k_MaxBloomLevels> levels;
 			const int fullW = std::max(1, static_cast<int>(dstWidth));
 			const int fullH = std::max(1, static_cast<int>(dstHeight));
-			const int bloomW = std::max(1, (fullW + 1) / 2);
-			const int bloomH = std::max(1, (fullH + 1) / 2);
-			const Framebuffer* tempA = impl.BloomTempA.Acquire({ bloomW, bloomH });
-			const Framebuffer* tempB = impl.BloomTempB.Acquire({ bloomW, bloomH });
-			if (!tempA || !tempB) return nullptr;
-
-			WebGPUBackend::FramebufferLookup tempALook =
-				WebGPUBackend::LookupFramebufferByFboId(tempA->GetBackendId());
-			WebGPUBackend::FramebufferLookup tempBLook =
-				WebGPUBackend::LookupFramebufferByFboId(tempB->GetBackendId());
-			if (!tempALook.Valid || !tempBLook.Valid) return nullptr;
-
-			const wgpu::TextureFormat tempFormat = wgpu::TextureFormat::RGBA16Float;
-
-			const int tapsClamped = std::max(3, std::min(maximumTaps, b.Taps));
-			// The requested kernel is in full-res texels. Keep its on-screen radius but cover it with at
-			// most 25 taps per direction by widening the step; past that the extra taps cost far more than
-			// they add to an already soft, half-res glow.
-			constexpr int k_MaxBloomHalfKernel = 12;
-			const float requestedHalfKernel = static_cast<float>(std::max(1, (tapsClamped - 1) / 2));
-			const float halfKernel = std::min(requestedHalfKernel, static_cast<float>(k_MaxBloomHalfKernel));
-			const float stepScale = requestedHalfKernel / halfKernel;
-
-			// â”€â”€ Pass 1: Threshold extract (srcView -> BloomTempA) â”€â”€
-			{
-				wgpu::RenderPipeline thresholdPipeline = GetOrCreateEffectPipeline(
-					impl, thresholdShader, impl.BloomThresholdPipelines, tempFormat,
-					"postprocess-bloom-threshold-pipeline");
-				if (!thresholdPipeline) return nullptr;
-
-				float u[4]{};
-				u[0] = b.Threshold;
-				u[1] = hdrToneMapping;
-				RunEffectPass(impl, thresholdPipeline, srcView, tempALook.ColorView,
-					impl.BloomThresholdUniformBuffer, u, sizeof(u),
-					"postprocess-bloom-threshold", true);
+			for (int i = 0; i <= plan.Level; ++i) {
+				levels[i] = { BloomLevelSize(fullW, i), BloomLevelSize(fullH, i), nullptr };
+				const Framebuffer* target = impl.BloomLevels[i].Acquire({ levels[i].Width, levels[i].Height });
+				if (!target) return nullptr;
+				levels[i].View = ViewOf(*target);
+				if (!levels[i].View) return nullptr;
 			}
+			const Level& blurred = levels[plan.Level];
+			const Framebuffer* temp = impl.BloomBlurTemps[plan.Level].Acquire({ blurred.Width, blurred.Height });
+			const wgpu::TextureView tempView = temp ? ViewOf(*temp) : nullptr;
+			if (!tempView) return nullptr;
 
-			// â”€â”€ Pass 2: Horizontal blur (BloomTempA -> BloomTempB) â”€â”€
+			const wgpu::TextureFormat format = wgpu::TextureFormat::RGBA16Float;
+			wgpu::RenderPipeline thresholdPipeline = GetOrCreateEffectPipeline(
+				impl, thresholdShader, impl.BloomThresholdPipelines, format, "postprocess-bloom-threshold-pipeline");
 			wgpu::RenderPipeline blurPipeline = GetOrCreateEffectPipeline(
-				impl, blurShader, impl.BloomBlurPipelines, tempFormat,
-				"postprocess-bloom-blur-pipeline");
-			if (!blurPipeline) return nullptr;
-
-			const float scatterMul = 1.0f + 10.0f * b.Scatter;   // [1.0 .. 11.0]
-			const float texelW = scatterMul * stepScale / static_cast<float>(fullW);
-			const float texelH = scatterMul * stepScale / static_cast<float>(fullH);
-
-			{
-				const BlurUniforms u = MakeBlurUniforms(1.0f, 0.0f, texelW, static_cast<int>(halfKernel));
-				RunEffectPass(impl, blurPipeline,
-					tempALook.ColorView, tempBLook.ColorView,
-					impl.BloomBlurUniformBufferH, &u, sizeof(u),
-					"postprocess-bloom-blur-h", true);
+				impl, blurShader, impl.BloomBlurPipelines, format, "postprocess-bloom-blur-pipeline");
+			if (!thresholdPipeline || !blurPipeline) return nullptr;
+			wgpu::RenderPipeline resamplePipeline;
+			if (plan.Level > 0) {
+				resamplePipeline = GetOrCreateEffectPipeline(
+					impl, resampleShader, impl.BloomResamplePipelines, format, "postprocess-bloom-resample-pipeline");
+				if (!resamplePipeline) return nullptr;
 			}
 
-			// â”€â”€ Pass 3: Vertical blur (BloomTempB -> BloomTempA) â”€â”€
-			{
-				const BlurUniforms u = MakeBlurUniforms(0.0f, 1.0f, texelH, static_cast<int>(halfKernel));
-				RunEffectPass(impl, blurPipeline,
-					tempBLook.ColorView, tempALook.ColorView,
-					impl.BloomBlurUniformBufferV, &u, sizeof(u),
-					"postprocess-bloom-blur-v", true);
+			const float threshold[4]{ b.Threshold, hdrToneMapping, 0.0f, 0.0f };
+			RunEffectPass(impl, thresholdPipeline, srcView, levels[0].View,
+				impl.BloomThresholdUniformBuffer, threshold, sizeof(threshold), "postprocess-bloom-threshold", true);
+
+			for (int i = 1; i <= plan.Level; ++i) {
+				const float u[4]{ 0.75f / static_cast<float>(levels[i - 1].Width), 0.75f / static_cast<float>(levels[i - 1].Height), 0.0f, 0.0f };
+				RunEffectPass(impl, resamplePipeline, levels[i - 1].View, levels[i].View,
+					impl.BloomDownsampleUniformBuffers[i], u, sizeof(u), "postprocess-bloom-downsample", true);
 			}
 
-			return tempALook.ColorView;
+			const float sigmaX = plan.Sigma * static_cast<float>(blurred.Width) / static_cast<float>(fullW);
+			const float sigmaY = plan.Sigma * static_cast<float>(blurred.Height) / static_cast<float>(fullH);
+			const BlurUniforms horizontal = MakeBloomBlurUniforms(true, sigmaX, blurred.Width);
+			RunEffectPass(impl, blurPipeline, blurred.View, tempView,
+				impl.BloomBlurUniformBufferH, &horizontal, sizeof(horizontal), "postprocess-bloom-blur-h", true);
+			const BlurUniforms vertical = MakeBloomBlurUniforms(false, sigmaY, blurred.Height);
+			RunEffectPass(impl, blurPipeline, tempView, blurred.View,
+				impl.BloomBlurUniformBufferV, &vertical, sizeof(vertical), "postprocess-bloom-blur-v", true);
+
+			// Doubling step by step keeps the glow round; one large bilinear step shows its texels as facets.
+			for (int i = plan.Level; i > plan.OutputLevel; --i) {
+				const float u[4]{};
+				RunEffectPass(impl, resamplePipeline, levels[i].View, levels[i - 1].View,
+					impl.BloomUpsampleUniformBuffers[i - 1], u, sizeof(u), "postprocess-bloom-upsample", true);
+			}
+			return levels[plan.OutputLevel].View;
 		}
 
 		void RunGaussianBlurPass(
@@ -209,7 +197,7 @@ namespace Funke {
 		};
 
 		void RunCompositeStep(PostProcessor::Impl& impl,
-			const Shader& thresholdShader, const Shader& blurShader, const Shader& compositeShader,
+			const Shader& thresholdShader, const Shader& blurShader, const Shader& resampleShader, const Shader& compositeShader,
 			wgpu::TextureView srcView, wgpu::TextureView dstView, wgpu::TextureFormat dstFormat,
 			uint32_t dstWidth, uint32_t dstHeight,
 			const PostProcessing2DComponent& settings, const CompositeEffects& effects,
@@ -220,7 +208,7 @@ namespace Funke {
 			if (!pipeline) return;
 
 			wgpu::TextureView bloomView = effects.Bloom
-				? RunBloomPrepass(impl, thresholdShader, blurShader, srcView, dstWidth, dstHeight, settings.Bloom, maximumTaps, hdrToneMapping)
+				? RunBloomPrepass(impl, thresholdShader, blurShader, resampleShader, srcView, dstWidth, dstHeight, settings.Bloom, maximumTaps, hdrToneMapping)
 				: nullptr;
 
 			const auto& bloom = settings.Bloom;
@@ -546,7 +534,7 @@ namespace Funke {
 			const Step& step = steps[i];
 			switch (step.Type) {
 				case Step::Kind::Composite:
-					RunCompositeStep(*m_Impl, *m_BloomThresholdShader, *m_BloomBlurShader, *m_CompositeShader,
+					RunCompositeStep(*m_Impl, *m_BloomThresholdShader, *m_BloomBlurShader, *m_BloomResampleShader, *m_CompositeShader,
 						curSrcView, passDstView, passDstFormat, dstWidth, dstHeight, *settings, step.Effects,
 						maximumTaps, currentTime, m_Impl->CompositeUniformBuffers[std::min<size_t>(compositeIndex, 1)],
 						clearTarget, compositeIndex == 0 ? hdrToneMapping : 0.0f);

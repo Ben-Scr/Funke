@@ -1,0 +1,1 @@
+- Spawning prefabs and starting levels is much faster in games with many script fields that refer to components: the engine searched the program folder and every script type again for each of these fields. In two test games the frame that starts a level went from about 217 to 84 ms and from about 160 to 40 ms.

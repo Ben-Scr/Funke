@@ -773,6 +773,12 @@ namespace Funke {
 		return token;
 	}
 
+	uint32_t Renderer2D::AddTextureMask(const SpriteTextureMask& mask) {
+		auto& masks = WebGPUSpriteResources::WorldTextureMasks();
+		masks.push_back(mask);
+		return static_cast<uint32_t>(masks.size());
+	}
+
 	void Renderer2D::UnregisterInstanceContributor(uint32_t token) {
 		std::erase_if(g_InstanceContributors,
 			[token](const auto& entry) { return entry.first == token; });

@@ -569,6 +569,37 @@ TEST_CASE("SkinnedMeshRenderer playback cross-fades between clips") {
 	CHECK(SkinnedMeshAnimationSystem::MakePoseRequest(renderer, data).Clip == -1);
 }
 
+TEST_CASE("A finished clip keeps its last frame while a looping clip fades in") {
+	const TestModel model;
+	const std::string json = model.EmbeddedJson();
+	MeshAsset asset;
+	REQUIRE(ParseGltf(AsBytes(json), nullptr, asset));
+	SkinnedMeshData data = *asset.Skin;
+	SkeletalClip idle = data.Clips[0];
+	idle.Name = "Idle";
+	data.Clips.push_back(idle);
+	const float length = data.Clips[0].Duration;
+
+	SkinnedMeshRendererComponent renderer;
+	renderer.Loop = false;
+	SkinnedMeshAnimationSystem::Play(renderer, &data, "Bend", 0.0f);
+	SkinnedMeshAnimationSystem::Step(renderer, &data, length * 0.9f);
+
+	// Scripts set Loop for the next clip first; the outgoing one must not start over because of it.
+	renderer.Loop = true;
+	SkinnedMeshAnimationSystem::Play(renderer, &data, "Idle", length);
+	SkinnedMeshAnimationSystem::Step(renderer, &data, length * 0.4f);
+	REQUIRE(renderer.PreviousClip == 0);
+	CHECK(renderer.PreviousTime == doctest::Approx(length));
+
+	// The other way round a loop goes on turning.
+	SkinnedMeshAnimationSystem::Step(renderer, &data, length * 0.5f);
+	renderer.Loop = false;
+	SkinnedMeshAnimationSystem::Play(renderer, &data, "Bend", length);
+	SkinnedMeshAnimationSystem::Step(renderer, &data, length * 0.3f);
+	CHECK(renderer.PreviousTime == doctest::Approx(length * 0.2f));
+}
+
 TEST_CASE("Weighted skeletal poses mix any number of clips and match the two-clip crossfade") {
 	const TestModel model;
 	const std::string json = model.EmbeddedJson();

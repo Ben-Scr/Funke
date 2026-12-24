@@ -159,7 +159,10 @@ def _make_writable_and(action, path) -> None:
         action(path)
 
 
-def copy_file(source: Path, destination: Path, required: bool = True) -> bool:
+def copy_file(source: Path, destination: Path, required: bool = True, compiled: bool = False) -> bool:
+    """`compiled` marks sources and headers that project workspaces compile. A changed one is stamped with the
+    staging time: with its original, older time a project keeps objects built from the previous version and links
+    two struct layouts into one library."""
     if not source.is_file():
         if required:
             raise SdkError(f"required file missing at {source}")
@@ -170,11 +173,16 @@ def copy_file(source: Path, destination: Path, required: bool = True) -> bool:
         current, wanted = destination.lstat(), source.stat()
         if stat.S_ISREG(current.st_mode) and current.st_size == wanted.st_size and current.st_mtime_ns == wanted.st_mtime_ns:
             return True
+        if compiled and stat.S_ISREG(current.st_mode) and current.st_size == wanted.st_size \
+                and source.read_bytes() == destination.read_bytes():
+            return True
     except FileNotFoundError:
         pass
     destination.parent.mkdir(parents=True, exist_ok=True)
     # copy2 keeps the executable bit and timestamps.
     _make_writable_and(lambda path: shutil.copy2(source, path), destination)
+    if compiled:
+        _make_writable_and(os.utime, destination)
     return True
 
 
@@ -252,14 +260,14 @@ def stage_engine_packages(source: Path, destination: Path) -> None:
             staged.mkdir(parents=True, exist_ok=True)
             _staged_dirs.add(_key(staged))
             for name in files:
-                copy_file(Path(directory) / name, staged / name)
+                copy_file(Path(directory) / name, staged / name, compiled=True)
         prune(target)
 
 
 def stage_headers(source: Path, destination: Path) -> None:
     for path in source.rglob("*"):
         if ".git" not in path.parts and path.is_file() and path.suffix.lower() in sdk_manifest.HEADER_SUFFIXES:
-            copy_file(path, destination / path.relative_to(source))
+            copy_file(path, destination / path.relative_to(source), compiled=True)
 
 
 def stage_licenses(root: Path, licenses_dir: Path) -> None:

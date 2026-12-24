@@ -1,6 +1,7 @@
 #include "RuntimeImGuiHost.hpp"
 
 #include "Core/Window.hpp"
+#include "Graphics/RenderApi.hpp"
 #include "Gui/ImGuiFonts.hpp"
 #include "Packages/PackageImGuiBridge.hpp"
 
@@ -25,7 +26,7 @@ namespace Funke {
 			++s_RefCount;
 			return true;
 		}
-		if (!window) return false;
+		if (!window || RenderApi::IsHeadless()) return false;
 		SDL_Window* sdlWindow = window->GetNativeWindow();
 		if (!sdlWindow) return false;
 

@@ -68,6 +68,10 @@ namespace Funke {
 		Funke::WindowSpecification WindowSpecification{ 800, 800, "Funke Runtime", true, true, false };
 		// Off: no OS window or graphics backend; render-dependent subsystems force-disabled at Initialize (with warning). Use Headless() for sensible defaults.
 		bool EnableWindow = FUNKE_DEFAULT_ENABLE_WINDOW != 0;
+		// Off (desktop): the window is virtual and the graphics device does nothing, so nothing appears and no GPU is
+		// used, while input, UI layout, cameras, fonts and texture sizes work as in a drawn run (--headless). Unlike
+		// EnableWindow = false, which leaves all of those out.
+		bool EnableDrawing = true;
 		bool EnableGuiRenderer = FUNKE_DEFAULT_ENABLE_GUI_RENDERER != 0;
 		bool EnableGizmoRenderer = FUNKE_DEFAULT_ENABLE_GIZMO_RENDERER != 0;
 		bool EnablePhysics2D = FUNKE_DEFAULT_ENABLE_PHYSICS_2D != 0;

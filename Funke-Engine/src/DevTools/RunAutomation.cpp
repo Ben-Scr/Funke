@@ -730,6 +730,7 @@ namespace Funke {
 			const std::string_view arg(argv[i]);
 			std::string value;
 			if (arg == "--background") options.Background = true;
+			else if (arg == "--headless") options.Headless = true;
 			else if (arg == "--scripted-input-only") options.ScriptedInputOnly = true;
 			else if (arg == "--sound") options.Sound = true;
 			else if (arg == "--mute") options.Mute = true;
@@ -812,13 +813,13 @@ namespace Funke {
 		}
 		g_State.Done.assign(g_State.Steps.size(), false);
 		g_State.Active = !g_State.Steps.empty() || g_State.FixedStep > 0.0f || !options.Exec.empty();
-		g_State.Background = options.Background;
+		g_State.Background = options.Background || options.Headless;
 		g_State.ScriptOwnsInput = std::any_of(g_State.Steps.begin(), g_State.Steps.end(),
 			[](const Step& step) { return IsInputStep(step.Type); });
 		if (g_State.Background) {
 			SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
 			SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, "0");
-			FNK_CORE_INFO_TAG("Automation", "Background run: windows open behind the others and never take focus");
+			if (!options.Headless) FNK_CORE_INFO_TAG("Automation", "Background run: windows open behind the others and never take focus");
 		}
 		if (g_State.Active || g_State.Background) {
 			// A fullscreen test run that loses focus (another window opens) would minimize, pause and stall its clock.
@@ -834,6 +835,7 @@ namespace Funke {
 	bool RunAutomation::IsActive() { return g_State.Active; }
 	const std::optional<std::string>& RunAutomation::GetPrefsProfileOverride() { return g_State.Options.PrefsProfileOverride; }
 	bool RunAutomation::IsBackground() { return g_State.Background; }
+	bool RunAutomation::IsHeadless() { return g_State.Options.Headless; }
 	bool RunAutomation::IsAutomatedRun() { return g_State.Active || g_State.Background || g_State.Options.PrefsProfile; }
 	bool RunAutomation::IsMuted() { return g_State.Options.Mute || (IsAutomatedRun() && !g_State.Options.Sound); }
 	bool RunAutomation::IgnoresDeviceInput() { return g_State.Options.ScriptedInputOnly || g_State.ScriptOwnsInput; }

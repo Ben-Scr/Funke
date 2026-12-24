@@ -56,7 +56,7 @@ Desktop exports also compile native C++ scripts, when present, in `NativeScripts
 
 For projects with [Bolt scripts](../Scripting/Bolt.md#desktop-exports), the builder validates each retained `.bolt` source and stages the desktop compiler host and SDK notices with the player. Scene and prefab GUID references keep scripts through unused-asset pruning. For Web, Android and iOS, see the [AOT export requirements and verified limitations](../Scripting/Bolt.md#platform-package-exports).
 
-On Windows that runtime is compiled with the MSBuild of Visual Studio 2022 when it is installed, because the engine itself is built with it; otherwise Visual Studio 2026 with the MSVC v143 toolset is used. Set `FUNKE_MSBUILD` to the full path of an `MSBuild.exe` to choose one yourself.
+On Windows that runtime is compiled with the MSBuild of Visual Studio 2022 when it is installed, because the engine itself is built with it; otherwise Visual Studio 2026 with the MSVC v143 toolset is used. Set `FUNKE_MSBUILD` to the full path of an `MSBuild.exe` to choose one yourself. The runtime and the engine packages of the project (for example Funke.UI) are compiled in one parallel build, so the engine compiles once per export, and packages always fit the engine they ship with. This build runs while the C# packages and scripts compile. If a script does not compile, the error appears at once, and the export ends when the runtime build that is still running has finished; the next export then reuses its result.
 
 The build is fail-closed: invalid paths, missing scenes, incomplete scripting artifacts, package failures, and incomplete runtime payloads stop the export instead of publishing a partial folder. The completed directory is staged first and then moved into place.
 
