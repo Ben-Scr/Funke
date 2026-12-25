@@ -48,6 +48,9 @@ namespace Funke::UIEditor {
 			k_CrumbSlash = k_AnimatorFirst + 123, k_CrumbLayer = k_AnimatorFirst + 124, k_CrumbSpacer = k_AnimatorFirst + 125,
 			k_CrumbAsset = k_AnimatorFirst + 126, k_CrumbLine = k_AnimatorFirst + 127, k_GraphHost = k_AnimatorFirst + 128, k_CrumbLive = k_AnimatorFirst + 129;
 		constexpr Key k_Right = k_AnimatorFirst + 140;
+		constexpr Key k_Narrow = k_AnimatorFirst + 141, k_NarrowSide = k_AnimatorFirst + 142, k_NarrowSeam = k_AnimatorFirst + 143,
+			k_NarrowCenter = k_AnimatorFirst + 144;
+		constexpr float k_ThreeColumns = 600;
 		constexpr Key k_ParamFooter = k_AnimatorFirst + 200, k_ParamHint = k_AnimatorFirst + 201, k_AddParameter = k_AnimatorFirst + 202;
 		// Footer of the details: buttons, notes and the state's transition list (k_FooterRows + 4 per row).
 		constexpr Key k_Footer = k_AnimatorFirst + 300, k_FooterNote = k_AnimatorFirst + 301, k_FooterNote2 = k_AnimatorFirst + 302,
@@ -169,10 +172,10 @@ namespace Funke::UIEditor {
 					control->Changed = [this] { if (!m_Syncing) m_Host.Invalidate(); };
 				m_Split.Weights = { .22f, .52f, .26f };
 				m_Split.MinSizes = { 170, 220, 220 };
-				m_Split.Gap = 4;
+				m_Split.Gap = 1;
 				SetupGraph();
 				SetupGrids();
-				m_Layers.RowHeight = 28;
+				m_Layers.RowHeight = 25;
 				m_Layers.FontSize = 13.5f;
 				m_Layers.IconSize = 15;
 				m_Layers.Chosen = [this](int layer) { SelectLayer(size_t(layer)); };
@@ -201,6 +204,11 @@ namespace Funke::UIEditor {
 
 			void Update(Document& document, float dt) override {
 				EditorContext& context = m_Host.Context();
+				if (Rect area; document.GetBounds(k_Root, area) && area.Width != m_Width) {
+					const bool columns = m_Width < k_ThreeColumns || area.Width < k_ThreeColumns;
+					m_Width = area.Width;
+					if (columns) m_Host.Invalidate();
+				}
 				Scene* scene = context.GetEditedScene();
 				ResolveTarget(scene, context.GetSelection());
 				if (const auto file = m_NewControllerDialog.Poll()) {
@@ -264,10 +272,27 @@ namespace Funke::UIEditor {
 					SyncGraph();
 					SyncParams();
 					SyncDetails();
-					m_Split.Build(tree, k_Root);
-					BuildLeft(tree, m_Split.Pane(0));
-					BuildCenter(tree, m_Split.Pane(1));
-					m_Details.Build(tree, m_Split.Pane(2));
+					if (m_Width > 0 && m_Width < k_ThreeColumns) {
+						// Too narrow for three columns: the graph beside one column that follows the selection.
+						Widget row = MakeWidget(k_Narrow, k_Root, Kind::Row);
+						row.Gap = 0;
+						tree.Add(row);
+						Widget side = MakeWidget(k_NarrowSide, k_Narrow, Kind::Stack);
+						side.Width = std::clamp(m_Width * .46f, 150.f, 240.f);
+						tree.Add(side);
+						if (m_FooterKind == FooterKind::Nothing && m_Details.Sections.empty()) BuildLeft(tree, k_NarrowSide);
+						else m_Details.Build(tree, k_NarrowSide);
+						Widget seam = MakeWidget(k_NarrowSeam, k_Narrow, Kind::Box);
+						seam.Width = 1;
+						seam.Background = palette.Seam ? palette.Seam : palette.Line;
+						tree.Add(seam);
+						BuildCenter(tree, MakeCenterHost(tree));
+					} else {
+						m_Split.Build(tree, k_Root);
+						BuildLeft(tree, m_Split.Pane(0));
+						BuildCenter(tree, m_Split.Pane(1));
+						m_Details.Build(tree, m_Split.Pane(2));
+					}
 				}
 				m_Syncing = false;
 			}
@@ -1042,6 +1067,13 @@ namespace Funke::UIEditor {
 				}
 			}
 
+			static Key MakeCenterHost(WidgetTree& tree) {
+				Widget host = MakeWidget(k_NarrowCenter, k_Narrow, Kind::Stack);
+				host.Options = ClipChildren;
+				tree.Add(host);
+				return k_NarrowCenter;
+			}
+
 			void BuildLeft(WidgetTree& tree, Key pane) {
 				const Kit::Palette& palette = m_Host.Palette();
 				Widget left = MakeWidget(k_Left, pane, Kind::Column);
@@ -1053,28 +1085,29 @@ namespace Funke::UIEditor {
 				line.Background = palette.Line;
 				tree.Add(line);
 				Widget header = MakeWidget(k_LayerHeader, k_Left, Kind::Row);
-				header.Height = 34;
+				header.Height = 30;
 				header.Padding = 8;
 				header.AlignY = .5f;
 				tree.Add(header);
 				Widget title = MakeLabel(k_LayerTitle, k_LayerHeader, palette.Text, 14);
+				title.Style = Bold;
 				tree.Add(title, "Layers");
 				Widget spacer = MakeWidget(k_LayerSpacer, k_LayerHeader, Kind::Spacer);
 				tree.Add(spacer);
 				Widget add = MakeWidget(k_AddLayer, k_LayerHeader, Kind::Button);
-				add.Width = add.Height = 24;
+				add.Width = add.Height = 22;
 				add.Padding = 0;
 				add.AlignY = .5f;
 				add.Background = 0x00000001;
 				add.BorderWidth = -1;
-				add.Radius = palette.IsPill() ? 12 : 4;
+				add.Radius = palette.IsPill() ? 11 : 4;
 				if (m_Controller.Layers.size() >= size_t(k_MaxAnimatorLayers)) add.Options |= Disabled;
 				Kit::AddTip(tree, add, {}, "Add a layer: a second state machine played on top", "Add Layer");
 				Widget icon = MakeWidget(k_AddLayerIcon, k_AddLayer, Kind::Stack);
-				icon.Width = icon.Height = 15;
+				icon.Width = icon.Height = 13;
 				icon.AlignX = icon.AlignY = .5f;
 				tree.Add(icon);
-				Kit::AddIcon(tree, k_AddLayerIcon + 1000, k_AddLayerIcon, EditorIcons::Get("plus", 15, Kit::Icons::Plus), 15, palette.Text);
+				Kit::AddIcon(tree, k_AddLayerIcon + 1000, k_AddLayerIcon, EditorIcons::Get("plus", 13, Kit::Icons::Plus), 13, palette.Text);
 				SyncLayers();
 				Widget layers = MakeWidget(k_AnimatorFirst + 108, k_Left, Kind::Column);
 				layers.Height = -1;
@@ -1093,7 +1126,7 @@ namespace Funke::UIEditor {
 				Widget center = MakeWidget(k_Center, pane, Kind::Column);
 				tree.Add(center);
 				Widget crumb = MakeWidget(k_Crumb, k_Center, Kind::Row);
-				crumb.Height = 32;
+				crumb.Height = 28;
 				crumb.Padding = 10;
 				crumb.Gap = 6;
 				crumb.AlignY = .5f;
@@ -1124,10 +1157,11 @@ namespace Funke::UIEditor {
 			void SetupGrids() {
 				for (Kit::PropertyGrid* grid : { &m_Details, &m_Params }) {
 					grid->LabelWidth = 112;
-					grid->RowHeight = 30;
+					grid->RowHeight = 25;
 					grid->FontSize = 14;
-					grid->HeaderHeight = 38;
-					grid->BoldHeaders = false;
+					grid->HeaderHeight = 28;
+					grid->BoldHeaders = true;
+					grid->PickIcon = EditorIcons::Get("circle_dot", 20, Kit::Icons::Target);
 					grid->Evaluate = ExpressionEvaluator::Evaluate;
 				}
 				m_Params.LabelWidth = 104;
@@ -1894,6 +1928,7 @@ namespace Funke::UIEditor {
 			}
 
 			Kit::Splitter m_Split;
+			float m_Width = 0;
 			Kit::NavigationList m_Layers;
 			Kit::NodeGraph m_Graph;
 			Kit::PropertyGrid m_Details, m_Params;

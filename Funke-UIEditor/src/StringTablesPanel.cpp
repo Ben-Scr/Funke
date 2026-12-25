@@ -93,7 +93,7 @@ namespace Funke::UIEditor {
 				language.Background = p.Surface;
 				language.Foreground = p.Text;
 				language.FontSize = 14;
-				language.Radius = p.IsPill() ? 15.f : 6.f;
+				language.Radius = p.IsPill() ? 15.f : 4.f;
 				std::string choices;
 				for (size_t i = 0; i < files.size(); ++i) {
 					if (i) choices += '\n';
@@ -297,7 +297,7 @@ namespace Funke::UIEditor {
 					button.Y = i * k_RowHeight;
 					button.Height = k_RowHeight;
 					button.Background = selected ? Kit::Fade(p.Accent, 0x58) : 1;
-					button.Radius = 6;
+					button.Radius = 4;
 					button.Padding = 5;
 					button.BorderWidth = -1;
 					ui.Tree.Add(button, {}, entry.Key);

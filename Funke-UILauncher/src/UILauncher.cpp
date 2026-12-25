@@ -27,6 +27,7 @@ namespace Funke {
 			m_Document = UI::Mount(*scene);
 			if (!m_Document) return;
 			m_Document->SetScrollbarArrows(true);
+			m_Document->SetFlatControls(true);
 			scene->DisableSystem<UIFocusSystem>();
 		}
 		const auto* viewport = Window::GetMainViewport();

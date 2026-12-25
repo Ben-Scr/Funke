@@ -26,22 +26,24 @@ namespace Funke::UI::Kit {
 	Palette Palette::FunkeEditorDark() {
 		Palette p;
 		// Active tabs share the panel fill. Keep the strip darker and preserve field contrast.
-		p.Background = 0x0f0f0fff; p.Panel = 0x1d1d1dff; p.Surface = 0x2a2a2aff;
-		p.Text = 0xebecefff; p.MutedText = 0x8b8e97ff; p.Accent = 0x5b8defff; p.OnAccent = 0xffffffff;
-		p.Border = 0x3a3a3aff; p.Line = 0xffffff14; p.IsDark = true;
-		p.Highlight = 0x313131ff; p.Popup = 0x1e1e1eff; p.Shadow = 0x00000090;
-		p.Success = 0x7bc96fff; p.Warning = 0xf8bf55ff; p.Error = 0xf26b66ff; p.Info = 0x6ba8f2ff;
-		p.AxisX = 0xe5604fff; p.AxisY = 0x7bc96fff; p.AxisZ = 0x6fa8e5ff; p.AxisW = 0xb59cf0ff;
-		p.Hover = 0x323232ff; p.Pressed = 0x3d3d3dff; p.Link = 0x6ba8f2ff; p.Focus = 0x9dbcf7ff;
+		p.Background = 0x17181aff; p.Panel = 0x1f2023ff; p.Surface = 0x2b2d31ff;
+		p.Text = 0xdcdee3ff; p.MutedText = 0x8f929bff; p.Accent = 0x5b8defff; p.OnAccent = 0xffffffff;
+		p.Border = 0x37393eff; p.Line = 0xffffff12; p.IsDark = true;
+		p.Highlight = 0x2f3136ff; p.Popup = 0x25262aff; p.Shadow = 0x00000080;
+		p.Success = 0x79b56fff; p.Warning = 0xdca94bff; p.Error = 0xe2655eff; p.Info = 0x6fa3e0ff;
+		p.AxisX = 0xe0685aff; p.AxisY = 0x7fb974ff; p.AxisZ = 0x6fa3e0ff; p.AxisW = 0xa893e0ff;
+		p.Hover = 0x303237ff; p.Pressed = 0x3a3c42ff; p.Link = 0x6fa3e0ff; p.Focus = 0x7aa3f2ff;
+		p.Field = 0x17181aff; p.Seam = 0x0e0f10ff;
 		return p;
 	}
 
 	Palette Palette::FunkeEditorLight() {
 		Palette p;
-		p.Background = 0xe3e5e9ff; p.Panel = 0xf2f3f5ff; p.Surface = 0xe3e5e9ff;
-		p.Text = 0x1e2025ff; p.MutedText = 0x727680ff; p.Accent = 0x2f6bdbff; p.OnAccent = 0xffffffff;
-		p.Border = 0xc9cdd5ff; p.Line = 0x1a243824; p.IsDark = false;
-		p.Highlight = 0xe3e5e9ff; p.Popup = 0xffffffff; p.Shadow = 0x1f26334d;
+		p.Background = 0xe4e5e8ff; p.Panel = 0xf4f5f6ff; p.Surface = 0xe6e7eaff;
+		p.Text = 0x212327ff; p.MutedText = 0x676b74ff; p.Accent = 0x2f6bdbff; p.OnAccent = 0xffffffff;
+		p.Border = 0xcccfd5ff; p.Line = 0x1a24381f; p.IsDark = false;
+		p.Highlight = 0xe2e4e8ff; p.Popup = 0xffffffff; p.Shadow = 0x1f263340;
+		p.Field = 0xffffffff; p.Seam = 0xc6c9cfff;
 		p.Success = 0x368830ff; p.Warning = 0xb07205ff; p.Error = 0xc43338ff; p.Info = 0x1f6bc7ff;
 		p.AxisX = 0xc43426ff; p.AxisY = 0x3a8c2eff; p.AxisZ = 0x2868baff; p.AxisW = 0x7a5cc8ff;
 		p.Hover = 0xd7dae0ff; p.Pressed = 0xc9cdd5ff; p.Link = 0x1f6bc7ff; p.Focus = 0x2f6bdbff;
@@ -54,6 +56,8 @@ namespace Funke::UI::Kit {
 	Palette Palette::FunkeEditorLiquid() {
 		Palette p = FunkeEditorDark();
 		p.BackdropEnd = 0;
+		p.Field = p.Seam = 0;
+		p.Background = 0x0f0f0fff;
 		p.Panel = 0xffffff12; p.Surface = 0xffffff1c;
 		p.Text = 0xffffffff; p.MutedText = 0xc4cbdcff; p.Accent = 0x5fa2ffff; p.OnAccent = 0xffffffff;
 		p.Border = 0xffffff2e; p.Line = 0xffffff1f;
@@ -164,7 +168,7 @@ namespace Funke::UI::Kit {
 		// Muted text over the panel reads like the editor's thumb; hovered it comes up to the text color.
 		t.Scrollbar = (MutedText & ~255u) | (IsDark ? 0x80u : 0x99u);
 		t.ScrollbarHover = (Text & ~255u) | (IsDark ? 0x99u : 0x80u);
-		if (Roundness > 1) t.Radius = 6 * Roundness;
+		t.Radius = Roundness > 1 ? 6 * Roundness : Field ? 4.f : 0.f;
 		return t;
 	}
 
@@ -539,6 +543,8 @@ namespace Funke::UI::Kit {
 		ButtonColor = p.Surface;
 		ActiveColor = Fade(p.Accent, 0x38);
 		LineColor = p.Line;
+		GroupColor = p.Border;
+		GroupActiveColor = Mix(p.Surface, p.Accent, p.IsDark ? .45f : .3f);
 		ApplyGlass(p);
 		Notify();
 	}
@@ -553,9 +559,8 @@ namespace Funke::UI::Kit {
 	void Toolbar::Build(WidgetTree& tree, Key parent) {
 		Widget bar = Make(m_First, Kind::Row, parent);
 		bar.Height = Height;
-		bar.Padding = 6;
-		// Filled keys sit close together as one row.
-		bar.Gap = FilledButtons ? 2.f : 4.f;
+		bar.Padding = 5;
+		bar.Gap = Gap;
 		bar.AlignY = .5f;
 		bar.Background = Background;
 		bar.Options = RootOptions();
@@ -569,26 +574,33 @@ namespace Funke::UI::Kit {
 			bar.Gap = 2;
 			bar.AlignY = 0;
 			bar.ZIndex = 20;
-			bar.ShadowColor = 0x00000060;
-			bar.ShadowBlur = 10;
-			bar.ShadowY = 2;
+			bar.ShadowColor = 0x00000040;
+			bar.ShadowBlur = 6;
+			bar.ShadowY = 1;
+			bar.BorderWidth = 1;
+			bar.BorderColor = LineColor;
 			MakeGlass(bar);
 		}
 		// Only a toolbar with a fill of its own turns glass: one on a panel's glass already shows through.
 		else if (Background & 255) MakeGlass(bar, 1, false);
 		if (Floating && ShowGrip) {
-			constexpr float handleHeight = 14;
-			bar.Type = Kind::Stack;
-			bar.Height += handleHeight;
+			// The grip sits at the leading end, so the bar stays one row high.
 			Widget items = Make(m_First + 3, Kind::Row, m_First);
 			items.Width = Width;
 			items.Height = Height;
-			items.Y = handleHeight;
 			items.Gap = bar.Gap;
 			items.Padding = bar.Padding;
 			bar.Padding = bar.Gap = 0;
 			tree.Add(bar, {}, Kit::Text("toolbar.name", "Toolbar"));
-			AddMoveHandle(tree, m_First, GripKey(), GripColor, handleHeight);
+			Widget handle = Make(GripKey(), Kind::Stack, m_First);
+			handle.Width = 11;
+			handle.Height = Height;
+			handle.Options = PointerEvents;
+			tree.Add(handle, {}, Kit::Text("popup.move", "Move window"));
+			Widget grip = MakeIcon(GripKey() + 1, GripKey(), Icons::Grip, 12, Fade(GripColor, 0xb0), 2.4f);
+			grip.AlignY = .5f;
+			grip.X = 2;
+			tree.Add(grip, IconText(Icons::Grip));
 			tree.Add(items);
 			bar = items;
 		} else tree.Add(bar, {}, Kit::Text("toolbar.name", "Toolbar"));
@@ -609,7 +621,12 @@ namespace Funke::UI::Kit {
 					pill.Width = -1;
 					pill.Height = ButtonSize;
 					pill.Gap = 1;
-					pill.Radius = m_Round >= 1.5f ? ButtonSize * .5f : 10 * m_Round;
+					pill.Radius = m_Round >= 1.5f ? ButtonSize * .5f : 5 * m_Round;
+					if (m_Round < 1.5f) {
+						// The outline and the hairlines between the keys are the pill's own fill showing through.
+						pill.Background = GroupColor;
+						pill.Padding = 1;
+					}
 					pill.AlignY = .5f;
 					pill.Options = ClipChildren;
 					tree.Add(pill);
@@ -623,7 +640,7 @@ namespace Funke::UI::Kit {
 			case ToolKind::Separator: {
 				Widget line = Make(key, Kind::Box, host);
 				line.Width = 1;
-				line.Height = ButtonSize - 14;
+				line.Height = ButtonSize - 10;
 				line.AlignY = .5f;
 				line.Background = LineColor;
 				line.Options = ExcludeSemantics;
@@ -676,7 +693,16 @@ namespace Funke::UI::Kit {
 				button.Height = ButtonSize;
 				button.AlignY = .5f;
 				button.Padding = 0;
-				button.Radius = grouped ? 3.f : m_Round >= 1.5f ? ButtonSize * .5f : FilledButtons ? 6 * m_Round : 10 * m_Round;
+				button.Radius = grouped ? 2.f : m_Round >= 1.5f ? ButtonSize * .5f : 4 * m_Round;
+				if (grouped) {
+					// Round at the group's outer ends: 4 inside the flat outline, a full pill on glass.
+					const auto joined = [&](int j) { return j >= 0 && j < count && Items[size_t(j)].Group == item.Group && Items[size_t(j)].Type != ToolKind::Hidden; };
+					const bool pill = m_Round >= 1.5f;
+					const float outer = pill ? ButtonSize * .5f : 4.f, inner = pill ? 3.f : -1.f;
+					if (!pill) button.Height = ButtonSize - 2;
+					button.RadiusTopLeft = button.RadiusBottomLeft = joined(i - 1) ? inner : outer;
+					button.RadiusTopRight = button.RadiusBottomRight = joined(i + 1) ? inner : outer;
+				}
 				if (FilledButtons && !grouped) {
 					// A run of filled keys reads as one row: round at its outer ends, slightly round where keys meet.
 					const auto key = [&](int j) {
@@ -689,7 +715,8 @@ namespace Funke::UI::Kit {
 					button.RadiusTopRight = button.RadiusBottomRight = key(i + 1) ? inner : outer;
 				}
 				button.BorderWidth = -1;
-				button.Background = item.On && item.Type == ToolKind::Toggle ? ActiveColor : grouped || FilledButtons ? ButtonColor : k_Clear;
+				button.Background = item.On && item.Type == ToolKind::Toggle ? (grouped && m_Round < 1.5f ? GroupActiveColor : ActiveColor)
+					: grouped || FilledButtons ? ButtonColor : k_Clear;
 				button.Options = disabled;
 				std::string_view name = !item.Tooltip.empty() ? std::string_view(item.Tooltip) : std::string_view(item.Text);
 				tree.Add(button, {}, name, item.Tooltip);
@@ -724,7 +751,7 @@ namespace Funke::UI::Kit {
 					label.Options = ExcludeSemantics;
 					tree.Add(label, text);
 				}
-				if (item.Type == ToolKind::Dropdown) AddIcon(tree, key + 6, key + 1, Icons::ChevronDown, 12, MutedTextColor, 2);
+				if (item.Type == ToolKind::Dropdown) AddIcon(tree, key + 6, key + 1, Icons::ChevronDown, 11, MutedTextColor, 1.6f);
 				if (labelled) { Widget pad = Make(key + 7, Kind::Spacer, key + 1); pad.Width = 8; tree.Add(pad); }
 				break;
 			}
@@ -812,10 +839,11 @@ namespace Funke::UI::Kit {
 			const bool narrow = tab.Width >= 0;
 			const bool iconOnly = fit.IconsOnly && !active && !t.Glyph.Empty();
 			const bool pill = m_Round >= 1.5f;
-			tab.Height = active && !pill ? Height - 5 : Height - 10;
+			tab.Height = pill ? Height - 10 : Height - 4;
 			tab.AlignY = pill ? .5f : 1.f;
 			tab.Padding = 0;
-			tab.Radius = pill ? tab.Height * .5f : 7 * m_Round;
+			tab.Radius = pill ? tab.Height * .5f : 4.f;
+			if (!pill) tab.Options = ClipChildren;
 			tab.RadiusBottomLeft = tab.RadiusBottomRight = pill ? 0.f : -1.f;
 			tab.BorderWidth = -1;
 			tab.Background = active ? ActiveTabColor : TabColor;
@@ -876,11 +904,11 @@ namespace Funke::UI::Kit {
 			tree.Add(tail);
 			if (active) {
 				Widget line = Make(key + 9, Kind::Box, key);
-				line.Height = 2.5f;
+				line.Height = 2;
 				line.AlignY = 0;
 				line.AlignX = .5f;
-				line.WidthPercent = 70;
-				line.Radius = 1.25f;
+				line.WidthPercent = pill ? 70.f : 100.f;
+				line.Radius = pill ? 1.f : -1.f;
 				line.Background = HighlightColor;
 				line.Options = ExcludeSemantics;
 				tree.Add(line);
@@ -962,7 +990,8 @@ namespace Funke::UI::Kit {
 	SearchField::SearchField(Key first) : Control(first, k_Range) { Apply(Palette::Dark()); }
 
 	void SearchField::Apply(const Palette& p) {
-		FieldColor = p.Surface;
+		FieldColor = p.FieldFill();
+		LineColor = p.Line;
 		TextColor = p.Text;
 		MutedTextColor = p.MutedText;
 		AccentColor = p.Accent;
@@ -988,7 +1017,8 @@ namespace Funke::UI::Kit {
 		Widget row = Make(m_First, Kind::Row, parent);
 		row.Width = Width;
 		row.Height = Height;
-		row.Radius = OutlineColor ? 6.f : 12.f;
+		row.Radius = m_Round >= 1.5f && !OutlineColor ? Height * .5f : 4.f;
+		if (!OutlineColor && m_Round < 1.5f) { row.BorderWidth = 1; row.BorderColor = LineColor; }
 		if (!OutlineColor) row.Style |= FieldFrame;
 		row.Gap = 6;
 		row.AlignY = .5f;
@@ -996,13 +1026,13 @@ namespace Funke::UI::Kit {
 		row.Options = RootOptions(ClipChildren);
 		tree.Add(row);
 		Widget pad = Make(m_First + 5, Kind::Spacer, m_First);
-		pad.Width = 10;
+		pad.Width = 3;
 		tree.Add(pad);
-		AddIcon(tree, m_First + 4, m_First, Icons::Search, 18, MutedTextColor, 2);
+		AddIcon(tree, m_First + 4, m_First, Icons::Search, FontSize, MutedTextColor, 1.6f);
 		Widget field = Make(FieldKey(), Kind::TextField, m_First);
 		field.Height = Height;
 		field.FontSize = FontSize;
-		field.Background = FieldColor;
+		field.Background = OutlineColor ? FieldColor : k_Clear;
 		field.Foreground = TextColor;
 		field.BorderWidth = -1;
 		field.Padding = 4;
@@ -1067,7 +1097,7 @@ namespace Funke::UI::Kit {
 	Dropdown::Dropdown(Key first) : Control(first, k_Range) { Apply(Palette::Dark()); }
 
 	void Dropdown::Apply(const Palette& p) {
-		FieldColor = p.Surface;
+		FieldColor = p.FieldFill();
 		TextColor = p.Text;
 		Notify();
 	}
@@ -1226,7 +1256,7 @@ namespace Funke::UI::Kit {
 			host.AlignY = .5f;
 			host.Padding = 0;
 			host.Gap = 5;
-			host.Radius = 8;
+			host.Radius = 3 * m_Round;
 			host.BorderWidth = -1;
 			host.Background = item.Clickable ? k_Clear : 0u;
 			tree.Add(host, {}, item.Text, item.Tooltip);
@@ -1245,7 +1275,7 @@ namespace Funke::UI::Kit {
 			text.Width = -1;
 			text.AlignY = .5f;
 			text.FontSize = FontSize;
-			text.Foreground = right ? MutedTextColor : TextColor;
+			text.Foreground = MutedTextColor;
 			text.Options = ExcludeSemantics;
 			tree.Add(text, item.Text);
 		};

@@ -96,10 +96,10 @@ namespace Funke::UIEditor {
 				m_Toolbar.Changed = [this] { m_Host.Invalidate(); };
 				m_Options.Changed = [this] { m_Host.Invalidate(); };
 				for (Kit::Toolbar* bar : { &m_Toolbar, &m_Options }) {
-					bar->Height = 36;
-					bar->ButtonSize = 28;
-					bar->IconSize = 16;
-					bar->FontSize = 14;
+					bar->Height = 32;
+					bar->ButtonSize = 24;
+					bar->IconSize = 15;
+					bar->FontSize = 13.5f;
 				}
 				if (m_Game) {
 					const auto* project = ProjectManager::GetCurrentProject();
@@ -120,10 +120,10 @@ namespace Funke::UIEditor {
 						bar->Floating = true;
 						bar->ShowGrip = true;
 						bar->Width = -1;
-						bar->Height = 34;
-						bar->ButtonSize = 28;
+						bar->Height = 30;
+						bar->ButtonSize = 24;
 						bar->Y = 8;
-						bar->Radius = 6;
+						bar->Radius = 4;
 					}
 					m_Toolbar.X = 8;
 					m_Options.AlignX = 1;
@@ -164,11 +164,11 @@ namespace Funke::UIEditor {
 				if (!m_Game) {
 					m_Particles.Floating = true;
 					m_Particles.Width = -1;
-					m_Particles.Height = 36;
-					m_Particles.ButtonSize = 28;
+					m_Particles.Height = 30;
+					m_Particles.ButtonSize = 24;
 					m_Particles.AlignX = 1;
 					m_Particles.X = -12;
-					m_Particles.Radius = 6;
+					m_Particles.Radius = 4;
 					for (const char* label : { "Play", "Restart", "Stop" })
 						AddItem(m_Particles, Kit::ToolKind::Button, {}, label, "Particle preview");
 					m_Particles.Clicked = [this](int item) { ParticleControl(item); };
@@ -466,10 +466,8 @@ namespace Funke::UIEditor {
 					for (const char* icon : { "view_shaded", "view_wireframe", "view_mixed" })
 						draw.ChoiceTextures.push_back(EditorIcons::Get(icon, m_Options.IconSize).Texture);
 					for (Kit::Toolbar* bar : { &m_Toolbar, &m_Options }) {
-						bar->Background = 0x1e1e1effu;
-						bar->ButtonColor = 0x252525ffu;
-						bar->ActiveColor = 0x323232ffu;
-						bar->TextColor = bar->HighlightColor = bar->MutedTextColor = 0xffffffffu;
+						// The bars belong to the editor, not to the picture under them: they follow the theme.
+						bar->Background = palette.Popup;
 					}
 				}
 			}
@@ -1833,7 +1831,7 @@ namespace Funke::UIEditor {
 				box.Y = top;
 				box.Width = width;
 				box.Height = height;
-				box.Radius = 6;
+				box.Radius = 4;
 				box.Background = 0x171717c7;
 				box.BorderWidth = 1;
 				box.BorderColor = 0xffffff20;

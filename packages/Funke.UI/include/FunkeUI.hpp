@@ -456,6 +456,8 @@ namespace Funke::UI {
 		FUNKE_UI_API Theme Snapshot(WidgetTree& output) const;
 		FUNKE_UI_API bool SetTheme(const Theme& theme);
 		FUNKE_UI_API bool SetTheme(const Theme& theme, uint32_t tooltipBackground, uint32_t tooltipShadow);
+		// Tool-window parts: dropdowns show a thin chevron and slider knobs take the accent color.
+		FUNKE_UI_API void SetFlatControls(bool enabled);
 		// Desktop scroll views get a persistent rounded track, a fixed-width thumb and repeating step buttons.
 		FUNKE_UI_API void SetScrollbarArrows(bool enabled);
 		// The theme's Transition in seconds (0 when transitions are off).

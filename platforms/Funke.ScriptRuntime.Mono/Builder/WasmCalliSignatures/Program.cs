@@ -11,6 +11,16 @@
 // field, method signature or local, and every [UnmanagedCallersOnly] method.
 //
 // Usage: WasmCalliSignatures <output.cs> <assembly.dll>...
+//        WasmCalliSignatures --prepare-aot <assembly.dll>...
+//
+// The second form prepares assemblies for ahead-of-time compilation, in place and without changing their module id:
+// - Every [UnmanagedCallersOnly] method is marked NoInlining. Mono otherwise inlines small ones into their
+//   native-to-managed wrapper, which initializes the classes they use from slots the wrapper never fills ("memory access
+//   out of bounds" in mono_runtime_class_init_full).
+// - Calls through a plain `delegate* unmanaged` become cdecl calls, the same thing on WebAssembly. Mono compiles only
+//   those; a method with a plain one, or that inlines one, would stay in the interpreter. Methods with such a call are not
+//   inlined either, and signatures that generic methods call stay as they are: instances of generic code are compiled into
+//   another module, which cannot reach the call's helper function (undefined symbol while linking).
 
 using System.Collections.Immutable;
 using System.Reflection;
@@ -29,6 +39,12 @@ if (args.Length < 1)
 var operandTypes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
     .Select(f => (OpCode)f.GetValue(null)!)
     .ToDictionary(op => (ushort)op.Value, op => op.OperandType);
+
+if (args[0] == "--prepare-aot")
+{
+    foreach (string path in args.Skip(1)) PrepareAot(path, operandTypes);
+    return 0;
+}
 
 var provider = new SignatureTypes();
 foreach (string path in args.Skip(1))
@@ -61,35 +77,11 @@ foreach (string path in args.Skip(1))
             decoder.DecodeLocalSignature(ref locals);
         }
 
-        BlobReader il = body.GetILReader();
-        while (il.RemainingBytes > 0)
+        foreach (int token in CalliSignatures(body, operandTypes, path))
         {
-            ushort code = il.ReadByte();
-            if (code == 0xFE) code = (ushort)(0xFE00 | il.ReadByte());
-            if (!operandTypes.TryGetValue(code, out OperandType operand))
-            {
-                Console.Error.WriteLine($"warning: unknown IL opcode 0x{code:X} in {path}; skipping the rest of a method.");
-                break;
-            }
-            if (code == (ushort)ILOpCode.Calli)
-            {
-                var signatureHandle = (StandaloneSignatureHandle)MetadataTokens.Handle(il.ReadInt32());
-                BlobReader blob = metadata.GetBlobReader(metadata.GetStandaloneSignature(signatureHandle).Signature);
-                MethodSignature<string> signature = decoder.DecodeMethodSignature(ref blob);
-                if (IsUnmanaged(signature.Header)) provider.Record(signature);
-                continue;
-            }
-            // Computed before touching Offset: InlineSwitch reads its target count first.
-            int skip = operand switch
-            {
-                OperandType.InlineNone => 0,
-                OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
-                OperandType.InlineVar => 2,
-                OperandType.InlineI8 or OperandType.InlineR => 8,
-                OperandType.InlineSwitch => 4 * il.ReadInt32(),
-                _ => 4,
-            };
-            il.Offset += skip;
+            BlobReader blob = metadata.GetBlobReader(metadata.GetStandaloneSignature((StandaloneSignatureHandle)MetadataTokens.Handle(token)).Signature);
+            MethodSignature<string> signature = decoder.DecodeMethodSignature(ref blob);
+            if (IsUnmanaged(signature.Header)) provider.Record(signature);
         }
     }
 }
@@ -113,6 +105,92 @@ source.AppendLine("}");
 File.WriteAllText(args[0], source.ToString());
 Console.WriteLine($"{provider.Signatures.Count} unmanaged function-pointer signature(s)");
 return 0;
+
+// The signature tokens of a method's `calli` instructions.
+static List<int> CalliSignatures(MethodBodyBlock body, Dictionary<ushort, OperandType> operandTypes, string path)
+{
+    var tokens = new List<int>();
+    BlobReader il = body.GetILReader();
+    while (il.RemainingBytes > 0)
+    {
+        ushort code = il.ReadByte();
+        if (code == 0xFE) code = (ushort)(0xFE00 | il.ReadByte());
+        if (!operandTypes.TryGetValue(code, out OperandType operand))
+        {
+            Console.Error.WriteLine($"warning: unknown IL opcode 0x{code:X} in {path}; skipping the rest of a method.");
+            break;
+        }
+        if (code == (ushort)ILOpCode.Calli)
+        {
+            tokens.Add(il.ReadInt32());
+            continue;
+        }
+        // Computed before touching Offset: InlineSwitch reads its target count first.
+        int skip = operand switch
+        {
+            OperandType.InlineNone => 0,
+            OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
+            OperandType.InlineVar => 2,
+            OperandType.InlineI8 or OperandType.InlineR => 8,
+            OperandType.InlineSwitch => 4 * il.ReadInt32(),
+            _ => 4,
+        };
+        il.Offset += skip;
+    }
+    return tokens;
+}
+
+static void PrepareAot(string path, Dictionary<ushort, OperandType> operandTypes)
+{
+    byte[] file = File.ReadAllBytes(path);
+    using var pe = new PEReader(ImmutableArray.Create(file));
+    if (!pe.HasMetadata) return;
+    MetadataReader metadata = pe.GetMetadataReader();
+    int table = pe.PEHeaders.MetadataStartOffset + metadata.GetTableMetadataOffset(TableIndex.MethodDef);
+    int row = metadata.GetTableRowSize(TableIndex.MethodDef);
+    int entries = 0, calls = 0;
+    var native = new HashSet<int>();     // rows of the signatures that are called natively
+    var generic = new HashSet<int>();    // the ones generic code calls
+    void KeepOutOfLine(MethodDefinitionHandle handle)
+        // A MethodDef row starts with the RVA (4 bytes), then ImplFlags (2 bytes).
+        => file[table + (MetadataTokens.GetRowNumber(handle) - 1) * row + 4] |= (byte)MethodImplAttributes.NoInlining;
+
+    foreach (MethodDefinitionHandle handle in metadata.MethodDefinitions)
+    {
+        MethodDefinition method = metadata.GetMethodDefinition(handle);
+        if (IsUnmanagedCallersOnly(metadata, method))
+        {
+            KeepOutOfLine(handle);
+            ++entries;
+        }
+        if (method.RelativeVirtualAddress == 0) continue;
+        bool isGeneric = method.GetGenericParameters().Count > 0
+            || metadata.GetTypeDefinition(method.GetDeclaringType()).GetGenericParameters().Count > 0;
+        foreach (int token in CalliSignatures(pe.GetMethodBody(method.RelativeVirtualAddress), operandTypes, path))
+        {
+            int signature = MetadataTokens.GetRowNumber(MetadataTokens.EntityHandle(token));
+            if ((file[SignatureOffset(signature)] & 0x0F) != (int)SignatureCallingConvention.Unmanaged) continue;
+            (isGeneric ? generic : native).Add(signature);
+            if (!isGeneric) KeepOutOfLine(handle);
+        }
+    }
+    foreach (int signature in native.Except(generic))
+    {
+        // The low bits are the calling convention, the high ones flags such as "has this".
+        int at = SignatureOffset(signature);
+        file[at] = (byte)(file[at] & 0xF0 | (int)SignatureCallingConvention.CDecl);
+        ++calls;
+    }
+    if (entries + calls > 0) File.WriteAllBytes(path, file);
+    Console.WriteLine($"{Path.GetFileName(path)}: {entries} native entry point(s), {calls} native call signature(s) prepared");
+
+    int SignatureOffset(int signatureRow)
+    {
+        StandaloneSignature signature = metadata.GetStandaloneSignature(MetadataTokens.StandaloneSignatureHandle(signatureRow));
+        int at = pe.PEHeaders.MetadataStartOffset + metadata.GetHeapMetadataOffset(HeapIndex.Blob) + metadata.GetHeapOffset(signature.Signature);
+        return at + ((file[at] & 0x80) == 0 ? 1 : (file[at] & 0x40) == 0 ? 2 : 4);  // past the blob's compressed length
+    }
+}
 
 static bool IsUnmanaged(SignatureHeader header)
     => header.CallingConvention is not (SignatureCallingConvention.Default or SignatureCallingConvention.VarArgs);

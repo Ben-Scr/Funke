@@ -16,6 +16,7 @@ The browser side adds navigation -> marker times, the wasm heap size and Chrome'
 (platform_export_smoke.cjs with collectMetrics).
 
 "web-untrimmed" is the Web export with "trimDotnet": "false" (QAL-022): the same project with the whole .NET library.
+"web-aot" is the Web export with "precompileScripts": "true": C# compiled to WebAssembly instead of interpreted.
 
 Android has two targets: "android" is a Release export (game assemblies compiled ahead of time), "android-jit" a
 Development export (Mono JIT). Each has its own application id, is installed once on the device given with --serial
@@ -57,7 +58,7 @@ import web_smoke_lane as web_lane  # noqa: E402  (browser flags, funke location)
 PREFIX = "MONOBENCH "
 START_MARKER = 'MONOBENCH {"kind":"start"'
 DONE_MARKER = 'MONOBENCH {"kind":"done"'
-WEB = ("web", "web-untrimmed")
+WEB = ("web", "web-untrimmed", "web-aot")
 ANDROID = {"android": "com.funkebench.monobench", "android-jit": "com.funkebenchjit.monobench"}
 
 
@@ -156,7 +157,8 @@ class Bench:
         if target in WEB:
             write(project / "BuildProfiles" / "Web.build", json.dumps(
                 {"name": "Web", "platform": "Web",
-                 "platformOptions": {"trimDotnet": "false" if target == "web-untrimmed" else "true"}}, indent=2) + "\n")
+                 "platformOptions": {"trimDotnet": "false" if target == "web-untrimmed" else "true",
+                                     "precompileScripts": "true" if target == "web-aot" else "false"}}, indent=2) + "\n")
         if target in ANDROID:
             path = project / "project.json"
             data = json.loads(path.read_text(encoding="utf-8"))

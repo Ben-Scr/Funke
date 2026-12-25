@@ -121,7 +121,7 @@ namespace Funke::UIEditor {
 			box.BorderColor = p.Border;
 			box.BorderWidth = 1;
 			box.Padding = 12;
-			box.Radius = 8;
+			box.Radius = 4;
 			box.Gap = 3;
 			box.ShadowColor = p.Shadow;
 			box.ShadowBlur = 20;
@@ -143,7 +143,7 @@ namespace Funke::UIEditor {
 					b.Width = 32;
 					b.Foreground = p.Text;
 					b.Background = p.Surface;
-					b.Radius = 5;
+					b.Radius = 4;
 					if (i ? end == m_Matches.size() : !start) b.Options |= Disabled;
 					tree.Add(b, i ? ">" : "<", i ? "Next page" : "Previous page");
 				}
@@ -155,7 +155,7 @@ namespace Funke::UIEditor {
 				const auto& item = m_Items[m_Matches[i]];
 				auto b = MakeWidget(k_First + i - start, k_Box, Kind::Button);
 				b.Height = 29;
-				b.Radius = 5;
+				b.Radius = 4;
 				b.Background = i == m_Selected ? p.Highlight : p.Popup;
 				b.Foreground = p.Text;
 				b.BorderWidth = -1;

@@ -18,9 +18,9 @@ namespace Funke::UI::Kit {
 		MutedTextColor = p.MutedText;
 		AccentColor = p.Accent;
 		SelectionColor = Fade(p.Accent, 0x38);
-		GuideColor = Fade(p.MutedText, 0x68);
+		GuideColor = Fade(p.MutedText, p.IsDark ? 0x38 : 0x48);
 		MatchColor = Fade(p.Warning, 0x55);
-		FieldColor = p.Surface;
+		FieldColor = p.FieldFill();
 		ApplyGlass(p);
 		Notify();
 	}
@@ -323,7 +323,6 @@ namespace Funke::UI::Kit {
 	}
 
 	void TreeView::Flatten(const std::vector<TreeNode*>& list) {
-		TreeNode* previous = nullptr;
 		for (auto* node : list) {
 			if (m_Visible.size() >= k_MaxRows && m_Filter.empty()) return;
 			const size_t start = m_Visible.size();
@@ -336,11 +335,7 @@ namespace Funke::UI::Kit {
 				m_Visible.pop_back();
 				continue;
 			}
-			// A filtered-out sibling must not extend a branch past its last visible child.
-			if (previous && start < k_MaxRows) previous->HasNextVisibleSibling = true;
-			node->HasNextVisibleSibling = false;
 			node->VisibleEnd = m_Visible.size();
-			previous = node;
 		}
 	}
 
@@ -488,6 +483,9 @@ namespace Funke::UI::Kit {
 		}
 	}
 
+	// Room for the disclosure arrow, also kept on leaves so names of one level line up.
+	static constexpr float k_ArrowSlot = 16;
+
 	void TreeView::BuildRow(WidgetTree& tree, size_t index, Widget row, float actionWidth) {
 		TreeNode* node = m_Visible[index];
 		const bool chosen = std::find(m_SelectedNodes.begin(), m_SelectedNodes.end(), node) != m_SelectedNodes.end();
@@ -502,7 +500,7 @@ namespace Funke::UI::Kit {
 		const bool dragging = AllowDragging && !m_ReadOnly;
 		row.Type = Kind::Button;
 		row.Padding = 0;
-		row.Radius = m_Round >= 1.5f ? row.Height * .5f : 7 * m_Round;
+		row.Radius = m_Round >= 1.5f ? row.Height * .5f : -1.f;
 		// A chosen row starts from a clear accent (not clear black), so the Selected tint is the accent itself and stays
 		// light on light palettes.
 		row.Background = inside ? Fade(AccentColor, 0x38) : chosen ? Fade(AccentColor, 1) : k_Clear;
@@ -519,7 +517,7 @@ namespace Funke::UI::Kit {
 		const Key line = PartKey(index, 0);
 		Widget content = Make(line, Kind::Row, row.Id);
 		content.WidthPercent = content.HeightPercent = 100;
-		content.Gap = 6;
+		content.Gap = 5;
 		content.Padding = 4;
 		tree.Add(content);
 		// The row adds one gap after its spacer. Guides and insertion marks use the same inset.
@@ -532,9 +530,9 @@ namespace Funke::UI::Kit {
 		if (parent) {
 			const bool open = node->Expanded || !m_Filter.empty();
 			Widget arrow = Make(PartKey(index, 2), Kind::Button, line);
-			arrow.Width = arrow.Height = 24;
+			arrow.Width = arrow.Height = k_ArrowSlot;
 			arrow.AlignY = .5f;
-			arrow.Radius = 6;
+			arrow.Radius = 3;
 			arrow.Padding = 0;
 			arrow.Background = k_Clear;
 			arrow.BorderWidth = -1;
@@ -542,17 +540,17 @@ namespace Funke::UI::Kit {
 			(name += ' ') += node->Label;
 			tree.Add(arrow, {}, name, tip);
 			Widget glyph = Make(PartKey(index, 9), Kind::Path, arrow.Id);
-			glyph.Width = glyph.Height = 10;
+			glyph.Width = glyph.Height = 9;
 			glyph.AlignX = glyph.AlignY = .5f;
 			glyph.Fit = ImageFit::Contain;
-			glyph.BorderWidth = 2;
+			glyph.BorderWidth = 1.5f;
 			glyph.BorderColor = MutedTextColor;
 			glyph.Options = ExcludeSemantics;
 			char chevron[128];
 			tree.Add(glyph, ChevronPath(int(index) == m_FoldRow ? 90 * FoldOpenness() : open ? 90.f : 0.f, chevron));
 		} else {
 			Widget space = Make(PartKey(index, 2), Kind::Spacer, line);
-			space.Width = 24;
+			space.Width = k_ArrowSlot;
 			tree.Add(space);
 		}
 		const uint32_t ink = node->Dimmed ? MutedTextColor : TextColor;
@@ -564,8 +562,8 @@ namespace Funke::UI::Kit {
 			field.FontSize = FontSize;
 			field.Background = FieldColor;
 			field.Foreground = TextColor;
-			field.Radius = 7;
-			field.Padding = 6;
+			field.Radius = 3;
+			field.Padding = 5;
 			field.BorderWidth = 1;
 			field.BorderColor = AccentColor;
 			field.MaxLength = 256;
@@ -625,36 +623,16 @@ namespace Funke::UI::Kit {
 		tail.Width = 4;
 		tree.Add(tail);
 		// Each virtual row owns its section of the branches, even with its ancestors off screen.
-		const bool hasVisibleChild = !(headerLevels && pinned) && index + 1 < m_Visible.size() && m_Visible[index + 1]->Parent == node;
-		if (ShowGuides && (depth || hasVisibleChild)) {
+		if (ShowGuides && depth) {
 			const auto arrowCenter = [&](int level) {
-				return content.Padding + insetFor(level) + 12.f;
+				return content.Padding + insetFor(level) + k_ArrowSlot * .5f;
 			};
-			const float center = row.Height * .5f, x = arrowCenter(depth);
+			// One quiet vertical line per ancestor level: it shows the depth without tracing every branch.
 			std::string path;
-			const auto vertical = [&](float at, float top) {
-				AppendPathPoint(path, 'M', at, top);
+			for (int level = 0; level < depth; ++level) {
+				const float at = arrowCenter(level);
+				AppendPathPoint(path, 'M', at, 0);
 				AppendPathPoint(path, 'L', at, row.Height);
-			};
-			if (hasVisibleChild && center > 7) vertical(x, center + 7);
-			if (depth) {
-				const float from = arrowCenter(depth - 1);
-				if (CompactGuides && node->HasNextVisibleSibling) {
-					vertical(from, 0);
-				} else {
-					// A leaf has no disclosure arrow. Finish its branch just before the icon.
-					const float end = std::max(from, x + (parent ? -10.f : 12.f));
-					const float radius = std::min({ 10.f, center, end - from });
-					AppendPathPoint(path, 'M', from, 0);
-					AppendPathPoint(path, 'L', from, center - radius);
-					AppendPathPoint(path, 'Q', from, center);
-					AppendPathPoint(path, ' ', from + radius, center);
-					if (end > from + radius) AppendPathPoint(path, 'L', end, center);
-					if (node->HasNextVisibleSibling) vertical(from, center - radius);
-				}
-				int level = depth - 2;
-				for (auto* p = node->Parent; level >= 0; p = p->Parent, --level)
-					if (p->HasNextVisibleSibling) vertical(arrowCenter(level), 0);
 			}
 			Widget guide = Make(PartKey(index, 7), Kind::Path, row.Id);
 			guide.BorderWidth = 1;

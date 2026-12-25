@@ -313,6 +313,7 @@ While the console is open, it takes the game's keyboard and mouse input. **Tab**
 | `physics.contacts [on\|off]` | Contact points and normals in that overlay |
 | `loading.capture [on\|off\|reset\|save <folder>]` | Loading capture without the editor; `save` writes the phase statistics and raw samples as CSV. See [Loading capture](../Engine-Core/Cooperative-Loading.md#loading-capture) |
 | `gpu.passes [start\|stop]` | Mean GPU time of each traced render pass (`GPU.*` profiler values) between `start` and `stop`, printed and logged; needs a build with the profiler (desktop) and GPU timestamp queries |
+| `lightprobes.live`, `lightprobes.bake` | Captures the Light Probe Volumes again without their baked file; writes the settled result next to the scene file. See [Light probe volumes](../Engine-Core/3D.md#light-probe-volumes) |
 | `stats [on\|off]`, `logs [on\|off]` | The stats/log overlays, even in builds that start without them |
 | `screenshot [file]` | Saves the next frame as PNG |
 | `audio.spatial [x y z ...]` | The audio listener and every playing 3D sound (distance, gain, pan, left/right volume); with a position, how a sound there would be heard. See *Scripting › 3D sound* |

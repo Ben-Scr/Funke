@@ -7,7 +7,7 @@ description: "Decide when Funke game code belongs in native C++ instead of C#, a
 
 **Rule:** code that runs every frame over many entities, or does heavy math, is written as a native C++ script from the start. C# is for gameplay rules, events, UI, scene flow and saves. Do not write a hot path in C# first and plan to optimize it later.
 
-Why: native scripts use engine components directly with no managed-to-native transition per access, they are not garbage collected, and they compile to machine code on every target. C# on iOS and Web is interpreted and several times slower than on desktop; on Android it runs on Mono.
+Why: native scripts use engine components directly with no managed-to-native transition per access, they are not garbage collected, and they compile to machine code on every target. C# on iOS and Web is interpreted and several times slower than on desktop (the Web option `precompileScripts` makes it 2 to 5 times as fast); on Android it runs on Mono.
 
 ## Where the line is
 

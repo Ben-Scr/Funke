@@ -2,6 +2,10 @@
 #include "Audio/AudioHrtf.hpp"
 #include "Audio/HrtfKemarData.hpp"
 
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -88,6 +92,49 @@ namespace Funke {
 			}
 		};
 
+		// Four values at a time: this runs once per output sample and voice. Written out, because compilers keep the order of
+		// a plain floating point sum and stay scalar.
+		void Ramp(Tap* taps, const Tap* step, size_t count) {
+			float* values = &taps->Left;
+			const float* steps = &step->Left;
+			size_t i = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+			for (; i + 4 <= count * 2; i += 4) _mm_storeu_ps(values + i, _mm_add_ps(_mm_loadu_ps(values + i), _mm_loadu_ps(steps + i)));
+#endif
+			for (; i < count * 2; ++i) values[i] += steps[i];
+		}
+
+		Tap Convolve(const float* history, const Tap* taps, size_t count) {
+			Tap sum;
+			size_t i = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+			__m128 low = _mm_setzero_ps(), high = _mm_setzero_ps();
+			for (; i + 4 <= count; i += 4) {
+				const __m128 samples = _mm_loadu_ps(history + i);
+				low = _mm_add_ps(low, _mm_mul_ps(_mm_unpacklo_ps(samples, samples), _mm_loadu_ps(&taps[i].Left)));
+				high = _mm_add_ps(high, _mm_mul_ps(_mm_unpackhi_ps(samples, samples), _mm_loadu_ps(&taps[i + 2].Left)));
+			}
+			// Left, right, left, right.
+			alignas(16) float lanes[4];
+			_mm_store_ps(lanes, _mm_add_ps(low, high));
+			sum = { lanes[0] + lanes[2], lanes[1] + lanes[3] };
+#else
+			float lanes[8]{};
+			for (; i + 4 <= count; i += 4) {
+				for (size_t lane = 0; lane < 4; ++lane) {
+					lanes[lane * 2] += history[i + lane] * taps[i + lane].Left;
+					lanes[lane * 2 + 1] += history[i + lane] * taps[i + lane].Right;
+				}
+			}
+			sum = { lanes[0] + lanes[2] + lanes[4] + lanes[6], lanes[1] + lanes[3] + lanes[5] + lanes[7] };
+#endif
+			for (; i < count; ++i) {
+				sum.Left += history[i] * taps[i].Left;
+				sum.Right += history[i] * taps[i].Right;
+			}
+			return sum;
+		}
+
 		std::shared_ptr<const FilterBank> GetBank(uint32_t sampleRate) {
 			// Retain banks across recycled one-shots; only the engine thread accesses this cache.
 			static std::map<uint32_t, std::shared_ptr<const FilterBank>> banks;
@@ -158,26 +205,17 @@ namespace Funke {
 				if (std::abs(mono) > 1e-15f) self.TailFrames = static_cast<uint32_t>(taps);
 				else if (self.TailFrames) --self.TailFrames;
 				if (self.RemainingRamp) {
-					for (size_t i = 0; i < taps; ++i) {
-						self.Current[i].Left += self.Step[i].Left;
-						self.Current[i].Right += self.Step[i].Right;
-					}
+					Ramp(self.Current.data(), self.Step.data(), taps);
 					self.Wet += self.WetStep;
 					if (--self.RemainingRamp == 0) {
 						std::copy(self.Snapshots[self.ReadIndex].Filter.begin(), self.Snapshots[self.ReadIndex].Filter.end(), self.Current.begin());
 						self.Wet = self.Snapshots[self.ReadIndex].Wet;
 					}
 				}
-				float filteredLeft = 0, filteredRight = 0;
-				if (self.TailFrames && self.Wet > 0) {
-					const float* history = self.History.data() + self.Cursor;
-					for (size_t i = 0; i < taps; ++i) {
-						filteredLeft += history[i] * self.Current[i].Left;
-						filteredRight += history[i] * self.Current[i].Right;
-					}
-				}
-				output[0][frame * 2] = std::lerp(left, filteredLeft, self.Wet);
-				output[0][frame * 2 + 1] = std::lerp(right, filteredRight, self.Wet);
+				Tap filtered;
+				if (self.TailFrames && self.Wet > 0) filtered = Convolve(self.History.data() + self.Cursor, self.Current.data(), taps);
+				output[0][frame * 2] = std::lerp(left, filtered.Left, self.Wet);
+				output[0][frame * 2 + 1] = std::lerp(right, filtered.Right, self.Wet);
 			}
 			*inputCount = available;
 			self.PublishedTail.store(self.Wet > 0 ? self.TailFrames : 0, std::memory_order_release);

@@ -4,13 +4,15 @@
 #include "Components/General/Transform3DComponent.hpp"
 #include "Components/Graphics/PlanarReflectionComponent.hpp"
 #include "Components/Tags.hpp"
+#include "Core/Time.hpp"
 #include "Graphics/RenderApi.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Scene/EditorVisibility.hpp"
 #include "Scene/Scene.hpp"
 #include "Systems/Transform3DHierarchySystem.hpp"
+#include <limits>
 
-// Planar reflection: before the meshes of a view, RenderScene draws the scene mirrored at the first enabled
+// Planar reflection: before the meshes of a view, each of its scenes is drawn mirrored at its first enabled
 // PlanarReflection into a target of its own (sky, meshes, optionally particles). The mirrored pass shares the main
 // view's lights, shadow cascades and render origin, so it draws the frame's shadow maps and the main pass skips them.
 // `// @reflection` Mesh3D shaders read the image through group 3; they are left out of the mirrored pass itself.
@@ -82,7 +84,6 @@ namespace Funke {
 		entries[1].sampler.type = wgpu::SamplerBindingType::Filtering;
 		entries[2] = UniformEntry(2, sizeof(ReflectionUniforms), wgpu::ShaderStage::Fragment | wgpu::ShaderStage::Vertex);
 		ReflectionLayout = CreateLayout(device, entries, 3, "renderer3d-reflection-bgl");
-		ReflectionUniformBuffer = CreateUniformBuffer(device, sizeof(ReflectionUniforms), "renderer3d-reflection-ubo");
 		ReflectionDummyUniformBuffer = CreateUniformBuffer(device, sizeof(ReflectionUniforms), "renderer3d-reflection-dummy-ubo");
 
 		wgpu::SamplerDescriptor sampler{};
@@ -100,7 +101,7 @@ namespace Funke {
 		dummy.label = "renderer3d-reflection-dummy";
 		ReflectionDummy = device.CreateTexture(&dummy);
 		ReflectionDummyView = ReflectionDummy ? ReflectionDummy.CreateView() : nullptr;
-		if (!ReflectionLayout || !ReflectionUniformBuffer || !ReflectionDummyUniformBuffer || !ReflectionSampler || !ReflectionDummyView) {
+		if (!ReflectionLayout || !ReflectionDummyUniformBuffer || !ReflectionSampler || !ReflectionDummyView) {
 			return false;
 		}
 		// Created zeroed: params.x = 0, so hasReflection() is false.
@@ -144,10 +145,32 @@ namespace Funke {
 		return shared;
 	}
 
-	wgpu::BindGroup Renderer3D::GpuState::PrepareReflectionGroup(wgpu::Device device, const Scene& scene,
+	void Renderer3D::GpuState::ClearReflections() {
+		for (PlanarReflectionSlot& slot : Reflections) {
+			slot.Owner = nullptr;
+			slot.View = nullptr;
+		}
+		ReflectionCount = 0;
+	}
+
+	uint8_t Renderer3D::GpuState::FindReflection(const Scene& scene) const {
+		size_t index = 0;
+		while (index < ReflectionCount && Reflections[index].Owner != &scene) ++index;
+		return static_cast<uint8_t>(index);
+	}
+
+	void Renderer3D::GpuState::PrepareReflectionGroups(wgpu::Device device, bool mirrored, uint32_t targetWidth, uint32_t targetHeight) {
+		if (!ReflectionDummyGroup) return;
+		for (size_t i = 0; !mirrored && i < ReflectionCount; ++i) {
+			FrameReflectionGroups.push_back(PrepareReflectionGroup(device, Reflections[i], targetWidth, targetHeight));
+		}
+		FrameReflectionGroups.push_back(ReflectionDummyGroup);
+	}
+
+	wgpu::BindGroup Renderer3D::GpuState::PrepareReflectionGroup(wgpu::Device device, PlanarReflectionSlot& slot,
 		uint32_t targetWidth, uint32_t targetHeight) {
-		if (!ReflectionDummyGroup) return nullptr;
-		if (Reflection.Owner != &scene || !Reflection.View) return ReflectionDummyGroup;
+		if (!slot.UniformBuffer) slot.UniformBuffer = CreateUniformBuffer(device, sizeof(ReflectionUniforms), "renderer3d-reflection-ubo");
+		if (!slot.UniformBuffer) return ReflectionDummyGroup;
 		uint32_t x = 0, y = 0, width = targetWidth, height = targetHeight;
 		if (!WebGPUBackend::GetCachedViewport(x, y, width, height) || width == 0 || height == 0) {
 			x = y = 0;
@@ -157,34 +180,46 @@ namespace Funke {
 		ReflectionUniforms uniforms;
 		uniforms.Viewport = glm::vec4(static_cast<float>(x), static_cast<float>(y),
 			1.0f / static_cast<float>(std::max(width, 1u)), 1.0f / static_cast<float>(std::max(height, 1u)));
-		uniforms.Params = glm::vec4(1.0f, Reflection.PlaneHeight, 0.0f, 0.0f);
-		device.GetQueue().WriteBuffer(ReflectionUniformBuffer, 0, &uniforms, sizeof(uniforms));
-		if (!ReflectionGroup || ReflectionGroupView != Reflection.View.Get()) {
+		uniforms.Params = glm::vec4(1.0f, slot.PlaneHeight, 0.0f, 0.0f);
+		device.GetQueue().WriteBuffer(slot.UniformBuffer, 0, &uniforms, sizeof(uniforms));
+		if (!slot.Group || slot.GroupView != slot.View.Get()) {
 			wgpu::BindGroupEntry entries[3] = {};
 			entries[0].binding = 0;
-			entries[0].textureView = Reflection.View;
+			entries[0].textureView = slot.View;
 			entries[1].binding = 1;
 			entries[1].sampler = ReflectionSampler;
 			entries[2].binding = 2;
-			entries[2].buffer = ReflectionUniformBuffer;
+			entries[2].buffer = slot.UniformBuffer;
 			entries[2].size = sizeof(ReflectionUniforms);
 			wgpu::BindGroupDescriptor desc{};
 			desc.label = "renderer3d-reflection-bg";
 			desc.layout = ReflectionLayout;
 			desc.entryCount = 3;
 			desc.entries = entries;
-			ReflectionGroup = device.CreateBindGroup(&desc);
-			ReflectionGroupView = ReflectionGroup ? Reflection.View.Get() : nullptr;
+			slot.Group = device.CreateBindGroup(&desc);
+			slot.GroupView = slot.Group ? slot.View.Get() : nullptr;
 		}
-		return ReflectionGroup ? ReflectionGroup : ReflectionDummyGroup;
+		return slot.Group ? slot.Group : ReflectionDummyGroup;
+	}
+
+	void Renderer3D::RenderPlanarReflections(std::span<Scene* const> scenes, const Camera3DView& view) {
+		GpuState& gpu = *m_Gpu;
+		gpu.ClearReflections();
+		gpu.ReflectionShadows.Valid = false;
+		if (!gpu.ReflectionDummyGroup || !m_ViewOptions.Lighting || RenderApi::GetPolygonMode() == PolygonMode::Wireframe) return;
+		for (Scene* scene : scenes) {
+			if (gpu.ReflectionCount < std::numeric_limits<uint8_t>::max()) RenderPlanarReflection(*scene, view);
+		}
+		// Images of scenes that were unloaded.
+		constexpr int k_IdleFrames = 120;
+		while (gpu.Reflections.size() > std::max<size_t>(gpu.ReflectionCount, 1)
+			&& Time::GetFrameCount() - gpu.Reflections.back().LastFrame > k_IdleFrames) {
+			gpu.Reflections.pop_back();
+		}
 	}
 
 	void Renderer3D::RenderPlanarReflection(Scene& scene, const Camera3DView& view) {
 		GpuState& gpu = *m_Gpu;
-		gpu.Reflection = {};
-		gpu.ReflectionShadows.Valid = false;
-		if (!gpu.ReflectionDummyGroup || !m_ViewOptions.Lighting || RenderApi::GetPolygonMode() == PolygonMode::Wireframe) return;
-
 		const entt::registry& registry = scene.GetRegistry();
 		const auto planes = registry.view<const PlanarReflectionComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
 		EntityHandle planeEntity = entt::null;
@@ -212,7 +247,9 @@ namespace Funke {
 			PlanarReflectionComponent::MaxResolutionScale);
 		const int width = std::max(1, static_cast<int>(std::lround(static_cast<float>(vw) * scale)));
 		const int height = std::max(1, static_cast<int>(std::lround(static_cast<float>(vh) * scale)));
-		Framebuffer* target = gpu.ReflectionTargets.Acquire({ width, height, TextureFormat::RGBA8, 1, true });
+		if (gpu.Reflections.size() == gpu.ReflectionCount) gpu.Reflections.emplace_back();
+		GpuState::PlanarReflectionSlot& slot = gpu.Reflections[gpu.ReflectionCount];
+		Framebuffer* target = slot.Targets.Acquire({ width, height, TextureFormat::RGBA8, 1, true });
 		if (!target) return;
 		const auto look = WebGPUBackend::LookupFramebufferByFboId(target->GetBackendId());
 		if (!look.Valid || !look.ColorView) return;
@@ -231,10 +268,12 @@ namespace Funke {
 		sky.Projection = view.Projection;
 		RenderSky(sky, &scene);
 		gpu.SwapMirrorHistory();
+		gpu.ReflectionShadows.Valid = false;
 		const MirrorPass pass{ &view, settings.LayerMask };
-		RenderMeshes(scene, mirror, &pass);
+		Scene* const drawn[] = { &scene };
+		RenderMeshes(drawn, mirror, &pass);
 		gpu.SwapMirrorHistory();
-		if (settings.IncludeParticles && m_ViewOptions.Particles) RenderParticles(scene, mirror);
+		if (settings.IncludeParticles && m_ViewOptions.Particles) RenderParticles(drawn, mirror);
 		gpu.MirrorPassActive = false;
 
 		// Submits, so the main pass cannot rewrite the uniforms this pass reads.
@@ -242,8 +281,10 @@ namespace Funke {
 		RenderApi::SetClearColor(previousClear);
 		// Without a cached viewport the passes covered the whole target, which this restores.
 		RenderApi::SetViewport(static_cast<int>(vx), static_cast<int>(vy), static_cast<int>(vw), static_cast<int>(vh));
-		gpu.Reflection.Owner = &scene;
-		gpu.Reflection.View = look.ColorView;
-		gpu.Reflection.PlaneHeight = static_cast<float>(world[3].y);
+		slot.Owner = &scene;
+		slot.View = look.ColorView;
+		slot.PlaneHeight = static_cast<float>(world[3].y);
+		slot.LastFrame = Time::GetFrameCount();
+		++gpu.ReflectionCount;
 	}
 }

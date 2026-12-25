@@ -879,17 +879,24 @@ namespace Funke {
 			EntityHandle handle = entt::null;
 			if (!bone || !ResolveEntityReference(id, scene, handle) || !scene->IsValid(handle)) return 0;
 			const auto* c = scene->GetRegistry().try_get<SkinnedMeshRendererComponent>(handle);
-			const SkinnedMeshData* data = c ? SkinOf(*c) : nullptr;
+			const MeshAsset* asset = c ? MeshLibrary::Get(c->Model) : nullptr;
+			const SkinnedMeshData* data = asset ? asset->Skin.get() : nullptr;
 			const int node = data ? data->FindNode(bone) : -1;
 			if (node < 0) return 0;
 			const auto& registry = scene->GetRegistry();
 			const glm::mat4 modelWorld = registry.all_of<Transform3DComponent>(handle)
 				? Transform3DHierarchySystem::ComputeWorldMatrix(registry, handle) : glm::mat4(1.0f);
-			thread_local std::vector<glm::mat4> nodes;
-			thread_local std::vector<NodePose> pose, previousPose;
 			// The drawn pose, so attachments stay on a model whose pose is held back far away or off screen.
-			SkeletalAnimation::EvaluatePose(*data, SkinnedMeshAnimationSystem::GetDrawnPose(*c, *data), nodes, pose, previousPose);
-			const glm::mat4 world = modelWorld * nodes[static_cast<size_t>(node)];
+			const SkeletalPoseRequest drawn = SkinnedMeshAnimationSystem::GetDrawnPose(*c, *data);
+			glm::mat4 nodeModel(1.0f);
+			if (!SkeletalAnimation::FindNodeMatrix(asset->Skin, drawn, static_cast<size_t>(node), nodeModel)) {
+				thread_local std::vector<glm::mat4> nodes;
+				thread_local std::vector<NodePose> pose, previousPose;
+				SkeletalAnimation::EvaluatePose(*data, drawn, nodes, pose, previousPose);
+				SkeletalAnimation::StoreNodeMatrices(asset->Skin, drawn, nodes);
+				nodeModel = nodes[static_cast<size_t>(node)];
+			}
+			const glm::mat4 world = modelWorld * nodeModel;
 			const glm::vec3 forward = glm::normalize(-glm::vec3(world[2]));
 			const glm::vec3 up = glm::normalize(glm::vec3(world[1]));
 			PackedWriter out{ values, count };

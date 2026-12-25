@@ -332,29 +332,29 @@ namespace Funke::UIEditor::SettingsWindows {
 				else if (m_Kind == Kind::Packages) {
 					RefreshRegistry();
 					LoadPackages();
-					m_PackageTabs.FontSize = 14.5f;
-					m_PackageTabs.Height = 36;
+					m_PackageTabs.FontSize = 14;
+					m_PackageTabs.Height = 29;
 					m_PackageTabs.ActiveChanged = [this](int index) { ChooseVisible(index); };
 					m_PackageTabs.Changed = [this] { m_Dirty = true; };
 				}
 				else m_Model = m_Kind == Kind::ProjectSettings ? ProjectModel(*ProjectManager::GetCurrentProject(), m_PhysicsLayer) : PreferencesModel();
-				m_Search.Height = 30;
-				m_Search.FontSize = 14.5f;
+				m_Search.Height = 26;
+				m_Search.FontSize = 14;
 				m_Search.Placeholder = picker ? "Search..." : m_Kind == Kind::Packages ? "Search packages..." : m_Kind == Kind::Preferences ? "Search preferences..." : "Search settings...";
 				m_Search.TextChanged = [this](const std::string& text) { m_Filter = Lower(text);
 					Refilter();
 					if (m_Kind == Kind::Packages) m_Document->SetScroll(m_Grid.First(), 0);
 					m_Dirty = true; };
 				m_Nav.Width = 196;
-				m_Nav.RowHeight = 30;
-				m_Nav.IconSize = 20;
-				m_Nav.FontSize = 14.5f;
+				m_Nav.RowHeight = 26;
+				m_Nav.IconSize = 16;
+				m_Nav.FontSize = 14;
 				m_Nav.Chosen = [this](int i) { ChooseVisible(i); };
-				m_Grid.RowHeight = 30;
-				m_Grid.FontSize = 14.5f;
+				m_Grid.RowHeight = 26;
+				m_Grid.FontSize = 14;
 				m_Grid.LabelWidth = 210;
-				m_Grid.HeaderHeight = 32;
-				m_Grid.BoldHeaders = false;
+				m_Grid.HeaderHeight = 30;
+				m_Grid.BoldHeaders = true;
 				m_Grid.CaptureColors = Kit::PropertyGrid::CaptureWindowColors;
 				m_Grid.Evaluate = ExpressionEvaluator::Evaluate;
 				m_Grid.PickRequested = [this](int s, int r) {
@@ -425,9 +425,13 @@ namespace Funke::UIEditor::SettingsWindows {
 				m_Scale = scale;
 				m_Theme = palette.ToTheme();
 				m_Document->SetTheme(m_Theme, palette.Popup, palette.Shadow);
+				m_Document->SetFlatControls(!palette.IsGlass());
 				UI::SetScaling(*m_Document, { UI::ScaleMode::Display, scale });
 				for (Kit::Control* control : std::initializer_list<Kit::Control*>{ &m_Search, &m_Nav, &m_Grid, &m_RowMenu }) control->Apply(palette);
-				if (m_Kind == Kind::Packages) m_PackageTabs.Apply(palette);
+				if (m_Kind == Kind::Packages) {
+					m_PackageTabs.Apply(palette);
+					if (!palette.IsGlass()) m_PackageTabs.Background = 0x00000001;
+				}
 				m_Grid.Background = palette.PanelFill();
 				m_Grid.HeaderColor = palette.IsGlass() ? 0u : palette.Panel;
 				m_Grid.PipetteIcon = EditorIcons::Get("pipette", 20);
@@ -1733,7 +1737,7 @@ namespace Funke::UIEditor::SettingsWindows {
 					eye.Width = eye.Height = row.Height;
 					eye.Padding = 0;
 					eye.BorderWidth = -1;
-					eye.Radius = 6;
+					eye.Radius = 4;
 					eye.Background = m_ShowBuiltIns ? p.Surface : 0x00000001u;
 					const char* hint = m_ShowBuiltIns ? "Hide built-in assets" : "Show built-in assets";
 					m_Tree.Add(eye, {}, hint, hint);
@@ -1906,66 +1910,66 @@ namespace Funke::UIEditor::SettingsWindows {
 				const Key id = m_Grid.RowKey(s, r);
 				Widget row{ .Id = id, .Parent = k_PackageList, .Type = UIKind::Row };
 				row.Height = -1;
-				row.Gap = 12;
-				row.Padding = 10;
+				row.Gap = 10;
+				row.Padding = 7;
 				m_Tree.Add(row);
 				if (item.Type == PropertyType::String) {
 					PackageText(id + 1, id, item.Name, 14.5f, p.Text);
 					Widget input{ .Id = m_Grid.FieldKey(s, r), .Parent = id, .Type = UIKind::TextField };
-					input.Height = 30;
-					input.FontSize = 14.5f;
-					input.Padding = 9;
-					input.Background = p.Surface;
+					input.Height = 25;
+					input.FontSize = 14;
+					input.Padding = 7;
+					input.Background = p.FieldFill();
 					input.Foreground = p.Text;
-					input.BorderWidth = -1;
-					input.Radius = p.IsPill() ? 15.f : 5.f;
+					input.BorderWidth = p.IsPill() ? -1.f : 1.f;
+					input.BorderColor = p.Line;
+					input.Radius = p.IsPill() ? 15.f : 4.f;
 					m_Tree.Add(input, item.Text, item.Name, item.Tooltip);
 					return;
 				}
 
 				Widget slot{ .Id = id + 1, .Parent = id, .Type = UIKind::Stack };
-				slot.Width = slot.Height = 26;
+				slot.Width = slot.Height = 22;
 				m_Tree.Add(slot);
 				const auto icon = PackageIcon(item.Name, info ? &*info : nullptr);
-				Kit::AddIcon(m_Tree, id + 2, slot.Id, icon, 22, icon.Colored ? 0xffffffffu : p.Accent);
+				Kit::AddIcon(m_Tree, id + 2, slot.Id, icon, 18, icon.Colored ? 0xffffffffu : p.MutedText);
 				Widget content{ .Id = m_Grid.EditorKey(s, r), .Parent = id, .Type = UIKind::Column };
 				content.Height = -1;
-				content.Gap = 4;
+				content.Gap = 1;
 				m_Tree.Add(content);
 				Widget title{ .Id = id + 4, .Parent = content.Id, .Type = UIKind::Wrap };
 				title.Height = -1;
 				title.Gap = 9;
 				m_Tree.Add(title);
-				PackageText(id + 5, title.Id, item.Name, 16, p.Text);
-				if (!item.Text.empty()) PackageText(id + 6, title.Id, item.Text, 14, p.MutedText);
+				PackageText(id + 5, title.Id, item.Name, 14.5f, p.Text);
+				if (!item.Text.empty()) PackageText(id + 6, title.Id, item.Text, 13, p.MutedText);
 				if (info && !info->Layers.empty()) {
 					Widget badge{ .Id = id + 7, .Parent = title.Id, .Type = UIKind::Row };
 					badge.Width = -1;
-					badge.Height = 20;
+					badge.Height = 17;
 					badge.AlignY = .5f;
-					badge.Padding = 6;
-					badge.Radius = 4;
-					badge.Background = Kit::Fade(p.Accent, 0x28);
+					badge.Padding = 5;
+					badge.Radius = 3;
+					badge.Background = p.Surface;
 					m_Tree.Add(badge);
-					PackageText(id + 8, badge.Id, info->Layers, 13, p.Accent);
+					PackageText(id + 8, badge.Id, info->Layers, 12, p.MutedText);
 				}
-				if (!item.Tooltip.empty()) PackageText(id + 10, content.Id, item.Tooltip, 14.5f, Kit::Fade(p.Text, 0xc4), true);
+				if (!item.Tooltip.empty()) PackageText(id + 10, content.Id, item.Tooltip, 13.5f, Kit::Fade(p.Text, 0xc4), true);
 				if (info && !info->Requirements.empty())
-					PackageText(id + 11, content.Id, info->Requirements, 13.5f, p.MutedText, true);
+					PackageText(id + 11, content.Id, info->Requirements, 12.5f, p.MutedText, true);
 				if (info && !info->Problems.empty()) PackageText(id + 13, content.Id, info->Problems, 13.5f, p.Error, true);
 
 				if (!item.ActionLabel.empty()) {
 					Widget button{ .Id = m_Grid.ActionKey(s, r), .Parent = id, .Type = UIKind::Button };
 					button.Width = std::max(90.f, float(item.ActionLabel.size()) * 7.5f + 24);
-					button.Height = 29;
+					button.Height = 25;
 					button.AlignY = .5f;
 					button.Padding = 0;
-					button.FontSize = 14.5f;
-					button.Radius = p.IsPill() ? 15.f : 5.f;
+					button.FontSize = 14;
+					button.Radius = p.IsPill() ? 15.f : 4.f;
 					button.BorderWidth = -1;
-					const bool remove = item.ActionLabel.starts_with("Remove") || item.ActionLabel == "Disable" || item.ActionLabel == "Confirm removal";
-					button.Background = remove ? p.Surface : Kit::Fade(p.Accent, 0x28);
-					button.Foreground = remove ? p.Text : p.Accent;
+					button.Background = p.Surface;
+					button.Foreground = p.Text;
 					if (item.ReadOnly) button.Options |= UI::Disabled;
 					m_Tree.Add(button, item.ActionLabel, item.ActionLabel + " " + item.Name);
 				}
@@ -1992,23 +1996,18 @@ namespace Funke::UIEditor::SettingsWindows {
 					const auto& section = m_Grid.Sections[size_t(s)];
 					const Key id = m_Grid.HeaderKey(s);
 					Widget header{ .Id = id, .Parent = k_PackageList, .Type = UIKind::Button };
-					header.Height = 30;
+					header.Height = 26;
 					header.Padding = 5;
 					header.BorderWidth = -1;
-					header.Radius = 4;
-					header.Background = 0x00000001;
+					header.Radius = -1;
+					header.Background = p.Band();
 					m_Tree.Add(header, {}, section.Title, section.Expanded ? "Collapse" : "Expand");
 					Widget inner{ .Id = id + 1, .Parent = id, .Type = UIKind::Row };
 					inner.Gap = 9;
 					inner.Options = UI::ExcludeSemantics;
 					m_Tree.Add(inner);
-					Kit::AddIcon(m_Tree, id + 2, inner.Id, section.Expanded ? Kit::Icons::ChevronDown : Kit::Icons::ChevronRight, 14, p.MutedText);
-					PackageText(id + 3, inner.Id, section.Title, 15, p.Text);
-					Widget rule{ .Id = id + 4, .Parent = inner.Id, .Type = UIKind::Box };
-					rule.Height = 1;
-					rule.AlignY = .5f;
-					rule.Background = p.Line;
-					m_Tree.Add(rule);
+					Kit::AddIcon(m_Tree, id + 2, inner.Id, section.Expanded ? Kit::Icons::ChevronDown : Kit::Icons::ChevronRight, 10, p.MutedText, 1.6f);
+					PackageText(id + 3, inner.Id, section.Title, 14, p.Text);
 					if (section.Expanded)
 						for (int r = 0; r < int(section.Rows.size()); ++r) BuildPackageRow(s, r);
 				}

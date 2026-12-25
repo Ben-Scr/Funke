@@ -88,7 +88,7 @@ namespace Funke::UIEditor {
 			box.Background = p.Popup;
 			box.BorderColor = p.Border;
 			box.BorderWidth = 1;
-			box.Radius = p.IsPill() ? 16.f : 7.f;
+			box.Radius = p.IsPill() ? 16.f : 4.f;
 			box.ShadowColor = p.Shadow;
 			box.ShadowBlur = 18;
 			box.ShadowY = 5;
@@ -132,7 +132,7 @@ namespace Funke::UIEditor {
 				w.FontSize = 14;
 				w.Align = TextAlign::Center;
 				w.AlignY = .5f;
-				w.Radius = p.IsPill() ? 14.f : 5.f;
+				w.Radius = p.IsPill() ? 14.f : 4.f;
 				w.Padding = 4;
 				w.Background = p.Surface;
 				w.Foreground = linked ? p.MutedText : p.Text;
@@ -156,7 +156,7 @@ namespace Funke::UIEditor {
 			link.Width = link.Height = 29;
 			link.Padding = 0;
 			link.BorderWidth = -1;
-			link.Radius = p.IsPill() ? 14.f : 5.f;
+			link.Radius = p.IsPill() ? 14.f : 4.f;
 			link.Background = v.GridSnapLinkXY ? p.Highlight : p.Surface;
 			Kit::AddTip(tree, link, {}, "Link X and Y", "Link X and Y so they share one grid size");
 			Kit::AddIcon(tree, next++, Link, EditorIcons::Get("link", 16, Kit::Icons::Link), 16, v.GridSnapLinkXY ? p.Text : p.MutedText);

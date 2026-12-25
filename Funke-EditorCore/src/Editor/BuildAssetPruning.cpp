@@ -620,6 +620,9 @@ namespace Funke::BuildAssetPruning {
 	bool Plan::KeepsProjectFile(const std::filesystem::path& relative) const {
 		std::string key = RelKey(relative);
 		if (key.ends_with(".meta")) key.resize(key.size() - 5);
+		// The scene's baked light probes: nothing refers to the file, the renderer finds it by the scene's name.
+		if (constexpr std::string_view baked = ".lightprobes"; key.ends_with(baked))
+			key.replace(key.size() - baked.size(), baked.size(), ".scene");
 		return ProjectFiles.contains(key);
 	}
 

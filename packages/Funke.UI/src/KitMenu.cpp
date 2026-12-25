@@ -18,7 +18,7 @@ namespace Funke::UI::Kit {
 	void CommandPalette::Apply(const Palette& palette) {
 		m_Palette = palette;
 		m_Search.Apply(palette);
-		m_Search.OutlineColor = palette.MutedText;
+		m_Search.OutlineColor = palette.IsGlass() ? palette.MutedText : palette.Border;
 		ApplyGlass(palette);
 		Notify();
 	}
@@ -128,20 +128,22 @@ namespace Funke::UI::Kit {
 	void CommandPalette::BuildPopup(WidgetTree& tree, Key overlay) {
 		m_Overlay = overlay;
 		if (!m_Open) return;
-		constexpr float rowHeight = 25, inset = 9, gap = 9;
-		const float top = std::clamp(m_Height * .06f, 8.f, 64.f);
+		// A short list near the top: the scene stays in view, and typing narrows the rest.
+		constexpr float rowHeight = 26, inset = 8, gap = 6;
+		constexpr size_t shownRows = 14;
+		const float top = std::clamp(m_Height * .09f, 8.f, 96.f);
 		Widget popup = Make(m_First, Kind::Column, overlay);
 		popup.AlignX = .5f;
 		popup.Y = top;
-		popup.Width = std::clamp(m_Width - 16, 1.f, 644.f);
-		popup.Height = std::min(std::max(1.f, m_Height - top - 8), 2 * inset + m_Search.Height + gap + rowHeight * std::max(1, int(m_Matches.size())));
+		popup.Width = std::clamp(m_Width - 16, 1.f, 560.f);
+		popup.Height = std::min(std::max(1.f, m_Height - top - 8), 2 * inset + m_Search.Height + gap + rowHeight * float(std::clamp<size_t>(m_Matches.size(), 1, shownRows)));
 		popup.Padding = inset;
 		popup.Gap = gap;
 		popup.Options = Popover | BlockPointer;
 		popup.Background = m_Palette.Popup;
 		popup.BorderWidth = 1;
 		popup.BorderColor = m_Palette.Border;
-		popup.Radius = 7 * m_Round;
+		popup.Radius = 6 * m_Round;
 		popup.ShadowColor = m_Palette.Shadow;
 		popup.ShadowBlur = 22;
 		popup.ShadowY = 6;
@@ -150,11 +152,11 @@ namespace Funke::UI::Kit {
 		tree.Add(popup, {}, Kit::Text("commands.name", "Search commands"));
 
 		Widget field = Make(m_First + 1, Kind::Stack, m_First);
-		field.Width = std::max(1.f, popup.Width - 2 * inset - 10);
+		field.Width = std::max(1.f, popup.Width - 2 * inset);
 		field.AlignX = .5f;
 		field.Height = m_Search.Height;
-		field.Background = m_Palette.Surface;
-		field.Radius = 6 * m_Round;
+		field.Background = m_Palette.FieldFill();
+		field.Radius = 4 * m_Round;
 		tree.Add(field);
 		m_Search.Build(tree, field.Id);
 
@@ -174,7 +176,7 @@ namespace Funke::UI::Kit {
 			const bool selected = int(pos) == m_Selected;
 			Widget button = Make(ItemKey(index), Kind::Button, list.Id);
 			button.Height = rowHeight;
-			button.Radius = 5 * m_Round;
+			button.Radius = 4 * m_Round;
 			button.BorderWidth = -1;
 			button.Background = k_Clear;
 			if (selected) { button.Options = Selected; button.Style = CustomSelection; }
@@ -182,7 +184,8 @@ namespace Funke::UI::Kit {
 			tree.Add(button, {}, item.Text, item.Tooltip);
 			Widget row = Make(button.Id + 1, Kind::Row, button.Id);
 			// Draw one shared pointer and keyboard highlight above the button's built-in hover tint.
-			row.Background = selected ? m_Palette.Highlight : m_Palette.Popup;
+			// On glass a filled row would become a pane of its own, with a rim around every command.
+			row.Background = selected ? m_Palette.Highlight : m_Palette.IsGlass() ? 0u : m_Palette.Popup;
 			row.Radius = button.Radius;
 			row.Padding = 5;
 			row.Gap = 8;
@@ -294,7 +297,7 @@ namespace Funke::UI::Kit {
 		Widget bar = Make(Bar(), Kind::Row, parent);
 		bar.Height = Height;
 		bar.Padding = 4;
-		bar.Gap = 2;
+		bar.Gap = 0;
 		bar.AlignY = .5f;
 		bar.Background = Background;
 		bar.Options = RootOptions();
@@ -316,9 +319,9 @@ namespace Funke::UI::Kit {
 			Widget title = Make(TitleKey(i), Kind::Button, Bar());
 			title.Width = -1;
 			title.Height = Height - 8;
-			title.Padding = std::min(12.f, Height * .28f);
+			title.Padding = 0;
 			title.FontSize = FontSize;
-			title.Radius = m_Round >= 1.5f ? (Height - 8) * .5f : 8 * m_Round;
+			title.Radius = m_Round >= 1.5f ? (Height - 8) * .5f : 4 * m_Round;
 			title.BorderWidth = -1;
 			title.Background = open ? HighlightColor : k_Clear;
 			title.Foreground = TextColor;
@@ -388,13 +391,13 @@ namespace Funke::UI::Kit {
 		column.Width = MenuWidth;
 		column.Height = -1;
 		column.Padding = 6;
-		column.Radius = 12 * m_Round;
+		column.Radius = (m_Round >= 1.5f ? 12 : 5) * m_Round;
 		column.Background = MenuBackground;
 		column.BorderWidth = 1;
 		column.BorderColor = BorderColor;
-		column.ShadowColor = 0x00000090;
-		column.ShadowBlur = 24;
-		column.ShadowY = 8;
+		column.ShadowColor = 0x00000060;
+		column.ShadowBlur = 16;
+		column.ShadowY = 4;
 		column.ZIndex = 10 + depth;
 		// Menus frost more than the bar so their rows stay readable over busy content.
 		MakeGlass(column, 1.6f);
@@ -426,14 +429,14 @@ namespace Funke::UI::Kit {
 			Widget button = Make(row, Kind::Button, panel);
 			button.Height = RowHeight;
 			button.Padding = 0;
-			button.Radius = m_Round >= 1.5f ? RowHeight * .5f : 8 * m_Round;
+			button.Radius = m_Round >= 1.5f ? RowHeight * .5f : 3 * m_Round;
 			button.BorderWidth = -1;
 			button.Background = lit ? HighlightColor : k_Clear;
 			// Disabled items stay hit targets, so a click on one keeps the menu open instead of closing it.
 			button.Accent = item.Enabled ? 0u : k_Quiet;
 			tree.Add(button, {}, item.Text, item.Tooltip);
 			if (!item.Glyph.Empty()) {
-				Widget icon = MakeIcon(row + 1, row, item.Glyph, 16, ink);
+				Widget icon = MakeIcon(row + 1, row, item.Glyph, 15, item.Enabled ? Mix(MutedTextColor, TextColor, .5f) : Fade(MutedTextColor, 0x90));
 				icon.X = 9;
 				icon.AlignY = .5f;
 				tree.Add(icon, IconText(item.Glyph));
@@ -479,7 +482,7 @@ namespace Funke::UI::Kit {
 				keys.AlignX = 1;
 				keys.AlignY = .5f;
 				keys.X = -12;
-				keys.FontSize = FontSize * .82f;
+				keys.FontSize = FontSize * .9f;
 				keys.Foreground = MutedTextColor;
 				keys.Align = TextAlign::Right;
 				keys.Options = ExcludeSemantics;

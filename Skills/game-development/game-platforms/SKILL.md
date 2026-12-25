@@ -28,7 +28,7 @@ Desktop-only effects never make the phone version unusable.
 
 ## In Funke
 
-- Platform facts and limits: `Github-Docs/Documentation/Known-Limitations.md`. Current highlights: desktop games export only for the editor's own OS; Android builds arm64-v8a; C# runs on Mono on Android, iOS and Web (interpreted on iOS and Web, several times slower than desktop JIT); on those platforms the culture is invariant, so `new CultureInfo("de-DE")` and culture-specific formatting do not behave as on desktop.
+- Platform facts and limits: `Github-Docs/Documentation/Known-Limitations.md`. Current highlights: desktop games export only for the editor's own OS; Android builds arm64-v8a; C# runs on Mono on Android, iOS and Web (interpreted on iOS and, without the export option `precompileScripts`, on the Web; several times slower than desktop JIT); on those platforms the culture is invariant, so `new CultureInfo("de-DE")` and culture-specific formatting do not behave as on desktop.
 - Android, iOS and Web come from platform packages: `Github-Docs/Documentation/Editor/Platform-Packages.md`, `Editor/Platform-Export-Testing.md`; building: `funke-build-and-ship`.
 - Safe area: `Application.SafeArea` and the `RectTransform` safe-area support (`funke-game-ui`). Phone layouts without a phone: `funke editor play --size 1080x2400`, then `funke editor tap 0.5 0.4` and `funke editor screenshot`.
 - Quality presets: `RenderSettings` and **Project Settings → Graphics** (`Engine-Core/Graphics-Settings.md`).

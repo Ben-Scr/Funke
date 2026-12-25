@@ -147,6 +147,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 				m_Scale = scale;
 				m_FontRevision = Preferences::Revision();
 				m_Document->SetTheme(m_Palette.ToTheme(), m_Palette.Popup, m_Palette.Shadow);
+				m_Document->SetFlatControls(!m_Palette.IsGlass());
 				UI::SetScaling(*m_Document, { UI::ScaleMode::Display, scale });
 				m_Rebuild = true;
 			}
@@ -581,13 +582,13 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 				w.FontSize = 14.5f;
 				w.AlignY = .5f;
 				w.BorderWidth = -1;
-				w.Radius = 5;
+				w.Radius = 4;
 				w.Foreground = primary ? m_Palette.OnAccent : m_Palette.Text;
 				w.Background = primary ? m_Palette.Accent : m_Palette.Surface;
 				w.Padding = 2;
 				if (key == Slice || key == RevertButton || key == Minus || key == Plus || key == FitButton)
 					w.Background = 0x00000001;
-				if (key == ApplyButton && !enabled) { w.Background = m_Palette.MutedText; w.Foreground = m_Palette.Text; }
+				if (key == ApplyButton && !enabled) { w.Background = m_Palette.Surface; w.Foreground = m_Palette.Text; }
 				if (key == Remove || key == Discard) { w.Foreground = m_Palette.Error; w.Background = Kit::Fade(m_Palette.Error, 0x28); }
 				m_Tree.Add(w, name);
 			}
@@ -596,9 +597,10 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 				const bool rename = IsRow(key) && Part(key) == 2;
 				auto field = Node(key, parent, Kind::TextField, width, 26);
 				field.Foreground = m_Palette.Text;
-				field.Background = m_Palette.Surface;
+				field.Background = m_Palette.FieldFill();
 				field.Padding = 5;
-				field.BorderWidth = -1;
+				field.BorderWidth = m_Palette.IsGlass() ? -1.f : 1.f;
+				field.BorderColor = m_Palette.Line;
 				field.Radius = 4;
 				field.AlignY = .5f;
 				field.FontSize = 14;
@@ -613,7 +615,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 				side.Gap = 6;
 				side.BorderWidth = 1;
 				side.BorderColor = m_Palette.Line;
-				side.Radius = 5;
+				side.Radius = 4;
 				m_Tree.Add(side);
 				m_Tree.Add(Node(ListHeader, Side, Kind::Row, 0, 29));
 				Label(ListHeader, "Slices", 0, m_Palette.MutedText);
@@ -643,7 +645,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 					auto row = Node(key, List, Kind::Button, 0, k_RowHeight);
 					row.Background = m_Selection.Contains(i) ? m_Palette.Accent : 0x00000001;
 					row.Padding = 0;
-					row.Radius = 5;
+					row.Radius = 4;
 					row.BorderWidth = -1;
 					m_Tree.Add(row, {}, m_Slices[size_t(i)].Name, "Select and frame slice");
 					auto content = Node(key + 1, key, Kind::Column);
@@ -670,7 +672,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 					modal.AlignX = modal.AlignY = .5f;
 					modal.Options = UI::Modal;
 					modal.Background = m_Palette.Popup;
-					modal.Radius = 8;
+					modal.Radius = 4;
 					modal.Padding = 16;
 					modal.Gap = 10;
 					m_Tree.Add(modal);
@@ -698,7 +700,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 					popup.ShadowColor = m_Palette.Shadow;
 					popup.ShadowBlur = 12;
 					popup.ShadowY = 4;
-					popup.Radius = 7;
+					popup.Radius = 4;
 					popup.Padding = 12;
 					popup.Gap = 6;
 					m_Tree.Add(popup);
@@ -706,7 +708,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 					auto drop = Node(Mode, Popup, Kind::Dropdown, 0, 28);
 					drop.FontSize = 14.5f;
 					drop.Padding = 6;
-					drop.Radius = 5;
+					drop.Radius = 4;
 					drop.Value = float(s_Options.Method);
 					m_Tree.Add(drop, "Manual\nGrid By Cell Size\nGrid By Cell Count\nAuto (Transparent Gutters)", "Slice mode");
 					auto option = [&](Key key, const char* label) {
@@ -744,10 +746,10 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 
 			void BuildCanvas() {
 				auto frame = Node(Frame, Split, Kind::Stack);
-				frame.Padding = 10;
+				frame.Padding = 1;
 				frame.BorderWidth = 1;
 				frame.BorderColor = m_Palette.Line;
-				frame.Radius = 5;
+				frame.Radius = 4;
 				m_Tree.Add(frame);
 				auto canvas = Node(Canvas, Frame, Kind::Stack);
 				canvas.Options = UI::ClipChildren | UI::PointerEvents;
@@ -813,7 +815,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 				m_Tree.Add(Node(Main, Root, Kind::Column));
 				auto bar = Node(TitleBar, Main, Kind::Row, 0, 30);
 				bar.Gap = 8;
-				bar.Background = m_Palette.Panel;
+				bar.Background = m_Palette.IsGlass() ? m_Palette.Panel : m_Palette.Background;
 				m_Tree.Add(bar);
 				m_Tree.Add(Node(m_NextKey++, TitleBar, Kind::Spacer, 4));
 				Kit::AddIcon(m_Tree, m_NextKey++, TitleBar, EditorIcons::Get("image", 15, Kit::Icons::File), 15, m_Palette.Text);
@@ -823,7 +825,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 				close.Background = 1;
 				close.Radius = close.BorderWidth = -1;
 				m_Tree.Add(close, {}, "Close");
-				Kit::AddIcon(m_Tree, m_NextKey++, CloseButton, Kit::Icons::Close, 14, m_Palette.Text);
+				Kit::AddIcon(m_Tree, m_NextKey++, CloseButton, Kit::Icons::Close, 14, m_Palette.Text, 1.5f);
 				auto body = Node(Body, Main, Kind::Column);
 				body.Background = m_Palette.PanelFill();
 				body.Padding = 12;
@@ -837,7 +839,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 					m_Tree.Add(Node(m_NextKey++, Body, Kind::Spacer));
 				} else {
 					m_Tree.Add(Node(Header, Body, Kind::Row, 0, 22));
-					Label(Header, m_File, 0, m_Palette.MutedText);
+					Label(Header, Path::ToProjectRelativeDisplay(m_File), 0, m_Palette.MutedText);
 					Label(Header, "Slices: " + std::to_string(m_Slices.size()) + (m_Dirty ? " *" : ""), 120, m_Palette.MutedText, UI::TextAlign::Right);
 					auto toolbar = Node(Toolbar, Body, Kind::Row, 0, 30);
 					toolbar.Gap = 8;
@@ -850,8 +852,7 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 					Button(ApplyButton, Toolbar, "Apply", 58, m_Dirty, true);
 					Button(RevertButton, Toolbar, "Revert", 65, m_Dirty);
 					m_Tree.Add(Node(m_NextKey++, Toolbar, Kind::Spacer));
-					Label(Toolbar, "Zoom:", 45);
-					Button(Minus, Toolbar, "-", 28);
+					Button(Minus, Toolbar, "\xE2\x88\x92", 28);
 					Label(Toolbar, std::to_string(std::lround(m_View.Zoom * UI::GetScale(*m_Document) * 100)) + "%", 50, m_Palette.Text, UI::TextAlign::Center);
 					Button(Plus, Toolbar, "+", 28);
 					Button(FitButton, Toolbar, "Fit", 46);

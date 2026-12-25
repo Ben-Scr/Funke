@@ -1,6 +1,6 @@
 # C# on the desktop JIT, Android and the Web Mono interpreter (December 2026)
 
-This page compares the same C# workloads on the desktop player (.NET 10 CoreCLR with tiered JIT) and in a Web export (Mono interpreter in WebAssembly), and records which culture-sensitive results and saved files differ between the two. It also records an attempt to build the Web export with Mono's ahead-of-time (AOT) compiler.
+This page compares the same C# workloads on the desktop player (.NET 10 CoreCLR with tiered JIT) and in a Web export (Mono interpreter in WebAssembly), and records which culture-sensitive results and saved files differ between the two. It also compares the Web export with one whose C# is [compiled ahead of time](#ahead-of-time-compilation-on-the-web) (AOT).
 
 The first run on 14 December covered the desktop and the Web. A [second run](#android-and-the-trimmed-web-export-23-december-2026) on 23 December added an Android phone and the trimmed Web export. The numbers apply to the devices, browser and builds named here; iOS and other browsers are listed under [Not measured](#not-measured).
 
@@ -141,13 +141,30 @@ Saved data and invariant formatting are therefore consistent between the desktop
 
 ## Ahead-of-time compilation on the Web
 
-The Web export runs every script in Mono's interpreter. The `wasm-tools` workload of the .NET 11 SDK ships Mono's AOT compiler for `browser-wasm`, so the Web export was tried as the one AOT target. The experiment relinked the host project that the Web builder generates (`dotnet publish` with `RunAOTCompilation=true`); no Funke builder change was made or shipped.
+By default a Web export runs scripts in Mono's interpreter. With the Web option [`precompileScripts`](../Editor/Platform-Packages.md#precompiled-c-on-the-web) Mono's AOT compiler from the `wasm-tools` workload compiles the game, its packages, `Funke-ScriptCore` and the trimmed .NET library to WebAssembly. Measured on 24 December 2026 on the machine above (Chrome, headless, 4 fresh runs per variant in alternating order, `scripts\dev\MonoBench.ps1 -Target web,web-aot`):
 
-1. With the builder's `PublishTrimmed=false`, the SDK stops: *AOT is not supported without IL trimming*. AOT on the Web therefore requires a trimmed class library. The builder did not trim at the time of this experiment; it does now.
-2. With `PublishTrimmed=true` the build succeeded in about a minute, but the trimmer removed the game assembly and `Funke-ScriptCore` completely: the host program references them only by name, and the engine loads them at runtime. The output could not run any script.
-3. With both assemblies rooted (`TrimmerRootAssembly`), `TrimMode=partial` and `JsonSerializerIsReflectionEnabledByDefault=true` (trimmed apps otherwise turn off reflection-based System.Text.Json), 35 assemblies were compiled in about two minutes, with trim warning IL2104 for both Funke assemblies. `dotnet.native.wasm` grew from 12.7 MB to 23.6 MB; the published site shrank from about 35 MB of `_framework` files to about 27 MB. The export stopped during startup: `ScriptEngine::LoadCoreAssembly` calls the function pointer that `mono_method_get_unmanaged_callers_only_ftnptr` returns, and the browser reported `RuntimeError: table index is out of bounds`.
+| Median (p25–p75) | Interpreted | Precompiled |
+| --- | ---: | ---: |
+| `compute`, ms | 0.93 (0.92–0.95) | 0.26 (0.25–0.35) |
+| `interop`, ms | 1.21 (1.19–1.25) | 0.39 (0.38–0.44) |
+| `alloc`, ms | 2.31 (2.28–2.81) | 0.46 (0.46–0.48) |
+| `json`, ms | 1.57 (1.55–1.63) | 0.75 (0.74–0.77) |
+| `savedata`, ms | 2.42 (2.29–2.88) | 1.13 (1.10–1.30) |
+| `OnUpdate` with transform, µs per entity | 0.97 (0.91–1.13) | 0.39 (0.34–0.47) |
+| Empty `OnUpdate`, µs per entity | 0.21 (0.20–0.24) | 0.07 (0.07–0.10) |
+| Creating 1,000 scripted entities, ms | 50.9 | 17.8 |
+| First `json` call, ms | 23.1 | 11.6 |
+| Cold start to the first script update, ms (min–max) | 985 (836–1,084) | 860 (838–914) |
 
-No AOT timings exist. Enabling AOT on the Web needs the native-to-managed entry points to work in AOT images, the script assemblies and every type reached by reflection to be rooted for the trimmer, and source-generated or explicitly enabled System.Text.Json. Android Release builds already use Mono AOT for the game assemblies ([Precompiled C#](../Editor/Platform-Packages.md#precompiled-c-aot)); the [second run](#android-and-the-trimmed-web-export-23-december-2026) compares them with the JIT.
+All 26 checks with an expected value gave the same results in both variants.
+
+An experiment on 14 December had stopped at startup. What the builder does about the causes:
+
+- **Entry points from the engine into C#.** In precompiled code Mono returns the address of a function and argument pair instead of a function; `MonoScriptRuntime.cpp` unwraps it. Small entry points are kept from being inlined into their wrapper, where they crashed.
+- **Calls from C# into the engine.** Mono compiles function pointer calls only when they name their calling convention. `WasmCalliSignatures --prepare-aot` marks them in the assemblies before compiling. Methods it still cannot compile run in the interpreter.
+- **Loading the game.** Assemblies loaded from bytes never use precompiled code, so the engine loads the ones that lie in the export.
+
+Android Release builds use Mono AOT for the game assemblies as well ([Precompiled C#](../Editor/Platform-Packages.md#precompiled-c-aot)); the [second run](#android-and-the-trimmed-web-export-23-december-2026) compares them with the JIT.
 
 ## Method
 
@@ -175,14 +192,12 @@ scripts\dev\MonoBench.ps1 -WorkDir <earlier folder> -Resume     # continue an in
 | Android devices other than the Pixel 9a | Not measured. |
 | iOS (Mono interpreter) | Not measured: no Mac or iPhone. |
 | Web in other browsers (Edge, Firefox, Safari) or on phones and laptops | Not measured. |
-| Web with Mono AOT | No working build; see [above](#ahead-of-time-compilation-on-the-web). |
 | Desktop on Linux or macOS | Not measured with this fixture. |
 
 ## Remaining work
 
 The following optimizations follow from these measurements. None of them is delivered.
 
-1. Web AOT or a hybrid mode: make the native-to-managed entry points work in Mono AOT images, root the script assemblies, and verify reflection over script types.
-2. Creating scripted entities: about 0.15 ms per entity on the desktop and 0.5 ms on the Web, measured once per run.
-3. Per-call engine access from scripts on the Web: about 0.8 µs per transform get+set pair; a batched or by-reference path would reduce the number of calls.
-4. System.Text.Json on the Web: source-generated serializer contexts avoid most of the reflection cost and also work in a trimmed build.
+1. Creating scripted entities: about 0.15 ms per entity on the desktop and 0.5 ms on the Web, measured once per run.
+2. Per-call engine access from scripts on the Web: about 0.8 µs per transform get+set pair; a batched or by-reference path would reduce the number of calls.
+3. System.Text.Json on the Web: source-generated serializer contexts avoid most of the reflection cost and also work in a trimmed build.

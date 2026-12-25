@@ -1,0 +1,1 @@
+- **HRTF sounds cost less.** The headphone filter calculates four values at a time. On the Web, where sound is mixed on the main thread, it took a fifth of the computing time of a fight.

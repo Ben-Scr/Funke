@@ -190,16 +190,18 @@ class WebBuilderTests(unittest.TestCase):
         self.assertIn(build_dir / "packages/Pkg.Game.Native.a", arguments["native_archives"])
         self.assertTrue(arguments["strip"])
         self.assertTrue(arguments["trim"])
+        self.assertFalse(arguments["precompile"])
         self.assertFalse(arguments["precompress"])
         self.assertIn("-DFUNKE_WEB_MANAGED=ON", self.commands[0])
 
-        self.request.options.update({"trimDotnet": "false", "precompress": "true"})
+        self.request.options.update({"trimDotnet": "false", "precompress": "true", "precompileScripts": "true"})
         web._build_managed(
             self.request, toolchain, self.root / "cmake", build_dir, [], self.root / "sdl",
             self.root / "webgpu/emdawnwebgpu.port.py", sdk, publisher, self.root / "mono-package",
             [assembly], self.root / "work", ["Pkg.Game.Native"])
         arguments = publisher.publish_browser_app.call_args.kwargs
         self.assertFalse(arguments["trim"])
+        self.assertTrue(arguments["precompile"])
         self.assertTrue(arguments["precompress"])
 
     def test_optimize_size_compiles_the_engine_with_os_in_its_own_cache(self):

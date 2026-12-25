@@ -16,9 +16,9 @@ Script it in C#, C++ or Bolt. Export to desktop, mobile and the web.
 [![License: MIT](https://img.shields.io/badge/license-MIT-f28c28)](LICENSE.txt)
 ![Status: beta](https://img.shields.io/badge/status-beta-3b82f6)
 
-<img src="Github-Docs/Preview/bell-run.gif" width="720" alt="Bell Run: a red and white ball rolls down a wooden pier and rings a golden bell">
+<img src="Github-Docs/Preview/Demo/demo.gif" width="720" alt="The Funke demo: sun shafts in a misty forest, light falling through ruin windows, a hazy courtyard, and a flamethrower setting a curtain on fire">
 
-<sub>This is <a href="Examples/BellRun/README.md">Bell Run</a>. The whole game is in this repository.</sub>
+<sub>The Funke demo, captured in the engine: volumetric light, soft shadows and simulated fire.</sub>
 
 </div>
 
@@ -29,17 +29,15 @@ Script it in C#, C++ or Bolt. Export to desktop, mobile and the web.
 
 ## Look around the editor
 
-Here's the same game in the editor, one moment before the first bell rings. The Inspector follows the ball while it rolls: its live position, its C# script and its physics settings.
+Here's the demo's forest running in the editor, with its camera selected. The Inspector shows the live position and the post-processing settings while the game plays.
 
-![Bell Run playing in the Funke Editor, with the ball selected and its live values in the Inspector](Github-Docs/Preview/Editor/editor2.png)
+![The forest scene playing in the Funke Editor, with the camera selected in the Inspector](Github-Docs/Preview/Editor/editor2.png)
 
-Stop the game and the scene is back the way you left it. Fly over to the lighthouse, select its lamp and pick a new color.
+Stop the game and the scene is back the way you left it. Fly down into the courtyard, select a mirror cube and move it around, or change its mass and drag.
 
-![The Editor View with the lighthouse lamp selected, showing its transform gizmo and point light settings](Github-Docs/Preview/Editor/editor.png)
+![The Editor View with a mirror cube selected in the courtyard, showing its transform gizmo and rigidbody settings](Github-Docs/Preview/Editor/editor.png)
 
-The editor is drawn by Funke too. Its panels are built with [Funke.UI](Github-Docs/Documentation/Packages/Funke-UI.md), the same UI package your games can use, and it comes in dark, light and liquid glass:
-
-![The Funke Editor in its Liquid glass theme, playing the menu of a 3D village game](Github-Docs/Preview/Editor/editor-liquid.png)
+The editor is drawn by Funke too. Its panels are built with [Funke.UI](Github-Docs/Documentation/Packages/Funke-UI.md), the same UI package your games can use, and it comes in several themes, including dark and light.
 
 <details>
 <summary><strong>See the Launcher</strong></summary>
@@ -50,11 +48,16 @@ The editor is drawn by Funke too. Its panels are built with [Funke.UI](Github-Do
 
 </details>
 
+## What it can look like
+
+More from the same demo. Light, weather and fire are all computed while it runs.
+
+<img src="Github-Docs/Preview/Demo/gallery.jpg" width="49%" alt="Sunlight falling through the arches of a hazy stone gallery"> <img src="Github-Docs/Preview/Demo/forest.jpg" width="49%" alt="Sun shafts between the trunks of a misty forest">
+<img src="Github-Docs/Preview/Demo/storm.jpg" width="49%" alt="Lightning striking a stone house on a pyramid in the jungle during a storm"> <img src="Github-Docs/Preview/Demo/snow.jpg" width="49%" alt="Snow covering the open floor of the courtyard">
+
 ## Take a game apart
 
-The quickest way to learn an engine is to break someone else's game. Start with **[Bell Run](Examples/BellRun/README.md)**: roll down the pier, ring three bells, light the lighthouse. Then open its scene and make the ball bouncier, the bells heavier or the ramp unfair. The editable Blender source is included.
-
-More projects are one click away in the Launcher's **Asset Library**:
+The quickest way to learn an engine is to break someone else's game. These projects are one click away in the Launcher's **Asset Library**:
 
 | Project | What's inside |
 | --- | --- |
@@ -176,12 +179,12 @@ Missing something? The **Package Manager** adds [tilemaps](https://github.com/Be
 
 ## Let a script play your game
 
-The `funke` command line can drive an open editor. It starts the game, holds down keys and takes screenshots without touching your mouse or moving a window. This is Bell Run's first bell, rung from a terminal:
+The `funke` command line can drive an open editor. It starts the game, holds down keys and takes screenshots without touching your mouse or moving a window. This walks forward for two seconds and takes a picture, all from a terminal:
 
 ```powershell
 funke editor play
 funke editor key W --hold 2
-funke editor screenshot first-bell.png
+funke editor screenshot walk.png
 funke editor stop
 ```
 

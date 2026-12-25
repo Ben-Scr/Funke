@@ -1036,3 +1036,49 @@ TEST_CASE("Backlog glTF rejects boundary ranges and preserves interleaved access
 		CHECK(result.Data.Vertices[i].Normal[axis] == doctest::Approx(packed.Data.Vertices[i].Normal[axis]));
 	}
 }
+
+TEST_CASE("Stored node matrices are found for the same model and pose only") {
+	auto makeModel = [] {
+		auto data = std::make_shared<SkinnedMeshData>();
+		data->Nodes.resize(1);
+		return std::shared_ptr<const SkinnedMeshData>(data);
+	};
+	auto model = makeModel();
+	const auto other = makeModel();
+	SkeletalPoseRequest pose;
+	pose.BlendCount = 1;
+	pose.Blend[0] = { 0, 0.25f, 1.0f };
+	const std::vector<glm::mat4> nodes{ glm::translate(glm::mat4(1.0f), glm::vec3(1, 2, 3)) };
+	SkeletalAnimation::StoreNodeMatrices(model, pose, nodes);
+
+	std::vector<glm::mat4> found;
+	glm::mat4 node(1.0f);
+	CHECK(SkeletalAnimation::FindNodeMatrices(model, pose, found));
+	CHECK(found == nodes);
+	CHECK(SkeletalAnimation::FindNodeMatrix(model, pose, 0, node));
+	CHECK(node == nodes[0]);
+	CHECK_FALSE(SkeletalAnimation::FindNodeMatrix(model, pose, 1, node));
+	CHECK_FALSE(SkeletalAnimation::FindNodeMatrices(other, pose, found));
+	// Not part of the slot's hash: only the full comparison tells these apart.
+	SkeletalPoseRequest moved = pose;
+	moved.RootMotionNode = 0;
+	moved.RootMotionAxes = RootMotionAxis::XZ;
+	CHECK_FALSE(SkeletalAnimation::FindNodeMatrices(model, moved, found));
+	moved = pose;
+	moved.Blend[0].Time = 0.5f;
+	CHECK_FALSE(SkeletalAnimation::FindNodeMatrices(model, moved, found));
+
+	// A crowd in step: the same clips at the same time, only a layer is mixed differently. Each keeps its own slot.
+	int kept = 0;
+	const auto crowd = [&](int i) {
+		SkeletalPoseRequest one = pose;
+		one.LayerCount = 1;
+		one.Layers[0].BlendCount = 1;
+		one.Layers[0].Weight = 1.0f;
+		one.Layers[0].Blend[0] = { 1, 0.1f, 0.05f * static_cast<float>(i + 1) };
+		return one;
+	};
+	for (int i = 0; i < 10; ++i) SkeletalAnimation::StoreNodeMatrices(model, crowd(i), nodes);
+	for (int i = 0; i < 10; ++i) kept += SkeletalAnimation::FindNodeMatrices(model, crowd(i), found);
+	CHECK(kept >= 8);
+}

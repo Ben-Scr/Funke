@@ -250,11 +250,15 @@ def _trim_properties(trim: bool) -> str:
 
 def publish_browser_app(sdk: DotnetWasmSdk, work_dir: Path, *, app_name: str, managed_assemblies: list[Path],
                         native_archives: list[Path], ld_flags: list[str], template_dir: Path,
-                        content_dir: Path, strip: bool, trim: bool = True, precompress: bool = False) -> Path:
+                        content_dir: Path, strip: bool, trim: bool = True, precompress: bool = False,
+                        precompile: bool = False) -> Path:
     """Generates the host project, relinks the runtime with the engine and returns the site folder.
 
     trim drops the parts of the .NET library no assembly references (about 24 MB of 40 MB for a small
-    game); precompress writes .br/.gz siblings of _framework files for servers that serve them."""
+    game); precompress writes .br/.gz siblings of _framework files for servers that serve them;
+    precompile compiles all C# ahead of time (Mono AOT)."""
+    if precompile and not trim:
+        raise BuilderError("precompileScripts needs a trimmed .NET library; leave trimDotnet on.")
     project_dir = work_dir / "host"
     for stale in ("wwwroot", "refs"):
         shutil.rmtree(project_dir / stale, ignore_errors=True)
@@ -270,11 +274,18 @@ def publish_browser_app(sdk: DotnetWasmSdk, work_dir: Path, *, app_name: str, ma
     run([str(sdk.dotnet), str(_calli_signature_tool(sdk)), str(project_dir / "CalliSignatures.g.cs")]
         + [str(a) for a in local_assemblies], cwd=project_dir, env=_dotnet_env(sdk), label="Collect function-pointer signatures")
 
+    if precompile:
+        run([str(sdk.dotnet), str(_calli_signature_tool(sdk)), "--prepare-aot"] + [str(a) for a in local_assemblies],
+            cwd=project_dir, env=_dotnet_env(sdk), label="Prepare native calls for precompiling")
+
     references = "\n".join(
         f'    <Reference Include="{_xml(a.stem)}"><HintPath>{_xml(str(a))}</HintPath><Private>true</Private></Reference>'
         for a in local_assemblies)
     if trim:
         references += "\n" + "\n".join(f'    <TrimmerRootAssembly Include="{_xml(a.stem)}" />' for a in local_assemblies)
+    if precompile:
+        # Read by ScriptInstanceManager: the game then runs from its bundled, compiled copy.
+        references += '\n    <RuntimeHostConfigurationOption Include="Funke.Scripting.PrecompiledUserAssembly" Value="true" />'
     # FunkeWeb.a and the packages' Pkg.<Name>.Native.a hold the [DllImport] targets (matched by file name);
     # the other archives just need linking.
     natives = "\n".join(
@@ -295,7 +306,7 @@ def publish_browser_app(sdk: DotnetWasmSdk, work_dir: Path, *, app_name: str, ma
     <UseSystemResourceKeys>false</UseSystemResourceKeys>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <WasmBuildNative>true</WasmBuildNative>
-    <RunAOTCompilation>false</RunAOTCompilation>
+    <RunAOTCompilation>{'true' if precompile else 'false'}</RunAOTCompilation>
 {_trim_properties(trim)}
     <WasmCachePath>{_xml(str(sdk.emscripten_cache()))}</WasmCachePath>
     <EmccInitialHeapSize>134217728</EmccInitialHeapSize>

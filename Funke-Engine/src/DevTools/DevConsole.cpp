@@ -12,6 +12,9 @@
 #include "Diagnostics/MemoryReport.hpp"
 #include "DevTools/PhysicsDebugOverlay.hpp"
 #include "DevTools/ScreenCapture.hpp"
+#if FUNKE_WITH_3D
+#include "Graphics/Renderer3D.hpp"
+#endif
 #include "Profiling/GpuTimer.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Scene/ProjectSceneLoader.hpp"
@@ -364,6 +367,23 @@ namespace Funke {
 				return DevCommandResult::Error("Profiling is not compiled into this build");
 #endif
 			});
+#if FUNKE_WITH_3D
+		Register("lightprobes.live", "", "Ignores baked light probes and captures the Light Probe Volumes again.",
+			[](const std::vector<std::string>&) {
+				Renderer3D* renderer = Application::GetInstance() ? Application::GetInstance()->GetRenderer3D() : nullptr;
+				if (!renderer) return DevCommandResult::Error("No 3D renderer");
+				renderer->CaptureLightProbesLive();
+				return DevCommandResult::Ok("Capturing light probes");
+			});
+		Register("lightprobes.bake", "", "Writes the settled light probes next to the scene file; players then load them with the scene.",
+			[](const std::vector<std::string>&) {
+				Renderer3D* renderer = Application::GetInstance() ? Application::GetInstance()->GetRenderer3D() : nullptr;
+				if (!renderer) return DevCommandResult::Error("No 3D renderer");
+				const std::string result = renderer->BakeLightProbes();
+				FNK_CORE_INFO_TAG("DevConsole", "lightprobes.bake: {}", result);
+				return DevCommandResult::Ok(result);
+			});
+#endif
 		Register("physics.debug", "[on|off|toggle]", std::string("Collider wireframes, triggers and contacts (also ") + PlatformShortcuts::k_PhysicsDebugLabel + ").",
 			[](const std::vector<std::string>& args) {
 				return OnOffCommand(args, PhysicsDebugOverlay::IsEnabled(), &PhysicsDebugOverlay::SetEnabled, "physics.debug");

@@ -3,6 +3,9 @@
 #include "Core/Log.hpp"
 #include "Scripting/ScriptRuntimeHost.hpp"
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/em_asm.h>
+#endif
 #include <mono/jit/jit.h>
 #include <mono/jit/mono-private-unstable.h>
 #include <mono/metadata/appdomain.h>
@@ -221,6 +224,13 @@ namespace {
 					mono_error_get_message(&error) ? mono_error_get_message(&error) : "unknown error");
 				mono_error_cleanup(&error);
 			}
+#if defined(__EMSCRIPTEN__)
+			// With precompiled C# (LLVM only) Mono returns the address of a { function, argument } descriptor. An address is
+			// always past the end of the function table, a function pointer never.
+			if (reinterpret_cast<uintptr_t>(fn) >= static_cast<uintptr_t>(EM_ASM_INT({ return wasmTable.length; }))) {
+				fn = *static_cast<void**>(fn);
+			}
+#endif
 			return fn;
 		}
 

@@ -245,6 +245,7 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_inde
 
 		struct Candidate {
 			const LightProbeVolumeComponent* Volume = nullptr;
+			Scene* Owner = nullptr;
 			EntityHandle Entity = entt::null;
 			glm::dvec3 Center{ 0.0 };
 			glm::dmat3 Axes{ 1.0 };
@@ -257,7 +258,7 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_inde
 	bool Renderer3D::GpuState::InitializeLightVolumes(wgpu::Device device) {
 		wgpu::BufferDescriptor desc{};
 		desc.size = k_LightVolumeBufferSize;
-		desc.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::Storage;
+		desc.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::Storage;
 		desc.label = "renderer3d-light-volumes";
 		LightVolumeBuffer = device.CreateBuffer(&desc);
 		return static_cast<bool>(LightVolumeBuffer);
@@ -555,24 +556,29 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_inde
 		return true;
 	}
 
-	void Renderer3D::UpdateLightProbeVolumes(Scene& scene, const Camera3DView& view) {
+	void Renderer3D::UpdateLightProbeVolumes(std::span<Scene* const> scenes, const Camera3DView& view) {
 		GpuState& gpu = *m_Gpu;
 		gpu.LightVolumeViews.clear();
-		const entt::registry& registry = scene.GetRegistry();
-		const auto volumes = registry.view<const LightProbeVolumeComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
-		if (volumes.begin() == volumes.end() || !m_ViewOptions.Lighting || RenderApi::GetPolygonMode() == PolygonMode::Wireframe) return;
+		const auto volumesOf = [](Scene& scene) {
+			return std::as_const(scene.GetRegistry()).view<const LightProbeVolumeComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+		};
+		if (std::none_of(scenes.begin(), scenes.end(), [&](Scene* scene) {
+				const auto volumes = volumesOf(*scene);
+				return volumes.begin() != volumes.end();
+			}) || !m_ViewOptions.Lighting || RenderApi::GetPolygonMode() == PolygonMode::Wireframe) return;
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		if (!device) return;
 		FUNKE_PROFILE_SCOPE("Renderer3D.LightProbeVolumes");
 
 		const glm::dvec3 camera = glm::dvec3(view.Position) + view.PositionRemainder;
 		std::vector<Candidate> candidates;
-		for (EntityHandle entity : volumes) {
-			if (EditorVisibility::IsHidden(registry, entity)) continue;
-			const auto& volume = volumes.get<const LightProbeVolumeComponent>(entity);
+		const auto collect = [&](Scene& scene, EntityHandle entity, const LightProbeVolumeComponent& volume) {
+			const entt::registry& registry = scene.GetRegistry();
+			if (EditorVisibility::IsHidden(registry, entity)) return;
 			const glm::dmat4 world = Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity);
 			Candidate candidate;
 			candidate.Volume = &volume;
+			candidate.Owner = &scene;
 			candidate.Entity = entity;
 			candidate.Center = glm::dvec3(world[3]);
 			bool valid = true;
@@ -583,10 +589,14 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_inde
 				candidate.HalfSize[axis] = std::max(volume.BoxSize[axis], 0.0f) * 0.5f * static_cast<float>(length);
 				valid = valid && candidate.HalfSize[axis] > 1e-3f;
 			}
-			if (!valid) continue;
+			if (!valid) return;
 			const glm::dvec3 local = glm::transpose(candidate.Axes) * (camera - candidate.Center);
 			candidate.Distance = static_cast<float>(glm::length(glm::max(glm::abs(local) - glm::dvec3(candidate.HalfSize), glm::dvec3(0.0))));
 			candidates.push_back(candidate);
+		};
+		for (Scene* scene : scenes) {
+			const auto volumes = volumesOf(*scene);
+			for (EntityHandle entity : volumes) collect(*scene, entity, volumes.get<const LightProbeVolumeComponent>(entity));
 		}
 		if (candidates.empty()) return;
 		std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Distance < b.Distance; });
@@ -594,7 +604,6 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_inde
 
 		const auto now = std::chrono::steady_clock::now();
 		const int frame = Time::GetFrameCount();
-		const uint64_t sceneId = static_cast<uint64_t>(scene.GetSceneId());
 		std::array<bool, k_MaxLightVolumes> taken{};
 		// The boxes that need the fewest probes get theirs, the others share what is left.
 		bool truncated = false;
@@ -618,7 +627,8 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_inde
 			Candidate& candidate = candidates[c];
 			for (size_t i = 0; i < gpu.LightVolumes.size(); ++i) {
 				const auto& entry = gpu.LightVolumes[i];
-				if (entry.Used && entry.Owner == &scene && entry.SceneId == sceneId && entry.Entity == candidate.Entity
+				if (entry.Used && entry.Owner == candidate.Owner
+					&& entry.SceneId == static_cast<uint64_t>(candidate.Owner->GetSceneId()) && entry.Entity == candidate.Entity
 					&& entry.Counts == counts[c] && glm::length(entry.HalfSize - candidate.HalfSize) < 1e-4f) {
 					candidate.Slot = static_cast<int>(i);
 					taken[i] = true;
@@ -652,8 +662,8 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_inde
 					auto& entry = gpu.LightVolumes[slot];
 					entry = {};
 					entry.Used = true;
-					entry.Owner = &scene;
-					entry.SceneId = sceneId;
+					entry.Owner = candidate.Owner;
+					entry.SceneId = static_cast<uint64_t>(candidate.Owner->GetSceneId());
 					entry.Entity = candidate.Entity;
 					entry.Center = entry.LastCenter = candidate.Center;
 					entry.Axes = entry.LastAxes = candidate.Axes;
@@ -667,8 +677,15 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_inde
 					entry.LayerMask = candidate.Volume->LayerMask;
 					entry.TextureRevision = WebGPUBackend::GetTextureRevision();
 					entry.MeshCount = gpu.CustomMeshes.size();
+					entry.CaptureDistance = candidate.Volume->CaptureDistance;
+					if (gpu.RestoreLightVolume(device, entry, entry.CaptureDistance)) {
+						entry.RoundsLeft = 0;
+						entry.Settled = true;
+						// Textures and meshes that finish loading later were already there for the bake.
+						entry.FirstSeen = now - std::chrono::seconds(static_cast<int>(k_SettleSeconds) + 1);
+					}
 					// Unknown probes give no light.
-					if (wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder()) {
+					else if (wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder()) {
 						encoder.ClearBuffer(gpu.LightVolumeBuffer, sizeof(LightVolumeHeader) + uint64_t(first) * k_LightProbeWords * 4,
 							uint64_t(needed) * k_LightProbeWords * 4);
 					}
@@ -793,7 +810,8 @@ fn cs_probe(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_inde
 		gpu.SwapMirrorHistory();
 		gpu.ReflectionShadows.Valid = false;
 		const MirrorPass pass{ &eye, entry.LayerMask, true, &capture };
-		RenderMeshes(scene, eye, &pass);
+		Scene* const drawn[] = { due->Owner };
+		RenderMeshes(drawn, eye, &pass);
 		gpu.ReflectionShadows.Valid = false;
 		gpu.SwapMirrorHistory();
 		gpu.MirrorPassActive = gpu.ProbeCaptureActive = gpu.LightProbesActive = false;

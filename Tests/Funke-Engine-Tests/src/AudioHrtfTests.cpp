@@ -196,3 +196,20 @@ TEST_CASE("HRTF exchanges moving directions safely with the mixing thread") {
 	producer.join();
 	CHECK(finite);
 }
+
+TEST_CASE("HRTF output is the convolution of the signal with its impulse response") {
+	const glm::vec3 position(0.7f, 0.3f, -0.5f);
+	HrtfMix impulse(48000, position, {}, 1);
+	impulse.Signal[0] = 1.0f;
+	const auto response = impulse.Read(512);
+	HrtfMix mix(48000, position, {}, 512);
+	uint32_t seed = 1;
+	for (float& sample : mix.Signal) sample = static_cast<float>((seed = seed * 1664525u + 1013904223u) >> 16) / 65536.0f - 0.5f;
+	const auto signal = mix.Signal;
+	const auto output = mix.Read(512);
+	for (size_t frame = 0; frame < 512; ++frame) for (size_t ear = 0; ear < 2; ++ear) {
+		double expected = 0;
+		for (size_t tap = 0; tap <= frame; ++tap) expected += static_cast<double>(signal[frame - tap]) * response[tap * 2 + ear];
+		CHECK(std::abs(output[frame * 2 + ear] - expected) < 1e-5);
+	}
+}

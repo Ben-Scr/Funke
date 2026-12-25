@@ -2,8 +2,10 @@
 #include "Graphics/SkeletalAnimation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <mutex>
 #include <span>
 #include <unordered_map>
 
@@ -636,6 +638,81 @@ namespace Funke {
 			}
 			RemoveRootMotion(data, pose, request.RootMotionNode, request.RootMotionAxes);
 			ComputeNodeMatrices(data, pose, outNodeModel);
+		}
+
+		namespace {
+			struct StoredPose {
+				std::weak_ptr<const SkinnedMeshData> Data;
+				SkeletalPoseRequest Request;
+				std::vector<glm::mat4> Nodes;
+			};
+			// Direct-mapped: a pose that falls on a used slot replaces it.
+			struct PoseStore {
+				std::mutex Mutex;
+				std::array<StoredPose, 256> Slots;
+
+				StoredPose& SlotOf(const SkinnedMeshData* data, const SkeletalPoseRequest& request) {
+					size_t hash = std::hash<const void*>{}(data);
+					auto add = [&](size_t value) { hash = (hash ^ value) * 0x9e3779b1u; hash ^= hash >> 15; };
+					auto addSample = [&](int clip, float time, float weight) {
+						add(static_cast<size_t>(clip));
+						add(std::hash<float>{}(time));
+						add(std::hash<float>{}(weight));
+					};
+					addSample(request.Clip, request.Time, request.Fade);
+					for (size_t i = 0; i < std::min<size_t>(request.BlendCount, request.Blend.size()); ++i) {
+						addSample(request.Blend[i].Clip, request.Blend[i].Time, request.Blend[i].Weight);
+					}
+					for (size_t l = 0; l < std::min<size_t>(request.LayerCount, request.Layers.size()); ++l) {
+						const SkeletalLayerRequest& layer = request.Layers[l];
+						add(std::hash<const void*>{}(layer.NodeMask.get()));
+						add(std::hash<float>{}(layer.Weight));
+						// All of them: a crowd in step often differs only in how one layer is mixed.
+						for (size_t i = 0; i < std::min<size_t>(layer.BlendCount, layer.Blend.size()); ++i) {
+							addSample(layer.Blend[i].Clip, layer.Blend[i].Time, layer.Blend[i].Weight);
+						}
+					}
+					return Slots[hash % Slots.size()];
+				}
+
+				const StoredPose* Find(const std::shared_ptr<const SkinnedMeshData>& data, const SkeletalPoseRequest& request) {
+					const StoredPose& slot = SlotOf(data.get(), request);
+					return slot.Request == request && slot.Data.lock() == data ? &slot : nullptr;
+				}
+			};
+			PoseStore& Poses() {
+				static PoseStore s_Poses;
+				return s_Poses;
+			}
+		}
+
+		bool FindNodeMatrices(const std::shared_ptr<const SkinnedMeshData>& data, const SkeletalPoseRequest& request, std::vector<glm::mat4>& outNodeModel) {
+			if (!data) return false;
+			PoseStore& poses = Poses();
+			const std::scoped_lock lock(poses.Mutex);
+			const StoredPose* stored = poses.Find(data, request);
+			if (stored) outNodeModel = stored->Nodes;
+			return stored != nullptr;
+		}
+
+		bool FindNodeMatrix(const std::shared_ptr<const SkinnedMeshData>& data, const SkeletalPoseRequest& request, size_t node, glm::mat4& outModel) {
+			if (!data) return false;
+			PoseStore& poses = Poses();
+			const std::scoped_lock lock(poses.Mutex);
+			const StoredPose* stored = poses.Find(data, request);
+			if (!stored || node >= stored->Nodes.size()) return false;
+			outModel = stored->Nodes[node];
+			return true;
+		}
+
+		void StoreNodeMatrices(const std::shared_ptr<const SkinnedMeshData>& data, const SkeletalPoseRequest& request, const std::vector<glm::mat4>& nodeModel) {
+			if (!data) return;
+			PoseStore& poses = Poses();
+			const std::scoped_lock lock(poses.Mutex);
+			StoredPose& slot = poses.SlotOf(data.get(), request);
+			slot.Data = data;
+			slot.Request = request;
+			slot.Nodes = nodeModel;
 		}
 
 		bool AdvanceTime(float& time, float delta, float duration, bool loop) {

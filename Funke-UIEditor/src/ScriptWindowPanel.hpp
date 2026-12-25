@@ -111,7 +111,7 @@ namespace Funke::UIEditor {
 			}
 			if (button) {
 				item.Padding = style.Kind == Look::Selectable ? 8.f : 4.f;
-				item.Radius = 8;
+				item.Radius = 4;
 				item.BorderWidth = -1;
 				item.Options = row.ReadOnly ? uint32_t(UI::Disabled) : 0u;
 				item.Background = style.Kind == Look::Button ? m_Grid.FieldColor

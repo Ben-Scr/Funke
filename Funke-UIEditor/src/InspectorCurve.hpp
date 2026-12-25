@@ -162,6 +162,7 @@ namespace Funke::UIEditor {
 			using UI::Kind;
 			m_Style = Preferences::Revision();
 			m_Document->SetTheme(p.ToTheme(), p.Popup, p.Shadow);
+			m_Document->SetFlatControls(!p.IsGlass());
 			UI::SetScaling(*m_Document, { UI::ScaleMode::Display, float(Preferences::Get().EditorFontZoomPercent) / 100 });
 			UI::WidgetTree tree;
 			auto root = MakeWidget(Root, 0, Kind::Column);
@@ -191,7 +192,7 @@ namespace Funke::UIEditor {
 			auto canvas = MakeWidget(Canvas, Body, Kind::Stack);
 			canvas.Options = UI::PointerEvents | UI::ClipChildren;
 			canvas.Background = p.Surface;
-			canvas.Radius = 8;
+			canvas.Radius = 4;
 			tree.Add(canvas, {}, m_Title);
 			auto path = [&](Key id, float width, uint32_t color) {
 				auto w = MakeWidget(id, Canvas, Kind::Path);
@@ -214,7 +215,7 @@ namespace Funke::UIEditor {
 				b.Foreground = id == Done ? 0xffffffffu : p.Text;
 				b.Background = id == Done ? p.Accent : p.Surface;
 				b.FontSize = 14;
-				b.Radius = 5;
+				b.Radius = 4;
 				b.BorderWidth = -1;
 				if (disabled) b.Options |= UI::Disabled;
 				tree.Add(b, text);

@@ -125,7 +125,7 @@ namespace Funke::UIEditor {
 				drop.Foreground = p.Text;
 				drop.Background = p.Surface;
 				drop.Padding = 8;
-				drop.Radius = p.IsPill() ? 15.f : 6.f;
+				drop.Radius = p.IsPill() ? 15.f : 4.f;
 				if (m_Loading) drop.Options = Disabled;
 				tree.Add(drop, choices, "Module group", "Choose which profiler modules to display");
 				ui.Label(State, Toolbar, Status(), p.MutedText);
@@ -155,7 +155,7 @@ namespace Funke::UIEditor {
 					ui.Label(id + 3, id + 1, Stats(*it, entry.Unit), p.MutedText);
 					auto bg = MakeWidget(id + 4, id, Kind::Stack);
 					bg.Background = Kit::Fade(p.MutedText, 0x11);
-					bg.Radius = 6;
+					bg.Radius = 4;
 					bg.Height = 44;
 					tree.Add(bg);
 					auto graph = MakeWidget(id + 5, id + 4, Kind::Path);

@@ -451,9 +451,7 @@ namespace Funke {
 		const bool postProcess = BeginPostProcess(postProcessing, camera.ClearColor, &view.Environment);
 		BeginView(m_SceneProvider, cameraScene);
 		RenderSky(view, cameraScene);
-		m_SceneProvider([&](Scene& scene) {
-			RenderScene(scene, view);
-		});
+		RenderScenes(view);
 		EndView();
 		if (!Application::IsEditor()) {
 			if (Gizmo::GetShowInRuntime()) QueueGizmos(view, GizmoLayerMask::Shared | GizmoLayerMask::Debug);
@@ -479,7 +477,6 @@ namespace Funke {
 		DrawQueuedSky();
 		m_ViewScenes.clear();
 		m_SoloScene = nullptr;
-		m_ViewShadows = {};
 	}
 
 	std::span<Scene* const> Renderer3D::GetLightScenes(Scene& scene) {
@@ -600,7 +597,16 @@ namespace Funke {
 		}
 	}
 
+	void Renderer3D::RenderScenes(const Camera3DView& view) {
+		if (!m_ViewScenes.empty()) DrawScenes(m_ViewScenes, view);
+	}
+
 	void Renderer3D::RenderScene(Scene& scene, const Camera3DView& view) {
+		Scene* const scenes[] = { &scene };
+		DrawScenes(scenes, view);
+	}
+
+	void Renderer3D::DrawScenes(std::span<Scene* const> scenes, const Camera3DView& view) {
         Diagnostics::DebugStats::Scope debugTiming(Diagnostics::DebugStats::Timing::RenderCpu);
 		if (!m_IsInitialized || !m_Gpu) return;
 		if (m_PostProcess && m_PostProcess->Active) {
@@ -611,18 +617,20 @@ namespace Funke {
             m_PostProcess->SceneInputs.WorldOrigin = view.RenderOrigin();
 		}
 		FUNKE_PROFILE_SCOPE("Renderer3D.RenderScene");
-		Transform3DHierarchySystem::Propagate(scene);
-		if (!m_Prewarms.empty()) RunPrewarms(scene);
+		for (Scene* scene : scenes) {
+			Transform3DHierarchySystem::Propagate(*scene);
+			if (!m_Prewarms.empty()) RunPrewarms(*scene);
+		}
 		// Before any mesh pass of this view (a planar reflection's too): may capture and filter the sky.
-		m_Gpu->PrepareEnvironment(view.Environment, GetLightScenes(scene), m_ViewOptions);
+		m_Gpu->PrepareEnvironment(view.Environment, GetLightScenes(*scenes.front()), m_ViewOptions);
 		// Before the reflection probes, whose captures show its light.
-		UpdateLightProbeVolumes(scene, view);
-		UpdateReflectionProbes(scene, view);
-		RenderPlanarReflection(scene, view);
+		UpdateLightProbeVolumes(scenes, view);
+		UpdateReflectionProbes(scenes, view);
+		RenderPlanarReflections(scenes, view);
 		DrawQueuedSky();
-		RenderMeshes(scene, view);
+		RenderMeshes(scenes, view);
 		// Particle billboards would cover the edges.
-		if (m_ViewOptions.Particles && RenderApi::GetPolygonMode() != PolygonMode::Wireframe) RenderParticles(scene, view);
-		m_Gpu->Reflection = {};
+		if (m_ViewOptions.Particles && RenderApi::GetPolygonMode() != PolygonMode::Wireframe) RenderParticles(scenes, view);
+		m_Gpu->ClearReflections();
 	}
 } // namespace Funke

@@ -27,7 +27,7 @@ funke api show <Type>
 | Logic over a few hundred entities per frame | C# `SceneSystem` with queries (`funke-script-queries-and-jobs`) |
 | Performance-critical code: simulation over thousands of entities, custom physics or pathfinding, generation, per-frame math-heavy loops | **Native C++** (`funke-native-scripting`, `funke-native-performance`) |
 
-Write hot paths in C++ from the start instead of optimizing C# later. On Android, iOS and Web, C# runs on Mono (interpreted on iOS and Web, several times slower than desktop), while native scripts compile to machine code on every platform. Keep the C# side for glue and events.
+Write hot paths in C++ from the start instead of optimizing C# later. On Android, iOS and Web, C# runs on Mono (interpreted on iOS and, without the export option `precompileScripts`, on the Web; several times slower than desktop), while native scripts compile to machine code on every platform. Keep the C# side for glue and events.
 
 ## Which script type
 

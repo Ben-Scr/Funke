@@ -123,6 +123,6 @@ User-facing components: a changelog fragment in `changes/<Section>/` (never `CHA
 
 ## Pitfalls
 
-- New renderable 3D component: add its pass to `Renderer3D::RenderScene` (meshes, then particles); every pass must honour `m_OwnDepthNeedsClear` and call `WebGPUBackend::FlushCommands()` before the next scene's `WriteBuffer`. Editor and runtime both go through `RenderScene`, so nothing else needs wiring for drawing.
+- New renderable 3D component: add its pass to `Renderer3D::DrawScenes` (meshes, then particles), which draws all scenes of a view at once; every pass must honour `m_OwnDepthNeedsClear` and call `WebGPUBackend::FlushCommands()` before the next scene's `WriteBuffer`. Editor and runtime both go through `RenderScene`, so nothing else needs wiring for drawing.
 - Editor play-on-awake lives in three places: the scene system's `Awake`, `PlayOnAwakeRecursive` in `Scene.cpp` (prefab spawns) and `EditorContext::StartPlay` (`Funke-UIEditor/src/EditorContext.cpp`).
 - Keep construct hooks idempotent. Adding another component with a deferred hook can change initialization order.

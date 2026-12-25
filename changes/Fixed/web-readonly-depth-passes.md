@@ -1,0 +1,1 @@
+- **Web: 3D scenes no longer freeze** when an outline, a shader that reads the scene, a screen space reflection or an effect over the finished depth is drawn. Those passes left the depth clear value unset, which browsers reject.

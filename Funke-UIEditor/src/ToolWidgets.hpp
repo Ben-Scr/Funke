@@ -40,10 +40,10 @@ namespace Funke::UIEditor {
 		void Button(Key id, Key parent, std::string_view title, float width, std::string_view tip, bool enabled = true, bool primary = false, uint32_t ink = 0) {
 			auto w = MakeWidget(id, parent, UI::Kind::Button);
 			w.Width = width;
-			w.Height = 30;
+			w.Height = 26;
 			w.AlignY = .5f;
 			w.FontSize = 14;
-			w.Radius = Colors.IsPill() ? 15.f : 6.f;
+			w.Radius = Colors.IsPill() ? 13.f : 4.f;
 			w.BorderWidth = -1;
 			w.Background = primary ? Colors.Accent : Colors.Surface;
 			w.Foreground = ink ? ink : primary ? Colors.OnAccent : Colors.Text;
@@ -53,15 +53,16 @@ namespace Funke::UIEditor {
 
 		void Field(Key id, Key parent, std::string_view value, std::string_view hint, float width = 0, bool multiline = false, bool number = false) {
 			auto w = MakeWidget(id, parent, UI::Kind::TextField);
-			w.Height = multiline ? 0.f : 30.f;
+			w.Height = multiline ? 0.f : 26.f;
 			w.Width = width;
 			w.AlignY = .5f;
 			w.FontSize = 14;
-			w.Padding = 8;
-			w.Radius = Colors.IsPill() && !multiline ? 15.f : 6.f;
-			w.Background = Colors.Surface;
+			w.Padding = 7;
+			w.Radius = Colors.IsPill() && !multiline ? 13.f : 4.f;
+			w.Background = Colors.FieldFill();
 			w.Foreground = Colors.Text;
-			w.BorderWidth = -1;
+			w.BorderWidth = Colors.IsPill() ? -1.f : 1.f;
+			w.BorderColor = Colors.Line;
 			if (multiline) w.Options = UI::Multiline;
 			if (number) { w.Input = UI::InputType::Number; w.MaxLength = 5; }
 			Tree.Add(w, value, hint, hint);

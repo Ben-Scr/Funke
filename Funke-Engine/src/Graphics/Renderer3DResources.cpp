@@ -494,7 +494,11 @@ namespace Funke {
 				const auto& asset = *work.Asset;
 				const auto& data = *asset.Skin;
 				FUNKE_PROFILE_SCOPE("Renderer3D.SkinningPose");
-				SkeletalAnimation::EvaluatePose(data, work.Pose, scratch.Nodes, scratch.Current, scratch.Previous);
+				if (!SkeletalAnimation::FindNodeMatrices(asset.Skin, work.Pose, scratch.Nodes)) {
+					SkeletalAnimation::EvaluatePose(data, work.Pose, scratch.Nodes, scratch.Current, scratch.Previous);
+					// Scripts that read a bone next frame, before the pose moves on.
+					SkeletalAnimation::StoreNodeMatrices(asset.Skin, work.Pose, scratch.Nodes);
+				}
 				SkeletalAnimation::ComputeJointMatrices(data, scratch.Nodes, entry.Joints);
 				SkeletalAnimation::EvaluateMorphWeights(data, work.Pose, entry.MorphWeights);
 				entry.Cullable = SkeletalAnimation::PosedBounds(data, entry.Joints, entry.BoundsMin, entry.BoundsMax, entry.MorphWeights);

@@ -444,7 +444,8 @@ static void ToolbarTests() {
 	host.Content = [&](WidgetTree& tree) { toolbar.Build(tree, Host::k_Root); };
 	host.Start();
 	Rect play;
-	CHECK(host.Doc.GetBounds(toolbar.ItemKey(0), play) && play.Width == 41 && play.Height == 30);
+	// A grouped key leaves a unit above and below for the group's outline.
+	CHECK(host.Doc.GetBounds(toolbar.ItemKey(0), play) && play.Width == 41 && play.Height == 28);
 	// A headless overlay above the shell and the glyph inside the button must both let the tip through.
 	host.Move(play.X + play.Width / 2, play.Y + play.Height / 2);
 	host.Frame({}, .3f);
@@ -486,7 +487,7 @@ static void ToolbarTests() {
 	host.Frame();
 	CHECK(!host.Doc.GetBounds(toolbar.ItemKey(4), sw));
 	CHECK(host.ClickKey(toolbar.ItemKey(6)) && !toolbar.Items[6].On && toggled == 6);
-	// A floating bar's grip spans the measured bar and leaves the buttons below it independent.
+	// A floating bar's grip sits at its leading end, and the bar stays one row high.
 	toolbar.Floating = toolbar.ShowGrip = true;
 	toolbar.Width = -1;
 	toolbar.Items.resize(3);
@@ -494,8 +495,8 @@ static void ToolbarTests() {
 	host.Frame();
 	Rect grip, bar;
 	CHECK(host.Doc.GetBounds(toolbar.First(), bar) && host.Doc.GetBounds(toolbar.GripKey(), grip));
-	CHECK(grip.Width == bar.Width && grip.Height > 0 && bar.Width < 200);
-	CHECK(host.Doc.GetBounds(toolbar.ItemKey(0), play) && play.Y >= grip.Y + grip.Height);
+	CHECK(grip.X == bar.X && grip.Width > 0 && grip.Height == bar.Height && bar.Height == toolbar.Height && bar.Width < 200);
+	CHECK(host.Doc.GetBounds(toolbar.ItemKey(0), play) && play.X >= grip.X + grip.Width);
 	host.Move(grip.X + grip.Width * .5f, grip.Y + grip.Height * .5f);
 	CHECK(host.Doc.GetCursor() == Cursor::Move);
 	clicked = -1;
@@ -566,8 +567,9 @@ static void DockTabFitTests() {
 	CHECK(visible() == 5 && host.Doc.GetBounds(dock.PartKey("x:Log"), r));
 	resize(640);
 	CHECK(visible() == 5 && !host.Doc.GetBounds(dock.PartKey("x:Log"), r) && host.Doc.GetBounds(dock.PartKey("x:Behavior Tree"), r));
+	resize(630);
 	const int rebuilds = host.Rebuilds;
-	resize(635);
+	resize(625);
 	CHECK(visible() == 5 && host.Rebuilds == rebuilds);
 	for (float width = 620; width >= 160; width -= 20) {
 		resize(width);
@@ -1237,31 +1239,32 @@ static void TreeGuideTests() {
 	host.Content = [&](WidgetTree& ui) { tree.Build(ui, Host::k_Root); };
 	host.Start();
 	host.Frame({}, 1);
-	// Count curved branches and the extra strokes for parents and continuing siblings.
-	auto checkGuide = [&](size_t row, int bends, int strokes) {
+	// One straight line per ancestor level.
+	auto checkGuide = [&](size_t row, int levels) {
 		Widget guide;
 		std::string_view path;
 		CHECK(host.Doc.GetWidget(tree.ArrowKey(row) + 5, guide, &path));
 		CHECK(guide.Type == Kind::Path && guide.Options == ExcludeSemantics && guide.BorderColor == tree.GuideColor);
-		CHECK(std::count(path.begin(), path.end(), 'Q') == bends && std::count(path.begin(), path.end(), 'M') == strokes);
+		CHECK(std::count(path.begin(), path.end(), 'L') == levels && std::count(path.begin(), path.end(), 'M') == levels);
+		CHECK(path.find('Q') == path.npos);
 	};
-	checkGuide(0, 0, 1);
-	checkGuide(1, 1, 3);
-	checkGuide(2, 1, 2);
-	checkGuide(3, 1, 1);
+	Widget none;
+	CHECK(!host.Doc.GetWidget(tree.ArrowKey(0) + 5, none));
+	checkGuide(1, 1);
+	checkGuide(2, 2);
+	checkGuide(3, 1);
 	tree.SetFilter("Sun");
 	host.Frame({}, 1);
 	CHECK(tree.VisibleCount() == 3);
-	checkGuide(1, 1, 2);
-	checkGuide(2, 1, 1);
+	checkGuide(1, 1);
+	checkGuide(2, 2);
 	tree.SetFilter("Scene");
 	host.Frame({}, 1);
 	Widget guide;
 	CHECK(tree.VisibleCount() == 1 && !host.Doc.GetWidget(tree.ArrowKey(0) + 5, guide));
 
-	// The Entities heading is outside the tree. Top-level leaves and collapsed
-	// parents have no strokes, even when a sibling has expanded descendants.
-	tree.PinRoot = tree.RootIsHeader = tree.CompactGuides = true;
+	// The Entities heading is outside the tree, so the rows below it start without a line.
+	tree.PinRoot = tree.RootIsHeader = true;
 	tree.Add("moon", "Moon", "orb");
 	tree.Add("star", "Star", "sun");
 	tree.Expand("sun");
@@ -1270,16 +1273,16 @@ static void TreeGuideTests() {
 	auto noGuide = [&](size_t row) { CHECK(!host.Doc.GetWidget(tree.ArrowKey(row) + 5, guide)); };
 	CHECK(tree.VisibleCount() == 6);
 	noGuide(0);
-	checkGuide(1, 0, 1);
-	checkGuide(2, 0, 2);
-	checkGuide(3, 1, 2);
-	checkGuide(4, 1, 1);
+	noGuide(1);
+	checkGuide(2, 1);
+	checkGuide(3, 2);
+	checkGuide(4, 1);
 	noGuide(5);
 	tree.SetFilter("Sun");
 	host.Frame({}, 1);
 	noGuide(0);
-	checkGuide(1, 0, 1);
-	checkGuide(2, 1, 1);
+	noGuide(1);
+	checkGuide(2, 1);
 	tree.SetFilter({});
 	tree.Expand("orb", false);
 	host.Frame({}, 1);
@@ -1599,7 +1602,8 @@ static void PropertyTests() {
 	host.Frame();
 	Rect positionLabel, positionField;
 	CHECK(host.Doc.GetBounds(grid.ScrubKey(0, 0), positionLabel) && host.Doc.GetBounds(grid.FieldKey(0, 0), positionField));
-	CHECK(positionField.Y >= positionLabel.Y + positionLabel.Height && positionField.Width > 50);
+	// A vector's axes share the row of its label.
+	CHECK(positionField.X >= positionLabel.X + positionLabel.Width && std::abs(positionField.Y - positionLabel.Y) < grid.RowHeight * .5f && positionField.Width > 40);
 	// Vector badges and scalar labels show a horizontal cursor, the text fields keep their I-beam.
 	float x, y;
 	const auto hover = [&](Key key) {
@@ -2087,17 +2091,19 @@ static void AssetBoxTests() {
 		CHECK(host.Doc.GetWidget(arrow, glyph) && glyph.Type == Kind::Path && (glyph.Options & ExcludeSemantics));
 		CHECK(glyph.Parent == assets.CrumbArrowKey(i));
 		CHECK(host.Doc.GetText(arrow, path) && path == Icons::ChevronRight.Path && glyph.BorderColor == assets.MutedTextColor);
-		CHECK(host.Doc.GetWidget(assets.CrumbKey(i), crumb) && crumb.Foreground == assets.TextColor);
+		CHECK(host.Doc.GetWidget(assets.CrumbKey(i), crumb) && crumb.Foreground == (i == 3 ? assets.TextColor : assets.MutedTextColor));
 		CHECK(host.Doc.GetBounds(assets.CrumbKey(i - 1), left) && host.Doc.GetBounds(arrow, separator) && host.Doc.GetBounds(assets.CrumbKey(i), right));
 		CHECK(left.X + left.Width < separator.X && separator.X + separator.Width < right.X);
 	}
 	CHECK(host.ClickKey(assets.CrumbKey(1)) && assets.Path() == "Assets/Scripts");
 	Rect t0, t2, body;
 	CHECK(host.Doc.GetBounds(assets.TileKey(0), t0) && host.Doc.GetBounds(assets.TileKey(2), t2) && host.Doc.GetBounds(assets.BackgroundKey(), body));
-	for (Key control : { assets.ZoomOutKey(), assets.ZoomKey(), assets.ZoomInKey(), assets.RefreshKey() }) {
+	for (Key control : { assets.CrumbKey(0), assets.ZoomKey() }) {
 		Rect foot;
 		CHECK(host.Doc.GetBounds(control, foot) && foot.Y >= body.Y + body.Height && foot.Y + foot.Height <= host.Height);
 	}
+	Rect refreshButton;
+	CHECK(host.Doc.GetBounds(assets.RefreshKey(), refreshButton) && refreshButton.Y + refreshButton.Height <= body.Y);
 	const float sx = t0.X + 5, sy = t0.Y + t0.Height + 30, ex = t2.X + 5, ey = t0.Y + 10;
 	CHECK(sy < body.Y + body.Height);
 	auto box = [&] {
@@ -2133,12 +2139,12 @@ static void AssetBoxTests() {
 	CHECK(assets.Selection().size() == 4 && assets.IsSelected(4));
 	host.Click(sx, sy);
 	CHECK(assets.Selection().empty());
-	// Back goes up one folder; the zoom buttons step the tiles.
+	// Back goes up one folder; the slider in the footer sizes the tiles.
 	std::string path;
 	assets.PathChanged = [&](const std::string& p) { path = p; };
 	CHECK(host.ClickKey(assets.BackKey()) && path == "Assets");
-	const float tile = assets.TileSize;
-	CHECK(host.ClickKey(assets.ZoomInKey()) && assets.TileSize == tile + 8);
+	assets.TileSize = assets.MinTile;
+	CHECK(host.ClickKey(assets.ZoomKey()) && std::abs(assets.TileSize - (assets.MinTile + assets.MaxTile) * .5f) < 4);
 	// A zoom level wider than a narrow pane must fit inside the scrollable content, including its gutter.
 	assets.TileSize = assets.MaxTile;
 	host.Width = 274;
@@ -2148,7 +2154,7 @@ static void AssetBoxTests() {
 	CHECK(host.Doc.GetBounds(assets.BackgroundKey(), body) && host.Doc.GetBounds(assets.TileKey(0), narrow));
 	Rect zoom, refresh;
 	CHECK(host.Doc.GetBounds(assets.ZoomKey(), zoom) && host.Doc.GetBounds(assets.RefreshKey(), refresh));
-	CHECK(zoom.X + zoom.Width <= refresh.X && refresh.X + refresh.Width <= host.Width);
+	CHECK(zoom.X + zoom.Width <= host.Width && refresh.X + refresh.Width <= host.Width && refresh.Y + refresh.Height <= zoom.Y);
 	CHECK(narrow.Width < assets.MaxTile && narrow.Width < body.Width);
 	CHECK(host.Doc.GetBounds(assets.TileKey(0) + 3, mark) && mark.X + mark.Width < narrow.X + narrow.Width);
 	CHECK(host.Doc.GetBounds(assets.TileKey(0) + 2, name) && name.X + name.Width < narrow.X + narrow.Width);
@@ -2491,7 +2497,7 @@ static void SmallControlTests() {
 			++rings;
 			CHECK(draw.Bounds.X == frame.X && draw.Bounds.Width == frame.Width);
 			CHECK(draw.Bounds.Y == frame.Y && draw.Bounds.Height == frame.Height);
-			CHECK(draw.Radius == 12 && draw.Ring == 1 && draw.Clip.X <= frame.X);
+			CHECK(draw.Radius == 4 && draw.Ring == 1 && draw.Clip.X <= frame.X);
 		}
 		CHECK(rings == 1);
 	};
@@ -2523,7 +2529,10 @@ static void SmallControlTests() {
 	CHECK(status.Background == light.Panel && !light.IsDark && light.ToTheme().Foreground == light.Text);
 	// The Funke editor palettes carry the editor's own hover, pressed and focus colors into the theme.
 	const Theme editor = Palette::FunkeEditorDark().ToTheme();
-	CHECK(editor.Accent == 0x5b8defff && editor.Hover == 0x323232ff && editor.Focus == 0x9dbcf7ff && editor.Surface == 0x2a2a2aff);
+	CHECK(editor.Accent == 0x5b8defff && editor.Hover == 0x303237ff && editor.Focus == 0x7aa3f2ff && editor.Surface == 0x2b2d31ff);
+	// Only the editor palettes have wells and round their controls slightly; the others keep their look.
+	CHECK(editor.Radius == 4 && Palette::FunkeEditorDark().FieldFill() != Palette::FunkeEditorDark().Surface);
+	CHECK(Palette::Dark().ToTheme().Radius == 0 && Palette::Dark().FieldFill() == Palette::Dark().Surface);
 	CHECK(!Palette::FunkeEditorLight().IsDark && Palette::FunkeEditorLight().ToTheme().Pressed == 0xc9cdd5ff);
 	CHECK(Palette::Dark().ToTheme().Focus == Theme{}.Focus);
 	ImageIconTests();
@@ -2534,7 +2543,7 @@ static void GlassTests() {
 	const Palette liquid = Palette::FunkeEditorLiquid();
 	CHECK(liquid.IsGlass() && liquid.IsPill() && liquid.PanelFill() == 0 && (liquid.Panel & 255) < 255);
 	CHECK(!Palette::FunkeEditorDark().IsGlass() && Palette::FunkeEditorDark().PanelFill() == Palette::FunkeEditorDark().Panel);
-	CHECK(liquid.ToTheme().Radius > 0 && Palette::FunkeEditorDark().ToTheme().Radius == 0);
+	CHECK(liquid.ToTheme().Radius > Palette::FunkeEditorDark().ToTheme().Radius);
 	for (const bool glass : { false, true }) {
 		Host host;
 		DockSpace dock(100000);
@@ -2682,7 +2691,7 @@ static void NavigationListTests() {
 	CHECK(host.FindText("Graphics") && host.FindText("Physics"));
 	CHECK(host.ClickKey(nav.RowKey(1)) && nav.Selected == 1 && chosen == std::vector<int>{ 1 });
 	Widget row;
-	CHECK(host.Doc.GetWidget(nav.RowKey(1), row) && (row.Options & Funke::UI::Selected) && row.Background == nav.SelectedColor);
+	CHECK(host.Doc.GetWidget(nav.RowKey(1), row) && (row.Options & Funke::UI::Selected) && row.Background == ((nav.AccentTint & 0xffffff00u) | 1));
 	CHECK(host.Doc.GetWidget(nav.RowKey(0), row) && !(row.Options & Funke::UI::Selected));
 	host.Doc.SetFocus(nav.RowKey(1));
 	host.PressKey({}, KeyCode::Down);

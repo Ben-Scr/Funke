@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 23. Dezember 2026. **29 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 23. Dezember 2026. **30 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -11,13 +11,14 @@ Stand 23. Dezember 2026. **29 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 
 ## Aufgabenübersicht
 
-### K2 · Mittel (9 offen)
+### K2 · Mittel (10 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
 | [EDT-045](#task-edt-045) | Scripting | iOS-Exporte ohne C# vom Mono-Runtime befreien |
 | [EDT-065](#task-edt-065) | Game UI und Text | Funke.UI: Schriften mit hohen Großbuchstaben nicht mehr oben abschneiden |
+| [PERF-17](#task-perf-17) | Performance | Physikzugriff auf abgeschaltete `Rigidbody3D` nicht mehr mit vollem Weltabgleich beantworten |
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 | [QAL-036](#task-qal-036) | Auslieferung | Export aus dem installierten SDK mit nativen Engine-Paketen wie Funke.UI reparieren |
@@ -148,6 +149,31 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 
 - [ ] Press Start 2P ist in einer Box von 1,0 × Schriftgröße vollständig sichtbar.
 - [ ] Bildvergleich: Editor und Launcher bleiben mit der Standardschrift pixelgleich.
+
+<a id="task-perf-17"></a>
+
+### PERF-17 – Physikzugriff auf abgeschaltete Rigidbody3D nicht mehr mit vollem Weltabgleich beantworten
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** bestätigt (Messung und Code)
+
+**Befund (25.12.2026, Spiel Sunburn Keys, Dist-Player):** Liest oder setzt ein Script einen Laufzeitwert wie `LinearVelocity` an einem `Rigidbody3D`, dessen Entity abgeschaltet ist, gibt es keinen Körper. `PhysicsWorld3D::EnsureBody` ruft dann `Impl::Sync(scene, 0.0f)` für die ganze Welt auf, findet danach wieder keinen Körper und liefert 0. Das wiederholt sich bei jedem Zugriff, ohne Warnung. Bei elf geladenen Szenenteilen und einigen Dutzend abgeschalteten Autos lagen 66 % der Samples des Hauptthreads in diesem Weg.
+
+| Fall | vorher | Script fragt abgeschaltete Autos nicht mehr |
+| --- | --- | --- |
+| Flug über die Stadt | 14,1 ms im Mittel, p99 17,8 ms | 6,95 ms (Bildwiederholrate), p99 8,9 ms |
+| Polizeieinsatz mit fünf Sternen | 10,0 bis 10,7 ms | 6,96 ms |
+
+**Aufgabe und Abnahme:**
+
+- [ ] Ohne Abgleich antworten, wenn die Entity in der Hierarchie abgeschaltet ist. Sonst höchstens einmal abgleichen, solange sich an der Szene nichts geändert hat.
+- [ ] Setzen und Kräfte an abgeschalteten Körpern: Verhalten festlegen und dokumentieren (heute gehen sie stumm verloren), im Development-Build einmal je Entity warnen.
+- [ ] Test: 1.000 Zugriffe auf einen abgeschalteten Körper lösen keinen Abgleich aus (`PhysicsSyncStats3D`); ein im selben Frame erzeugter oder eingeschalteter Körper liefert weiterhin sofort seine Werte.
+- [ ] Den gleichen Weg bei 2D-Körpern und `CharacterController3D` prüfen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp` (`EnsureBody`)
+- `Funke:Funke-Engine/src/Scripting/ScriptBindingsPhysics3D.cpp` (`ResolveBody`)
 
 <a id="task-qal-030"></a>
 

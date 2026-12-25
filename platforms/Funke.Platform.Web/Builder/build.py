@@ -197,6 +197,8 @@ def describe() -> dict:
                     "dotnetSdk": "path to a .NET 11+ SDK with wasm-tools, for C# games (defaults to <engine>/vendor/dotnet11)",
                     "debugSymbols": "true keeps DWARF debug info for browser debugging (makes the .wasm about 10x larger)",
                     "trimDotnet": "false ships the whole .NET library instead of only the parts the game's assemblies use (C# games)",
+                    "precompileScripts": "true compiles C# to WebAssembly instead of interpreting it: faster scripts, a larger .wasm and "
+                                         "a longer export (C# games, needs trimDotnet)",
                     "threads": "true also builds a player with worker threads for jobs and asset decoding (games without C#); "
                                "it is used on cross-origin isolated pages, others run the sequential player",
                     "optimizeSize": "true compiles the engine with -Os: a smaller .wasm (about 15%) that runs somewhat slower",
@@ -443,6 +445,7 @@ def _build_managed(request: BuildRequest, toolchain: CMakeToolchain, cmake: Path
         content_dir=request.content_dir,
         strip=not _wants_debug_symbols(request),
         trim=_flag(request, "trimDotnet", True),
+        precompile=_flag(request, "precompileScripts", False),
         precompress=_flag(request, "precompress", False))
 
     emit_progress(0.95, "Packaging")

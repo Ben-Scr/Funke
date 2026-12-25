@@ -319,6 +319,121 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 }
 
 namespace {
+	// Two scenes of one view, each with its own water height and box on its half of the image.
+	class TwoMirrorsApplication final : public Application {
+	public:
+		uint64_t Water = 0;
+		std::array<uint64_t, 2> Boxes{};
+		bool AdapterValid = false, Completed = false;
+		std::array<int, 2> Reflected{};
+		int Differences[2][2] = { { 255, 255 }, { 255, 255 } };
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke two mirrors", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("two-mirrors");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup { Renderer3D& Value; ~RendererCleanup() { Value.Shutdown(); } } rendererCleanup{ renderer };
+			constexpr int k_Size = 160;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+			auto build = [&](int half, bool withPlane) {
+				auto scene = Scene::CreateDetachedScene("Mirror");
+				const float x = half == 0 ? -1.6f : 1.6f, height = half == 0 ? 0.0f : 0.6f;
+				auto add = [&](const Vec3& position, const Vec3& scale) {
+					Entity entity = scene->CreateEmptyEntity();
+					auto& transform = entity.AddComponent<Transform3DComponent>();
+					transform.Position = position;
+					transform.Scale = scale;
+					return entity;
+				};
+				auto& box = add({ x, height + 0.8f, -1.0f }, { 0.8f, 0.8f, 0.8f }).AddComponent<MeshRendererComponent>();
+				box.Mesh = PrimitiveMeshType::Cube;
+				box.Material = Boxes[static_cast<size_t>(half)];
+				auto& water = add({ x, height, 0 }, { 2.4f, 1, 5 }).AddComponent<MeshRendererComponent>();
+				water.Mesh = PrimitiveMeshType::Plane;
+				water.Material = Water;
+				if (withPlane) add({ 0, height, 0 }, { 1, 1, 1 }).AddComponent<PlanarReflectionComponent>();
+				return scene;
+			};
+			const Camera3DView view = MakeLookView({ 0, 2.5f, 6.0f }, { 0, 0, -1.0f });
+			auto render = [&](const std::vector<Scene*>& scenes, std::vector<uint8_t>& pixels) {
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 0, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.ResetViewFrame(true);
+				renderer.BeginView([&](const std::function<void(Scene&)>& draw) { for (Scene* scene : scenes) draw(*scene); }, scenes.front());
+				renderer.RenderScenes(view);
+				renderer.EndView();
+				return target.ReadPixelsRGBA8(pixels);
+			};
+			auto difference = [&](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, int half) {
+				int result = 0;
+				for (int y = 0; y < k_Size; ++y) for (int x = half * k_Size / 2; x < (half + 1) * k_Size / 2; ++x) for (int c = 0; c < 3; ++c) {
+					const size_t at = (static_cast<size_t>(y) * k_Size + x) * 4 + c;
+					result = std::max(result, std::abs(int(a[at]) - int(b[at])));
+				}
+				return result;
+			};
+			auto left = build(0, true), right = build(1, true);
+			std::vector<uint8_t> together, swapped, alone, without;
+			if (!render({ left.get(), right.get() }, together) || !render({ right.get(), left.get() }, swapped)) return;
+			for (int half = 0; half < 2; ++half) {
+				if (!render({ (half == 0 ? left : right).get() }, alone) || !render({ build(half, false).get() }, without)) return;
+				Reflected[static_cast<size_t>(half)] = difference(alone, without, half);
+				Differences[half][0] = difference(alone, together, half);
+				Differences[half][1] = difference(alone, swapped, half);
+			}
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+	};
+}
+
+TEST_CASE("GPU planar reflections of two scenes in one view each show their own scene" * doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	ReflectionTempDirectory files("FunkeTwoMirrors_");
+	TwoMirrorsApplication application;
+	application.Water = RegisterMaterial(files, "water", "", R"WGSL(// @target Mesh3D
+// @reflection
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out = defaultSurface(in);
+ out.baseColor = vec3<f32>(0.0);
+ out.emissive = select(vec3<f32>(0.0, 0.0, 0.3), srgbToLinear(sampleReflection(in.screenUV)), hasReflection());
+ out.unlit = true;
+ return out;
+}
+)WGSL");
+	const char* colors[] = { "0.9, 0.05, 0.05", "0.05, 0.9, 0.05" };
+	for (size_t i = 0; i < 2; ++i) {
+		const std::string shader = std::string("// @target Mesh3D\nfn surface(in: SurfaceInput) -> SurfaceOutput {\n var out = defaultSurface(in);\n"
+			" out.baseColor = vec3<f32>(0.0);\n out.emissive = vec3<f32>(") + colors[i] + ");\n out.unlit = true;\n return out;\n}\n";
+		application.Boxes[i] = RegisterMaterial(files, i == 0 ? "red" : "green", "", shader.c_str());
+	}
+	char name[] = "Funke-Two-Mirrors-Test";
+	CHECK(RunReflectionApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	for (size_t half = 0; half < 2; ++half) {
+		CAPTURE(half);
+		CHECK(application.Reflected[half] > 50);
+		CHECK(application.Differences[half][0] <= 1);
+		CHECK(application.Differences[half][1] <= 1);
+	}
+}
+
+namespace {
 	// Screen-space reflections against the exact answer: the same unlit boxes mirrored under the floor, without the floor.
 	class SsrQualityApplication final : public Application {
 	public:

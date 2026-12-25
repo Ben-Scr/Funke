@@ -81,9 +81,34 @@ namespace Funke::UIEditor {
 	}
 
 	Kit::Icon FileIcon(const std::filesystem::path& path, bool folder, const Kit::Palette& palette, uint32_t& color, float size) {
+		// Line icons in the weight of the rest of the editor. Color only sorts files into families.
+		struct Look { std::string_view Name, Glyph; uint32_t Dark, Light; };
+		static constexpr Look k_Looks[] = {
+			{ "file_scene", "ui_scene_file", 0x7ea6eaff, 0x2f6bdbff }, { "file_prefab", "ui_prefab", 0x7ea6eaff, 0x2f6bdbff },
+			{ "file_cs", "ui_script", 0x8dbb86ff, 0x3f8a37ff }, { "file_cpp", "ui_script", 0x8dbb86ff, 0x3f8a37ff },
+			{ "file_header", "ui_script", 0x8dbb86ff, 0x3f8a37ff }, { "file_bolt", "ui_script", 0x8dbb86ff, 0x3f8a37ff },
+			{ "file_shader", "ui_script", 0xb09be0ff, 0x7a5cc8ff }, { "file_material", "ui_material", 0xb09be0ff, 0x7a5cc8ff },
+			{ "file_model", "ui_mesh_3d", 0xd6a878ff, 0x9c6424ff }, { "file_anim", "ui_animation", 0xd6a878ff, 0x9c6424ff },
+			{ "file_dataasset", "ui_data", 0x79b8b8ff, 0x23807fff }, { "file_json", "ui_json", 0x79b8b8ff, 0x23807fff },
+			{ "file_xml", "ui_json", 0x79b8b8ff, 0x23807fff }, { "file_audio", "ui_audio", 0xd6a878ff, 0x9c6424ff },
+			{ "file_font", "ui_text", 0, 0 }, { "file_bin", "ui_binary", 0, 0 },
+		};
+		if (folder) {
+			color = palette.IsDark ? 0x8d94a3ff : 0x7d8595ff;
+			return Kit::Icons::FolderSolid;
+		}
 		const std::string_view name = FileIconName(path, folder);
-		color = name == "image" ? ComponentIconTint(name, palette) : 0;
-		return EditorIcons::Get(name, size, folder ? Kit::Icons::Folder : Kit::Icons::File);
+		if (name == "image") {
+			color = ComponentIconTint(name, palette);
+			return EditorIcons::Get(name, size, Kit::Icons::File);
+		}
+		for (const auto& look : k_Looks) {
+			if (look.Name != name) continue;
+			color = look.Dark ? palette.IsDark ? look.Dark : look.Light : palette.MutedText;
+			return EditorIcons::Get(look.Glyph, size, Kit::Icons::File);
+		}
+		color = palette.MutedText;
+		return EditorIcons::Get("ui_file", size, Kit::Icons::File);
 	}
 
 	UI::Widget MakeWidget(Key id, Key parent, UI::Kind kind) {

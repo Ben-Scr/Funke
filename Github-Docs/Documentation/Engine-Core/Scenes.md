@@ -117,6 +117,8 @@ Scenes loaded side by side form one 3D world:
 
 - **Physics:** bodies, triggers, characters and joints of all loaded scenes are in one 3D simulation. A player in one scene stands on the floor of another, contacts report both entities, and `Physics3D` queries from any scene hit the colliders of all of them. Gravity belongs to that simulation, so setting it affects every loaded scene. A joint still connects two entities of the same scene.
 - **Lights and shadows:** a sun or lamp in one scene lights the meshes of all scenes, and shadows fall across scene borders. With several directional lights, the camera's scene is asked first for the main one.
+- **Drawing:** 3D meshes and particles are drawn as if they were in one scene, whatever the load order: first the opaque meshes of all scenes, then their transparent meshes sorted together by distance, then their particles. Smoke in the main scene stays visible in front of a floor from an additive one. Ambient occlusion, screen-space reflections and other effects see the geometry of all scenes.
+- **Reflection probes and light probe volumes** light the meshes of all scenes, but what they capture is only their own scene. A [planar reflection](3D.md) shows its own scene and is read by that scene's surfaces only.
 - **Unloading:** a scene takes its bodies, lights and shadow casters with it. Bodies that touched something in it get an exit event and wake up.
 
 Place additive scenes where they belong in the world. Two levels at the same coordinates collide with each other; before this change they only overlapped visually. Detached scenes (previews, prefab editing) stay isolated. 2D physics has always used one common world.

@@ -43,7 +43,8 @@ namespace Funke::UIEditor {
 	using namespace UI;
 
 	namespace {
-		constexpr Key k_Root = k_AnimationFirst, k_Bar = k_AnimationFirst + 1;
+		constexpr Key k_Root = k_AnimationFirst, k_Bar = k_AnimationFirst + 1, k_ClipRow = k_AnimationFirst + 4, k_BarSpace = k_AnimationFirst + 5;
+		constexpr float k_OneRow = 620;
 		constexpr Key k_TimeField = k_AnimationFirst + 20, k_FrameLabel = k_AnimationFirst + 21, k_LengthLabel = k_AnimationFirst + 22,
 			k_LengthField = k_AnimationFirst + 23, k_RateLabel = k_AnimationFirst + 24, k_RateField = k_AnimationFirst + 25;
 		constexpr Key k_Empty = k_AnimationFirst + 30, k_Status = k_AnimationFirst + 40, k_AddProperty = k_AnimationFirst + 50;
@@ -149,6 +150,10 @@ namespace Funke::UIEditor {
 
 			void Update(Document& document, float dt) override {
 				EditorContext& context = m_Host.Context();
+				if (Rect area; document.GetBounds(k_Root, area) && area.Width != m_Width) {
+					m_Width = area.Width;
+					m_Host.Invalidate();
+				}
 				Scene* scene = context.GetEditedScene();
 				AnimationPreview& preview = context.GetAnimationPreview();
 				const bool shown = m_Host.IsPanelShown("Animation");
@@ -219,6 +224,7 @@ namespace Funke::UIEditor {
 				root.Background = palette.PanelFill();
 				tree.Add(root);
 				BuildToolbar(tree);
+				m_Sheet.LabelWidth = m_Width > 0 ? std::clamp(m_Width * .4f, 140.f, 290.f) : 290.f;
 				Widget line = MakeWidget(k_Bar + 2, k_Root, Kind::Box);
 				line.Height = 1;
 				line.Background = palette.Line;
@@ -998,17 +1004,19 @@ namespace Funke::UIEditor {
 				m_LoopBar.Items[0].Enabled = editable;
 			}
 
-			Widget Field(Key id, float width, bool enabled) const {
+			Widget Field(Key id, float width, bool enabled, Key parent = k_Bar) const {
 				const Kit::Palette& palette = m_Host.Palette();
-				Widget field = MakeWidget(id, k_Bar, Kind::TextField);
+				Widget field = MakeWidget(id, parent, Kind::TextField);
 				field.Width = width;
 				field.Height = 24;
 				field.AlignY = .5f;
 				field.FontSize = 13.5f;
 				field.Padding = 6;
 				field.Align = TextAlign::Center;
-				field.Background = palette.Surface;
+				field.Background = palette.FieldFill();
 				field.Foreground = palette.Text;
+				field.BorderWidth = palette.IsPill() ? -1.f : 1.f;
+				field.BorderColor = palette.Line;
 				field.Radius = palette.IsPill() ? 12 : 4;
 				field.Input = InputType::Decimal;
 				if (!enabled) field.Options |= Disabled;
@@ -1033,20 +1041,28 @@ namespace Funke::UIEditor {
 				bar.Gap = 4;
 				bar.Options = ClipChildren;
 				tree.Add(bar);
+				// A narrow panel puts the clip's settings on a second row instead of cutting them off.
+				const bool narrow = m_Width > 0 && m_Width < k_OneRow;
+				const Key clip = narrow ? k_ClipRow : k_Bar;
+				m_ClipBar.Items[0].Type = narrow ? Kit::ToolKind::Hidden : Kit::ToolKind::Separator;
 				m_Transport.Build(tree, k_Bar);
 				tree.Add(Field(k_TimeField, 70, editable), FieldText(k_TimeField, Format("%.2f s", m_Time)), "Time", "Playhead time in seconds");
 				Widget frame = MakeLabel(k_FrameLabel, k_Bar, palette.MutedText, 13.5f);
 				tree.Add(frame, "Frame " + std::to_string(int(std::lround(m_Time * std::max(m_Clip.SampleRate, 1.f)))));
-				m_ClipBar.Build(tree, k_Bar);
-				Widget length = MakeLabel(k_LengthLabel, k_Bar, palette.MutedText, 13.5f);
-				tree.Add(length, "Length");
-				tree.Add(Field(k_LengthField, 64, editable), FieldText(k_LengthField, editable ? Format("%.2f s", m_Clip.Length) : std::string()), "Length",
+				if (narrow) {
+					tree.Add(MakeWidget(k_BarSpace, k_Bar, Kind::Spacer));
+					m_LoopBar.Build(tree, k_Bar);
+					bar.Id = k_ClipRow;
+					tree.Add(bar);
+				}
+				m_ClipBar.Build(tree, clip);
+				if (!narrow) tree.Add(MakeLabel(k_LengthLabel, k_Bar, palette.MutedText, 13.5f), "Length");
+				tree.Add(Field(k_LengthField, 64, editable, clip), FieldText(k_LengthField, editable ? Format("%.2f s", m_Clip.Length) : std::string()), "Length",
 					"Clip length in seconds");
-				Widget rate = MakeLabel(k_RateLabel, k_Bar, palette.MutedText, 13.5f);
-				tree.Add(rate, "Samples");
-				tree.Add(Field(k_RateField, 44, editable), FieldText(k_RateField, editable ? std::to_string(int(std::lround(m_Clip.SampleRate))) : std::string()),
+				if (!narrow) tree.Add(MakeLabel(k_RateLabel, k_Bar, palette.MutedText, 13.5f), "Samples");
+				tree.Add(Field(k_RateField, 44, editable, clip), FieldText(k_RateField, editable ? std::to_string(int(std::lround(m_Clip.SampleRate))) : std::string()),
 					"Samples", "Frames per second of the key grid");
-				m_LoopBar.Build(tree, k_Bar);
+				if (!narrow) m_LoopBar.Build(tree, k_Bar);
 			}
 
 			void BuildEmpty(WidgetTree& tree, std::string_view title, std::string_view text, bool createButton) {
@@ -1485,6 +1501,7 @@ namespace Funke::UIEditor {
 			}
 
 			Kit::Toolbar m_Transport, m_ClipBar, m_LoopBar;
+			float m_Width = 0;
 			Kit::Dopesheet m_Sheet;
 			Kit::CurveEditor m_Curves;
 			bool m_Syncing = false;

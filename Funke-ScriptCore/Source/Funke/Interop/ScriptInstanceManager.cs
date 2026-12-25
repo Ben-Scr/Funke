@@ -47,7 +47,7 @@ internal static partial class ScriptInstanceManager
         {
             using var assemblyStream = new System.IO.MemoryStream(System.IO.File.ReadAllBytes(fullPath));
             using var symbolsStream = ReadAssemblySymbols(fullPath);
-            Assembly assembly = context.LoadFromStream(assemblyStream, symbolsStream);
+            Assembly assembly = LoadBundledAssembly(fullPath, assemblyStream) ?? context.LoadFromStream(assemblyStream, symbolsStream);
             ValidateUserAssemblyTypes(assembly);
             Funke.Components.ComponentTypes.ValidateAssembly(assembly);
             s_PreparedCatalog = PackageScriptRegistry.BuildProjectTypesJson(assembly, symbolsStream);
@@ -60,6 +60,23 @@ internal static partial class ScriptInstanceManager
             if (context.IsCollectible) context.Unload();
             throw;
         }
+    }
+
+    // Web builds with precompiled C#: the bundled copy of the game assembly, when it is the same build as the file. Mono
+    // finds the compiled code only for bundled assemblies; one loaded from bytes always runs in the interpreter.
+    private static Assembly? LoadBundledAssembly(string path, System.IO.Stream file)
+    {
+        if (!AppContext.TryGetSwitch("Funke.Scripting.PrecompiledUserAssembly", out bool precompiled) || !precompiled) return null;
+        try
+        {
+            Assembly bundled = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(System.IO.Path.GetFileNameWithoutExtension(path)));
+            using var reader = new PEReader(file, PEStreamOptions.LeaveOpen);
+            MetadataReader metadata = reader.GetMetadataReader();
+            if (bundled.ManifestModule.ModuleVersionId == metadata.GetGuid(metadata.GetModuleDefinition().Mvid)) return bundled;
+        }
+        catch (System.IO.FileNotFoundException) { }
+        file.Position = 0;
+        return null;
     }
 
     private static void ValidateCoreBinary(string path)

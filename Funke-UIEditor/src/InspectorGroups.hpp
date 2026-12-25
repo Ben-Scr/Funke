@@ -137,7 +137,7 @@ namespace Funke::UIEditor {
 			auto button = MakeWidget(Next++, row.Id, UI::Kind::Button);
 			button.Height = button.Width = 27;
 			button.AlignY = .5f;
-			button.Radius = 5;
+			button.Radius = 4;
 			button.Padding = 0;
 			button.BorderWidth = -1;
 			button.Background = on ? palette.Accent : palette.Surface;
@@ -164,7 +164,7 @@ namespace Funke::UIEditor {
 			b.Background = palette.Surface;
 			b.Foreground = palette.Text;
 			b.BorderWidth = -1;
-			b.Radius = 5;
+			b.Radius = 4;
 			if (!enabled) b.Options |= UI::Disabled;
 			tree.Add(b, label);
 		}
@@ -182,7 +182,7 @@ namespace Funke::UIEditor {
 			auto button = MakeWidget(Next++, parent, UI::Kind::Button);
 			button.Height = 29;
 			button.Padding = 0;
-			button.Radius = 5;
+			button.Radius = 4;
 			button.BorderWidth = -1;
 			button.Background = palette.Surface;
 			tree.Add(button, {}, title, reset ? "Right-click to restore this section's defaults" : "");
@@ -195,7 +195,7 @@ namespace Funke::UIEditor {
 			auto indent = MakeWidget(Next++, row.Id, UI::Kind::Spacer);
 			indent.Width = 4 + std::min(depth, size_t(8)) * 12.f;
 			tree.Add(indent);
-			Kit::AddIcon(tree, Next++, row.Id, expanded ? Kit::Icons::ChevronDown : Kit::Icons::ChevronRight, 13, palette.MutedText, 2);
+			Kit::AddIcon(tree, Next++, row.Id, expanded ? Kit::Icons::ChevronDown : Kit::Icons::ChevronRight, 10, palette.MutedText, 1.6f);
 			std::string caption = title;
 			if (toggle) {
 				const auto& p = grid.Sections[s].Rows[r];
@@ -269,7 +269,7 @@ namespace Funke::UIEditor {
 			preview.Width = preview.Height = 96;
 			preview.AlignY = .5f;
 			preview.Background = palette.Surface;
-			preview.Radius = 5;
+			preview.Radius = 4;
 			preview.Options = UI::DropTarget | UI::ClipChildren;
 			preview.DragGroup = k_AssetDragGroup;
 			tree.Add(preview, {}, "Texture preview", "Drop a texture here");
@@ -330,7 +330,7 @@ namespace Funke::UIEditor {
 				button.Width = button.Height = 23;
 				button.AlignY = .5f;
 				button.Padding = 0;
-				button.Radius = 5;
+				button.Radius = 4;
 				button.BorderWidth = -1;
 				button.Background = 0x00000001;
 				if (!enabled) button.Options |= UI::Disabled;
@@ -358,7 +358,7 @@ namespace Funke::UIEditor {
 				auto item = MakeWidget(grid.RowKey(s, r) + ItemPart, parent, UI::Kind::Row);
 				item.Height = -1;
 				item.Gap = 5;
-				item.Radius = 5;
+				item.Radius = 4;
 				if (selected) item.Background = palette.Highlight;
 				if (Dragged.Source && Dragged.List == list) {
 					item.Options |= UI::DropTarget;
@@ -371,7 +371,7 @@ namespace Funke::UIEditor {
 				grip.Width = 20;
 				grip.Height = object ? 29 : grid.RowHeight;
 				grip.Padding = 0;
-				grip.Radius = 5;
+				grip.Radius = 4;
 				grip.BorderWidth = -1;
 				grip.Background = 0x00000001;
 				grip.DragGroup = k_ListDragGroup;

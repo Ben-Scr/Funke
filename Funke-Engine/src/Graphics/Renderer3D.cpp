@@ -348,7 +348,7 @@ namespace Funke {
 			m_PostProcess->MsaaTargets.Clear();
 			m_PostProcess.reset();
 		}
-		if (m_Gpu) m_Gpu->ReflectionTargets.Clear();
+		if (m_Gpu) m_Gpu->Reflections.clear();
 		if (m_Gpu) m_Gpu->ReflectionProbeTargets.Clear();
 		if (m_Gpu) m_Gpu->LightVolumeTargets.Clear();
 		m_Gpu.reset();

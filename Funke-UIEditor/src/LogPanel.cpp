@@ -46,10 +46,10 @@ namespace Funke::UIEditor {
 			explicit LogPanel(ShellHost& host) : Panel(host), m_List(k_LogListFirst) {
 				m_List.Changed = [this] { m_Host.Invalidate(); };
 				m_List.EditorLayout = true;
-				m_List.RowHeight = 50;
-				m_List.FontSize = 15;
-				m_List.ToolbarHeight = 44;
-				m_List.FilterWidth = 300;
+				m_List.RowHeight = 40;
+				m_List.FontSize = 14;
+				m_List.ToolbarHeight = 34;
+				m_List.FilterWidth = 260;
 				m_List.EntrySelected = [this](size_t) { m_CachedEntry = -1; };
 				m_List.EntryActivated = [this](size_t entry) {
 					if (entry >= m_List.Entries().size()) return;
@@ -66,7 +66,7 @@ namespace Funke::UIEditor {
 				column.Background = m_Host.Palette().PanelFill();
 				tree.Add(column);
 				const int lines = Preferences::Get().LogMessageLines;
-				m_List.RowHeight = lines == 1 ? 34.f : 10.f + 20.f * lines;
+				m_List.RowHeight = lines == 1 ? 24.f : 6.f + 18.f * lines;
 				m_List.Build(tree, k_Column);
 				if (m_Open && m_Height >= 170) {
 					if (const auto* entry = Selected()) BuildDetails(tree, *entry);
@@ -135,7 +135,7 @@ namespace Funke::UIEditor {
 			void Apply(const Kit::Palette& palette) override {
 				m_List.Apply(palette);
 				// The editor's log level icons, in their own colors, drawn as large as the rows show them.
-				const float size = std::min(m_List.RowHeight - 20, m_List.FontSize * 1.8f);
+				const float size = std::round(m_List.FontSize * 1.7f);
 				m_List.LevelIcons[0] = EditorIcons::Get("info", size, Kit::Icons::Info);
 				m_List.LevelIcons[1] = EditorIcons::Get("warning", size, Kit::Icons::Warning);
 				m_List.LevelIcons[2] = EditorIcons::Get("error", size, Kit::Icons::Error);
@@ -261,7 +261,7 @@ namespace Funke::UIEditor {
 					b.Width = b.Height = 28;
 					b.BorderWidth = -1;
 					b.Padding = 0;
-					b.Radius = 5;
+					b.Radius = 4;
 					Kit::AddTip(tree, b, {}, tip, tip);
 					Kit::AddIcon(tree, id + 1, id, icon, 16, color);
 				};

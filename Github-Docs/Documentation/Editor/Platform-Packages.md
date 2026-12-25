@@ -163,9 +163,16 @@ The output is a folder with `index.html`. Serve it through `http://localhost` fo
 | `dotnetSdk` | .NET 11 SDK with `wasm-tools` for games with C#. |
 | `debugSymbols` | `true` keeps DWARF debug information for browser debugging; the `.wasm` grows roughly tenfold. Function names in stack traces are kept either way. |
 | `trimDotnet` | C# games. On by default: the .NET library is trimmed to what the game's assemblies use. `false` ships the whole library (about 20 MB more). |
+| `precompileScripts` | C# games. `true` compiles the C# code to WebAssembly instead of interpreting it; see [Precompiled C# on the Web](#precompiled-c-on-the-web). Needs `trimDotnet`. Off by default. |
 | `threads` | Games without C#. `true` also builds a player with worker threads; see [Worker threads](#worker-threads). Off by default. |
 | `optimizeSize` | `true` compiles the engine with `-Os` instead of `-O3`. The engine `.wasm` becomes about 16 % smaller (UI showcase: 14.5 MB to 12.2 MB, 3.0 MB to 2.7 MB with Brotli), and engine code runs somewhat slower. The first export with this option builds the engine once more into its own cache. |
 | `precompress` | C# games. `true` writes `.br` and `.gz` copies next to every `_framework` file, for servers that serve precompressed files (nginx `gzip_static`/`brotli_static`, IIS, ASP.NET static files). It adds about two minutes to the export, and the browser only gets the smaller download if the server is set up for it. |
+
+### Precompiled C# on the Web
+
+A Web export interprets C# code. With the option `precompileScripts` set to `true` the game, its packages, `Funke-ScriptCore` and the trimmed .NET library are compiled to WebAssembly with Mono's AOT compiler. C# then runs 2 to 5 times as fast ([measurements](../Scripting/Mono-Interpreter-Measurements-2026-12.md#ahead-of-time-compilation-on-the-web)). Turn it on when a profile shows that scripts take a noticeable part of the frame, or for games meant for phones.
+
+What it costs, measured with the shooter Fuseline: `dotnet.native.wasm` grows from 17 MB to 36 MB (gzip 5.0 MB to 10.7 MB) and the export takes one to two minutes longer. Only release exports have been tested. Hosts with a limit per file may need the engine file split or compressed.
 
 ### Worker threads
 
@@ -281,7 +288,7 @@ The desktop player hosts .NET through `hostfxr`, which only exists on Windows, m
 Limitations on these platforms:
 
 - No ICU data is shipped, so the current culture is invariant: formatting and parsing use invariant rules (`double.Parse("1,5")` gives 15), string sorting and culture comparisons are ordinal, and `new CultureInfo("de-DE")` throws `CultureNotFoundException`. Use `CultureInfo.InvariantCulture` for anything that is saved, sent or parsed. `SaveData`, `PlayerPrefs` and System.Text.Json give the same data as on the desktop; `SaveData` writes LF line endings here and CRLF on Windows, and either form loads on every platform.
-- iOS and Web run scripts in the interpreter, which is slower than the desktop JIT. Android Release builds run precompiled (AOT) code, Development builds Mono's JIT, which produces noticeably slower code than the desktop runtime. On the Web, measured with Chrome on a desktop CPU, a script update that moves a transform costs about 1.1 µs per entity (desktop: 0.27 µs), arithmetic and engine calls take about 5 times as long as on the desktop, allocation about 17 times and System.Text.Json about 28 times. Android and iOS have not been measured yet. See [Mono interpreter measurements](../Scripting/Mono-Interpreter-Measurements-2026-12.md) for budgets and the benchmark fixture.
+- iOS runs scripts in the interpreter, and so does the Web unless [`precompileScripts`](#precompiled-c-on-the-web) is on; it is slower than the desktop JIT. Android Release builds run precompiled (AOT) code, Development builds Mono's JIT, which produces noticeably slower code than the desktop runtime. On the Web, interpreted and measured with Chrome on a desktop CPU, a script update that moves a transform costs about 1.1 µs per entity (desktop: 0.27 µs), arithmetic and engine calls take about 5 times as long as on the desktop, allocation about 17 times and System.Text.Json about 28 times. Android and iOS have not been measured yet. See [Mono interpreter measurements](../Scripting/Mono-Interpreter-Measurements-2026-12.md) for budgets and the benchmark fixture.
 - Hot reload is an editor feature and does not apply. On Android and iOS the game assembly is loaded into the default load context, because Mono only uses AOT code for non-collectible assemblies. Extra DLLs next to the game assembly (NuGet dependencies) are still found.
 
 ## Writing a platform package

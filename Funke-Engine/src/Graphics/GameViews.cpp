@@ -116,9 +116,7 @@ namespace Funke::GameViews {
 			const bool post = renderer.BeginPostProcess(effects, clear, &eye.Environment);
 			renderer.BeginView(scenes, view.Owner);
 			if (view.Output.Clear == CameraClear::Background) renderer.RenderSky(eye, view.Owner);
-			DrawGeometry(overlays.Mode, [&] {
-				scenes([&](Scene& scene) { renderer.RenderScene(scene, eye); });
-			});
+			DrawGeometry(overlays.Mode, [&] { renderer.RenderScenes(eye); });
 			renderer.EndView();
 			if (Gizmo::GetShowInRuntime()) {
 				renderer.QueueGizmos(eye, GizmoLayerMask::Shared | GizmoLayerMask::Debug);

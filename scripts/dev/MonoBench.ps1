@@ -18,7 +18,7 @@
 param(
     [string] $WorkDir = "",
     [int] $Rounds = 5,
-    [ValidateSet('desktop', 'web', 'web-untrimmed', 'android', 'android-jit')] [string[]] $Target = @(),
+    [ValidateSet('desktop', 'web', 'web-untrimmed', 'web-aot', 'android', 'android-jit')] [string[]] $Target = @(),
     [ValidateSet('release', 'development')] [string] $Config = 'release',
     [ValidateSet('chrome', 'msedge')] [string] $Browser = 'chrome',
     [ValidateSet('hardware', 'software')] [string] $Adapter = 'hardware',

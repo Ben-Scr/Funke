@@ -501,6 +501,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @builtin(frag_depth) f32 {
 		colorAttachment.depthSlice = wgpu::kDepthSliceUndefined;
 		wgpu::RenderPassDepthStencilAttachment depthAttachment{};
 		depthAttachment.view = depthView;
+		// Ignored without a clear, but browsers reject the non-finite default.
+		depthAttachment.depthClearValue = 1.0f;
 		depthAttachment.depthReadOnly = true;
 		depthAttachment.stencilReadOnly = true;
 		wgpu::RenderPassDescriptor passDesc{};

@@ -165,11 +165,11 @@ namespace Funke::UIEditor {
 				m_Grid.EditorLayout = true;
 				m_Grid.TileSize = 80;
 				m_Grid.MinTile = 48;
-				m_Grid.ArtShare = .74f;
+				m_Grid.ArtShare = .7f;
 				m_Grid.Gap = 8;
 				m_Grid.TreeWidth = 170;
 				m_Grid.FontSize = 14;
-				m_Grid.HeaderHeight = 42;
+				m_Grid.HeaderHeight = 34;
 				m_Grid.RefreshRequested = [this] { m_FileTiles.clear(); RefreshProject(); m_Host.ShowStatus("Project folders scanned"); };
 				m_Grid.EmptyContextMenu = [this](float x, float y) { OpenFolderMenu(x, y); };
 				m_Grid.Folders().NodeContextMenu = [this](const std::string& key, float x, float y) { OpenTreeMenu(key, x, y); };
@@ -430,8 +430,8 @@ namespace Funke::UIEditor {
 
 			void Apply(const Kit::Palette& palette) override {
 				m_Grid.Apply(palette);
-				m_Grid.SearchIcon = EditorIcons::Get("search", m_Grid.FontSize + 1, Kit::Icons::Search);
-				m_Grid.RefreshIcon = EditorIcons::Get("reset", m_Grid.FontSize + 1, Kit::Icons::Refresh);
+				m_Grid.SearchIcon = EditorIcons::Get("search", m_Grid.FontSize, Kit::Icons::Search);
+				m_Grid.RefreshIcon = EditorIcons::Get("reset", m_Grid.FontSize, Kit::Icons::Refresh);
 				if (m_Scanned) { ScanFolders(); ListFolder(m_Grid.Path()); }
 			}
 

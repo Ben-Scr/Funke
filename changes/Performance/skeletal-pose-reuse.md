@@ -1,0 +1,1 @@
+- **Reading bones from scripts costs less.** `SkinnedMeshRenderer.TryGetBone` uses the pose the renderer has just evaluated instead of evaluating it again. With nine bots that carry their weapon by a bone, evaluating poses went from 16 % to 10 % of the frame.

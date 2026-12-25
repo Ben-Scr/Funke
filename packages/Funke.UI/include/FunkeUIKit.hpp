@@ -46,6 +46,11 @@ namespace Funke::UI::Kit {
 		// the ground under them a radial gradient from Background in the middle to BackdropEnd at the edges.
 		uint32_t Backdrop[5] = {};
 		uint32_t BackdropEnd = 0;
+		// Wells for typed values and the seams between docked panels; zero falls back to Surface and Border.
+		uint32_t Field = 0, Seam = 0;
+		uint32_t FieldFill() const { return Field ? Field : Surface; }
+		// The quiet band behind section titles: a component in the Inspector, a scene in Entities.
+		uint32_t Band() const { return IsGlass() ? Highlight : IsDark ? 0x292a2eff : 0xe9eaedff; }
 		FUNKE_UI_API static Palette Dark();
 		FUNKE_UI_API static Palette Light();
 		// The Funke editor's colors (its ImGui theme: grey chrome and panels, blue accent), for editor-like apps.
@@ -103,6 +108,8 @@ namespace Funke::UI::Kit {
 	};
 	namespace Icons {
 		inline constexpr Icon None{};
+		inline constexpr Icon Grip{ "M0 0M24 24M9 5.01V5M15 5.01V5M9 12.01V12M15 12.01V12M9 19.01V19M15 19.01V19" };
+		inline constexpr Icon FolderSolid{ "M0 0M24 24M3 7A2 2 0 0 1 5 5H9.5L11.5 7.5H19A2 2 0 0 1 21 9.5V17A2 2 0 0 1 19 19H5A2 2 0 0 1 3 17Z", true };
 		inline constexpr Icon Play{ "M0 0M24 24M7 4.5L19.5 12L7 19.5Z", true };
 		inline constexpr Icon Pause{ "M0 0M24 24M6 4.5H10V19.5H6ZM14 4.5H18V19.5H14Z", true };
 		inline constexpr Icon Stop{ "M0 0M24 24M5.5 5.5H18.5V18.5H5.5Z", true };
@@ -466,7 +473,11 @@ namespace Funke::UI::Kit {
 		std::function<void(int item, bool on)> Toggled;
 		std::function<void(int item, int choice)> Chosen;
 		float Height = 52, ButtonSize = 40, ButtonWidth = 0, IconSize = 20, FontSize = 17;
+		// Between buttons, and between segmented groups.
+		float Gap = 2;
 		uint32_t Background, TextColor, MutedTextColor, AccentColor, HighlightColor, ButtonColor, ActiveColor, LineColor;
+		// The outline and hairlines of a segmented group, and its switched-on key.
+		uint32_t GroupColor, GroupActiveColor;
 		// The bar's own box: 0 fills the parent's width, -1 fits the items (a floating pill); X, Y and AlignX place it
 		// in a Stack; Radius rounds it; Floating makes it a glass or shadowed pill over content.
 		float Width = 0, X = 0, Y = 0, AlignX = 0, Radius = 0;
@@ -636,7 +647,6 @@ namespace Funke::UI::Kit {
 		size_t SelectionSlot = 0;
 		size_t ActiveSlot = 0;
 		size_t VisibleEnd = 0;
-		bool HasNextVisibleSibling = false;
 	};
 	// A virtualised tree like the Entities panel: expand arrows, icons, single and Ctrl/Shift multi-selection, rename in
 	// place (F2 or double click on a selected row), rows dragged before, after or into others with a drop mark,
@@ -672,8 +682,6 @@ namespace Funke::UI::Kit {
 		bool PinRoot = false;
 		// Treat the pinned root as a heading outside the indented tree.
 		bool RootIsHeader = false;
-		// One guide per expanded group, turning only at its last visible child.
-		bool CompactGuides = false;
 		// Optional pinned heading. Zero sizes inherit the regular row metrics.
 		float PinnedRootHeight = 0, PinnedRootFontSize = 0;
 		bool BoldPinnedRoot = false;
@@ -893,7 +901,7 @@ namespace Funke::UI::Kit {
 		// Section titles in bold; false draws them regular, as the Funke editor does.
 		bool BoldHeaders = true;
 		float RowHeight = 40, FontSize = 17, LabelWidth = 170, HeaderHeight = 46, Indent = 12;
-		uint32_t Background, HeaderColor, FieldColor, TextColor, MutedTextColor, AccentColor, LineColor, PopupColor, BorderColor;
+		uint32_t Background, HeaderColor, FieldColor, ButtonColor, TextColor, MutedTextColor, AccentColor, LineColor, PopupColor, BorderColor;
 		uint32_t AxisColors[4];
 		// Icons of reference rows: an asset, an entity and the picker button.
 		Icon AssetIcon = Icons::File, EntityIcon = Icons::Cube, PickIcon = Icons::Target;
@@ -944,6 +952,7 @@ namespace Funke::UI::Kit {
 		bool Locate(Key id, int& section, int& row, Key& part) const;
 		void BuildNumber(WidgetTree& tree, Key handle, Key field, Key parent, const Property& p, int component, float weight, std::string_view letter, uint32_t letterColor);
 		float FieldRadius() const;
+		void Outline(Widget& field) const;
 		void Begin(int s, int r);
 		void End(int s, int r);
 		void Set(Document& document, int s, int r, int component, float value);
@@ -1160,8 +1169,6 @@ namespace Funke::UI::Kit {
 		Key ZoomKey() const { return m_First + 17; }
 		Key ScrollKey() const { return m_First + 18; }
 		Key BackKey() const { return m_First + 30; }
-		Key ZoomOutKey() const { return m_First + 31; }
-		Key ZoomInKey() const { return m_First + 32; }
 		Key RefreshKey() const { return m_First + 33; }
 		// The empty space behind the tiles (box selection, EmptyContextMenu) and the selection box.
 		Key BackgroundKey() const { return m_First + 4; }
@@ -1177,6 +1184,7 @@ namespace Funke::UI::Kit {
 
 	private:
 		void BuildEditorHeader(WidgetTree& tree);
+		void BuildEditorTrail(WidgetTree& tree, Funke::UI::Key parent, float width);
 		void BuildEditorFooter(WidgetTree& tree);
 		void OpenFolderMenu(Document& document, int segment);
 		float TileWidth() const;
@@ -1224,7 +1232,7 @@ namespace Funke::UI::Kit {
 		// A row was chosen by the user (not by Select): its index.
 		std::function<void(int)> Chosen;
 		float RowHeight = 30, FontSize = 14, IconSize = 16, Width = 0, Gap = 2;
-		uint32_t TextColor, MutedTextColor, SelectedColor, SelectedTextColor, IconTint;
+		uint32_t TextColor, MutedTextColor, SelectedColor, SelectedTextColor, IconTint, AccentTint;
 		Key RowKey(int index) const { return m_First + 16 + Key(index) * 8; }
 		// Chooses a row without reporting Chosen.
 		void Select(int index);
@@ -1249,7 +1257,7 @@ namespace Funke::UI::Kit {
 		std::function<void(const std::string&)> Submitted;
 		float Height = 44, FontSize = 18, Width = 0;
 		uint32_t FieldColor, TextColor, MutedTextColor, AccentColor;
-		uint32_t OutlineColor = 0; // A single outline around the magnifier, field and clear button.
+		uint32_t OutlineColor = 0, LineColor = 0; // A single outline around the magnifier, field and clear button.
 		Key FieldKey() const { return m_First + 1; }
 		Key ClearKey() const { return m_First + 3; }
 		void SetText(std::string_view text);
@@ -1685,7 +1693,7 @@ namespace Funke::UI::Kit {
 		std::vector<float> m_Origins;
 		int m_SelectedEdge = -1, m_Wire = -1, m_Hover = -1, m_Pressed = -1;
 		Mode m_Mode = Mode::None;
-		bool m_Started = false, m_Ctrl = false, m_WireByClick = false, m_PendingFrame = false;
+		bool m_Started = false, m_Ctrl = false, m_WireByClick = false, m_PendingFrame = false, m_Fitted = false;
 		float m_DownX = 0, m_DownY = 0, m_PointerX = 0, m_PointerY = 0, m_PendingMargin = 40;
 		float m_X = 0, m_Y = 0, m_Width = 0, m_Height = 0;
 		double m_Clock = 0, m_LastDown = -1;

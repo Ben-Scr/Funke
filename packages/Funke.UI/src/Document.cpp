@@ -1537,7 +1537,7 @@ namespace Funke::UI {
 #else
 		static constexpr bool k_TouchPlatform = false;
 #endif
-		bool TouchBars = k_TouchPlatform, BarsFading = false, BarArrows = false;
+		bool TouchBars = k_TouchPlatform, BarsFading = false, BarArrows = false, FlatControls = false;
 		Key BarHover = 0, BarDrag = 0;
 		int BarStep = 0;
 		double BarRepeat = 0;
@@ -4557,8 +4557,8 @@ namespace Funke::UI {
 						const bool active = (SplitDrag.Split == w.Id && SplitDrag.Handle == int(k)) || (HoverSplit == w.Id && HoverHandle == int(k));
 						if (active) quad(gap, (n.Accent & ~255u) | 200u, 0, std::min(gap.Width, gap.Height) * .5f);
 						// A translucent (glass) theme surface keeps its alpha: an opaque line would cut through the glass.
-						else if (n.Across()) quad({ gap.X + gap.Width * .5f - .5f, gap.Y, 1, gap.Height }, Mix(Palette.Surface, n.Ink | 255u, .14f));
-						else quad({ gap.X, gap.Y + gap.Height * .5f - .5f, gap.Width, 1 }, Mix(Palette.Surface, n.Ink | 255u, .14f));
+						else if (n.Across()) quad({ gap.X + gap.Width * .5f - .5f, gap.Y, 1, gap.Height }, w.BorderColor ? w.BorderColor : Mix(Palette.Surface, n.Ink | 255u, .14f));
+						else quad({ gap.X, gap.Y + gap.Height * .5f - .5f, gap.Width, 1 }, w.BorderColor ? w.BorderColor : Mix(Palette.Surface, n.Ink | 255u, .14f));
 					}
 				}
 				if (w.Type == Kind::Toggle) {
@@ -4587,7 +4587,8 @@ namespace Funke::UI {
 					const float size = knob * (1 + .12f * hover + .12f * press), grow = (size - knob) * .5f;
 					const float wide = liquid ? size * (1 + .7f * lp) : size, tall = liquid ? size * (1 + .25f * lp) : size;
 					n.Thumb = quad({ b.X + (b.Width - knob) * along - grow - (wide - size) * .5f, b.Y + (b.Height - knob) * .5f - grow - (tall - size) * .5f, wide, tall },
-						liquid ? 0xffffffffu : Mix(0xffffffffu, 0x8a8f99ffu, .25f * hover + .25f * press), 0, tall * .5f);
+						liquid ? 0xffffffffu : FlatControls ? Mix(n.Accent | 255u, 0xffffffffu, .18f * hover + .1f * press)
+							: Mix(0xffffffffu, 0x8a8f99ffu, .25f * hover + .25f * press), 0, tall * .5f);
 					if (grow > 0) Commands[n.Thumb].Clip = OverflowClip(n);
 					if (liquid) liquify(n.Thumb, 0xffffffff, .55f, .06f);
 				} else if (w.Type == Kind::Progress) {
@@ -4772,12 +4773,16 @@ namespace Funke::UI {
 					}
 					const float edge = inset + k_ArrowInset;
 					Rect arrow = k_DropdownArrow;
+					if (FlatControls) { arrow.Width *= .75f; arrow.Height *= .75f; }
 					arrow.X = b.X + (n.Rtl ? edge : b.Width - edge - arrow.Width);
 					arrow.Y = b.Y + (b.Height - arrow.Height) * .5f;
 					auto& indicator = Commands[quad(arrow, n.Ink)];
 					indicator.Path = true;
 					indicator.View = k_DropdownArrow;
-					indicator.Text = Popup == i
+					if (FlatControls) indicator.Text = Popup == i
+						? "M1.7 6.6L6 2.6L10.3 6.6L11.2 5.6L6 .8L.8 5.6Z"
+						: "M1.7 1.4L6 5.4L10.3 1.4L11.2 2.4L6 7.2L.8 2.4Z";
+					else indicator.Text = Popup == i
 						? "M2 7H10Q12 7 10.5 5.5L7 1.5Q6 .3 5 1.5L1.5 5.5Q0 7 2 7Z"
 						: "M2 1H10Q12 1 10.5 2.5L7 6.5Q6 7.7 5 6.5L1.5 2.5Q0 1 2 1Z";
 				} else if (n.Field) {
@@ -5509,6 +5514,11 @@ namespace Funke::UI {
 			if (m_Data->TipShown) m_Data->PaintDirty = true;
 		}
 		return true;
+	}
+	void Document::SetFlatControls(bool enabled) {
+		if (m_Data->FlatControls == enabled) return;
+		m_Data->FlatControls = enabled;
+		m_Data->PaintDirty = true;
 	}
 	void Document::SetScrollbarArrows(bool enabled) {
 		auto& d = *m_Data;

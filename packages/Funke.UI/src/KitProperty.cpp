@@ -129,13 +129,14 @@ namespace Funke::UI::Kit {
 	void PropertyGrid::Apply(const Palette& p) {
 		ApplyGlass(p);
 		Background = p.PanelFill();
-		HeaderColor = p.Highlight;
-		FieldColor = p.Surface;
+		HeaderColor = p.Band();
+		FieldColor = p.FieldFill();
 		TextColor = p.Text;
 		MutedTextColor = p.MutedText;
 		AccentColor = p.Accent;
 		LineColor = p.Line;
 		PopupColor = p.Popup;
+		ButtonColor = p.Surface;
 		BorderColor = p.Border;
 		AxisColors[0] = p.AxisX;
 		AxisColors[1] = p.AxisY;
@@ -146,7 +147,14 @@ namespace Funke::UI::Kit {
 
 	// Fields round with the row: a quarter of its height (at most 10), pills on round palettes.
 	float PropertyGrid::FieldRadius() const {
-		return m_Round >= 1.5f ? (RowHeight - 2) * .5f : std::min(10.f, RowHeight * .25f) * m_Round;
+		return m_Round >= 1.5f ? (RowHeight - 2) * .5f : 3.f * m_Round;
+	}
+
+	// Typed values sit in outlined wells; glass draws its own rim.
+	void PropertyGrid::Outline(Widget& field) const {
+		if (m_Round >= 1.5f) { field.BorderWidth = -1; return; }
+		field.BorderWidth = 1;
+		field.BorderColor = LineColor;
 	}
 
 	Property* PropertyGrid::At(int s, int r) {
@@ -251,20 +259,20 @@ namespace Funke::UI::Kit {
 			row.AlignY = .5f;
 			tree.Add(row);
 			Widget pad = Make(h + 10, Kind::Spacer, h + 1);
-			pad.Width = 10;
+			pad.Width = .01f;
 			tree.Add(pad);
 			Widget arrow = Make(h + 2, Kind::Path, h + 1);
-			arrow.Width = arrow.Height = 10;
+			arrow.Width = arrow.Height = 9;
 			arrow.AlignY = .5f;
 			arrow.Fit = ImageFit::Contain;
-			arrow.BorderWidth = 2;
+			arrow.BorderWidth = 1.5f;
 			arrow.BorderColor = MutedTextColor;
 			arrow.Options = ExcludeSemantics;
 			char chevron[128];
 			tree.Add(arrow, ChevronPath(m_Folds.Angle(h + 12, section.Expanded), chevron));
 			if (section.Toggle) {
 				Widget check = Make(h + 3, Kind::Checkbox, h + 1);
-				check.Width = check.Height = std::min(24.f, HeaderHeight - 14);
+				check.Width = check.Height = std::min(16.f, HeaderHeight - 10);
 				check.AlignY = .5f;
 				check.Value = section.Enabled ? 1.f : 0.f;
 				check.Accent = AccentColor;
@@ -273,7 +281,7 @@ namespace Funke::UI::Kit {
 				(name += ' ') += section.Title;
 				tree.Add(check, {}, name, name);
 			}
-			AddIcon(tree, h + 4, h + 1, section.Glyph, std::min(20.f, FontSize + 3), section.IconColor ? section.IconColor : TextColor);
+			AddIcon(tree, h + 4, h + 1, section.Glyph, std::min(20.f, FontSize + 1), section.IconColor ? section.IconColor : TextColor);
 			Widget title = Make(h + 5, Kind::Text, h + 1);
 			title.AlignY = .5f;
 			title.FontSize = FontSize;
@@ -285,9 +293,9 @@ namespace Funke::UI::Kit {
 			tree.Add(title, section.Title);
 			if (section.Movable && !m_ReadOnly) {
 				Widget grip = Make(GripKey(s), Kind::Button, h + 1);
-				grip.Width = grip.Height = HeaderHeight - 14;
+				grip.Width = grip.Height = HeaderHeight - 8;
 				grip.AlignY = .5f;
-				grip.Radius = 6;
+				grip.Radius = 3;
 				grip.Padding = 0;
 				grip.BorderWidth = -1;
 				grip.Background = k_Clear;
@@ -295,29 +303,27 @@ namespace Funke::UI::Kit {
 				grip.DragGroup = SectionDragGroup;
 				grip.Accent = AccentColor & 0xffffff00u;
 				tree.Add(grip, {}, Kit::Text("inspector.reorder", "Drag to reorder"), Kit::Text("inspector.reorder", "Drag to reorder"));
-				constexpr Icon dots{ "M0 0M24 24M9 6.01V6M15 6.01V6M9 12.01V12M15 12.01V12M9 18.01V18M15 18.01V18" };
-				AddIcon(tree, h + 14, GripKey(s), reorderIcon.Empty() ? dots : reorderIcon,
-					reorderIcon.Empty() ? std::min(18.f, FontSize + 2) : 16.f, m_DragSection == s ? AccentColor : MutedTextColor, reorderIcon.Empty() ? 3.f : 1.8f);
+				AddIcon(tree, h + 14, GripKey(s), reorderIcon.Empty() ? Icons::Grip : reorderIcon, 14, m_DragSection == s ? AccentColor : Fade(MutedTextColor, 0xa0), 2.4f);
 			}
 			if (section.Menu) {
 				Widget more = Make(h + 7, Kind::Button, h + 1);
-				more.Width = more.Height = HeaderHeight - 10;
+				more.Width = more.Height = HeaderHeight - 8;
 				more.AlignY = .5f;
-				more.Radius = 10;
+				more.Radius = 3;
 				more.Padding = 0;
 				more.BorderWidth = -1;
 				more.Background = k_Clear;
 				tree.Add(more, {}, Kit::Text("inspector.componentOptions", "Component options"), Kit::Text("inspector.componentOptions", "Component options"));
-				AddIcon(tree, h + 8, h + 7, Icons::More, 20, MutedTextColor, 3);
+				AddIcon(tree, h + 8, h + 7, Icons::More, 15, MutedTextColor, 2.6f);
 			}
 			Widget tail = Make(h + 11, Kind::Spacer, h + 1);
-			tail.Width = 6;
+			tail.Width = 2;
 			tree.Add(tail);
 			// A section the user just closed stays built while it folds shut.
 			if (!section.Expanded && !m_Folds.Closing(h + 12)) continue;
 			Widget body = Make(h + 12, Kind::Column, box.Id);
 			body.Height = -1;
-			body.Padding = 8;
+			body.Padding = 9;
 			body.Gap = 4;
 			body.Options = m_Folds.ContentOptions(h + 12);
 			tree.Add(body);
@@ -349,17 +355,17 @@ namespace Funke::UI::Kit {
 			group.Radius = FieldRadius();
 			group.Style = FieldFrame;
 			group.Options = ClipChildren;
+			Outline(group);
 			tree.Add(group);
 			Widget axis = Make(handle, Kind::Text, host);
-			// A light badge: the colored letter on a faint tint of its color, so three axes in a row stay calm.
-			axis.Width = std::min(26.f, RowHeight * .7f);
+			// Only the letter carries the axis color.
+			axis.Width = 16;
 			axis.Height = RowHeight - 2;
 			axis.FontSize = FontSize * .85f;
 			axis.Style = Bold;
 			axis.Align = TextAlign::Center;
 			axis.AlignY = .5f;
 			axis.Foreground = editable ? letterColor : MutedTextColor;
-			axis.Background = Fade(axis.Foreground, 0x1a);
 			axis.Options = editable ? uint32_t(PointerEvents | ScrubHorizontal) : 0u;
 			tree.Add(axis, letter, {}, editable ? Kit::Text("inspector.scrub", "Drag to change") : std::string_view{});
 		}
@@ -368,11 +374,12 @@ namespace Funke::UI::Kit {
 		box.Height = RowHeight - 2;
 		box.AlignY = .5f;
 		box.FontSize = FontSize;
-		box.Padding = letter.empty() ? 10.f : 4.f;
-		box.Radius = letter.empty() ? 3.f : -1.f;
-		box.Background = FieldColor;
+		box.Padding = letter.empty() ? 7.f : 1.f;
+		box.Radius = letter.empty() ? FieldRadius() : -1.f;
+		box.Background = letter.empty() ? FieldColor : k_Clear;
 		box.Foreground = !editable || (p.Mixed & (1u << component)) ? MutedTextColor : TextColor;
 		box.BorderWidth = -1;
+		if (letter.empty()) Outline(box);
 		box.Input = p.Type == PropertyType::Int ? InputType::Number : InputType::Decimal;
 		box.MaxLength = 64;
 		box.Options = editable ? 0u : uint32_t(UI::ReadOnly);
@@ -388,7 +395,7 @@ namespace Funke::UI::Kit {
 		const Key k = RowKey(s, r);
 		const bool editable = !p.ReadOnly && !m_ReadOnly && p.Type != PropertyType::Label;
 		const bool vector = p.Type == PropertyType::Vector2 || p.Type == PropertyType::Vector3 || p.Type == PropertyType::Vector4;
-		const bool stacked = vector && m_ContentWidth > 0 && m_ContentWidth < (p.NameWidth > 0 ? p.NameWidth : LabelWidth) + 32 + Components(p.Type) * FontSize * 5;
+		const bool stacked = vector && m_ContentWidth > 0 && m_ContentWidth < (p.NameWidth > 0 ? p.NameWidth : std::min(m_ContentWidth * .34f, LabelWidth)) + 30 + Components(p.Type) * (18 + FontSize * 2.6f);
 		const float fieldHeight = p.Type == PropertyType::Graph ? RowHeight * 2.5f : RowHeight;
 		const float labelHeight = stacked ? FontSize * 1.4f : RowHeight;
 		Widget row = Make(k, stacked ? Kind::Column : Kind::Row, parent);
@@ -396,15 +403,12 @@ namespace Funke::UI::Kit {
 		row.Gap = stacked ? 2.f : 8.f;
 		row.AlignY = .5f;
 		tree.Add(row);
-		Widget indent = Make(k + 1, Kind::Spacer, k);
-		indent.Width = Indent;
-		if (!stacked && p.NameWidth <= 0) tree.Add(indent);
 		// The label scrubs scalar numbers when dragged sideways.
 		const bool scalar = p.Type == PropertyType::Float || p.Type == PropertyType::Int;
 		Widget label = Make(k + 2, Kind::Text, k);
 		if (p.NameWidth > 0) label.Width = stacked ? 0.f : p.NameWidth;
 		else if (!stacked) {
-			label.WidthPercent = 36;
+			label.WidthPercent = 34;
 			label.MaxWidth = LabelWidth - Indent;
 		}
 		label.Height = labelHeight;
@@ -412,12 +416,12 @@ namespace Funke::UI::Kit {
 		label.FontSize = FontSize;
 		label.Overflow = TextOverflow::Ellipsis;
 		label.Align = TextAlign::Left;
-		label.Foreground = p.ReadOnly || m_ReadOnly ? MutedTextColor : TextColor;
+		label.Foreground = p.ReadOnly || m_ReadOnly ? MutedTextColor : Mix(MutedTextColor, TextColor, .55f);
 		label.Options = scalar && editable ? uint32_t(PointerEvents | ScrubHorizontal) : 0u;
 		tree.Add(label, p.Name, {}, p.Tooltip);
 		Widget editor = Make(k + 3, Kind::Row, k);
 		editor.Height = fieldHeight;
-		editor.Gap = 6;
+		editor.Gap = 4;
 		editor.AlignY = .5f;
 		tree.Add(editor, {}, {}, p.Tooltip);
 		// Keep text selectable and references revealable. Controls whose only action is editing
@@ -437,7 +441,7 @@ namespace Funke::UI::Kit {
 			break;
 		case PropertyType::Bool: {
 			Widget check = Make(k + 5, Kind::Checkbox, k + 3);
-			check.Width = check.Height = std::min(26.f, RowHeight - 10);
+			check.Width = check.Height = std::min(16.f, RowHeight - 6);
 			check.AlignY = .5f;
 			check.Value = p.Values[0] >= .5f ? 1.f : 0.f;
 			check.Accent = AccentColor;
@@ -458,11 +462,11 @@ namespace Funke::UI::Kit {
 			field.Height = RowHeight - 2;
 			field.AlignY = .5f;
 			field.FontSize = FontSize;
-			field.Padding = 10;
+			field.Padding = 7;
 			field.Radius = FieldRadius();
 			field.Background = FieldColor;
 			field.Foreground = !editable || (p.Mixed & 1) ? MutedTextColor : TextColor;
-			field.BorderWidth = -1;
+			Outline(field);
 			field.MaxLength = 4096;
 			field.Options = readOnly;
 			const bool typing = FieldKey(s, r, 0) == m_TypingField;
@@ -512,7 +516,7 @@ namespace Funke::UI::Kit {
 				field.Padding = 0;
 				field.Radius = FieldRadius();
 				field.BorderWidth = -1;
-				field.Background = FieldColor;
+				field.Background = ButtonColor;
 				field.Options = disabled;
 				tree.Add(field, {}, p.Name, p.Tooltip);
 				Widget inner = Make(k + 6, Kind::Row, k + 5);
@@ -532,7 +536,7 @@ namespace Funke::UI::Kit {
 				name.Align = TextAlign::Left;
 				name.Foreground = (p.Mixed & 1) ? MutedTextColor : TextColor;
 				tree.Add(name, (p.Mixed & 1) ? k_Mixed : choice);
-				AddIcon(tree, k + 25, k + 6, Icons::ChevronDown, icon * .85f, TextColor, 2);
+				AddIcon(tree, k + 25, k + 6, Icons::ChevronDown, 11, TextColor, 1.6f);
 				Widget tail = Make(k + 27, Kind::Spacer, k + 6);
 				tail.Width = 2;
 				tree.Add(tail);
@@ -545,7 +549,8 @@ namespace Funke::UI::Kit {
 			drop.Padding = 6;
 			drop.Radius = FieldRadius();
 			drop.Accent = AccentColor;
-			drop.Background = FieldColor;
+			drop.Background = ButtonColor;
+			drop.BorderWidth = -1;
 			drop.Foreground = TextColor;
 			drop.Value = std::max(0.f, std::floor(p.Values[0]));
 			drop.Options = disabled;
@@ -561,11 +566,12 @@ namespace Funke::UI::Kit {
 				pick.Radius = FieldRadius();
 				pick.Padding = 0;
 				pick.BorderWidth = -1;
-				pick.Background = FieldColor;
+				pick.Background = ButtonColor;
 				pick.Options = disabled;
 				tree.Add(pick, {}, p.Name, p.Tooltip);
 				Widget text = Make(k + 24, Kind::Text, pick.Id);
-				text.Align = TextAlign::Center;
+				text.Align = TextAlign::Left;
+				text.Padding = 7;
 				text.AlignY = .5f;
 				text.FontSize = FontSize;
 				text.Foreground = TextColor;
@@ -581,6 +587,7 @@ namespace Funke::UI::Kit {
 			box.Radius = FieldRadius();
 			box.AlignY = .5f;
 			box.Background = FieldColor;
+			Outline(box);
 			box.Options = DropTarget | PointerEvents | readOnly;
 			box.DragGroup = AssetDragGroup;
 			tree.Add(box, {}, p.Name);
@@ -599,9 +606,9 @@ namespace Funke::UI::Kit {
 				content = inner.Id;
 			}
 			Widget lead = Make(k + 26, Kind::Spacer, content);
-			lead.Width = 8;
+			lead.Width = asset && editable ? 1.f : 2.f;
 			tree.Add(lead);
-			AddIcon(tree, k + 7, content, asset ? AssetIcon : EntityIcon, 20, MutedTextColor);
+			AddIcon(tree, k + 7, content, asset ? AssetIcon : EntityIcon, FontSize, MutedTextColor);
 			Widget name = Make(k + 24, Kind::Text, content);
 			name.AlignY = .5f;
 			name.FontSize = FontSize;
@@ -620,7 +627,7 @@ namespace Funke::UI::Kit {
 				pick.Background = k_Clear;
 				const auto label = asset ? Kit::Text("inspector.reveal", "Show in Project") : Kit::Text("inspector.pick", "Pick");
 				tree.Add(pick, {}, label, label);
-				AddIcon(tree, k + 25, pick.Id, PickIcon, 20, MutedTextColor);
+				AddIcon(tree, k + 25, pick.Id, PickIcon, FontSize, MutedTextColor);
 			}
 			break;
 		}
@@ -635,15 +642,15 @@ namespace Funke::UI::Kit {
 			slider.Options = disabled;
 			tree.Add(slider, {}, p.Name);
 			Widget field = Make(FieldKey(s, r, 0), Kind::TextField, k + 3);
-			field.Width = 76;
+			field.Width = 58;
 			field.Height = RowHeight - 2;
 			field.AlignY = .5f;
 			field.FontSize = FontSize;
-			field.Padding = 10;
+			field.Padding = 7;
 			field.Radius = FieldRadius();
 			field.Background = FieldColor;
 			field.Foreground = editable ? TextColor : MutedTextColor;
-			field.BorderWidth = -1;
+			Outline(field);
 			field.Input = InputType::Decimal;
 			field.MaxLength = 32;
 			field.Options = readOnly;
@@ -686,10 +693,11 @@ namespace Funke::UI::Kit {
 			action.Height = RowHeight - 2;
 			action.AlignY = .5f;
 			action.FontSize = FontSize;
-			action.Padding = 12;
+			action.Padding = fullWidth ? 7.f : 10.f;
+			if (fullWidth) action.Align = TextAlign::Left;
 			action.Radius = FieldRadius();
 			action.BorderWidth = -1;
-			action.Background = FieldColor;
+			action.Background = ButtonColor;
 			action.Foreground = TextColor;
 			action.Options = m_ReadOnly || (fullWidth && p.ReadOnly) ? uint32_t(Disabled) : 0u;
 			tree.Add(action, p.ActionLabel, {}, p.ActionTooltip);

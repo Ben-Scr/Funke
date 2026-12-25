@@ -83,6 +83,9 @@ TEST_CASE("Only content reachable from build scenes ships") {
 	CHECK_FALSE(plan.KeepsProjectFile("Textures/Unused.png"));
 	CHECK_FALSE(plan.KeepsProjectFile("Textures/Unused.png.meta"));
 	CHECK_FALSE(plan.KeepsProjectFile("Scenes/Other.scene"));
+	CHECK(plan.KeepsProjectFile("Scenes/Main.lightprobes"));
+	CHECK(plan.KeepsProjectFile("Scenes/Main.lightprobes.meta"));
+	CHECK_FALSE(plan.KeepsProjectFile("Scenes/Other.lightprobes"));
 	CHECK_FALSE(plan.KeepsProjectFile("Scripts/Player.cs"));
 }
 

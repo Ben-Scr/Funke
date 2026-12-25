@@ -35,7 +35,7 @@ namespace Funke::UI::Kit {
 		WarningColor = p.Warning;
 		ErrorColor = p.Error;
 		LineColor = p.Line;
-		FieldColor = p.Surface;
+		FieldColor = p.FieldFill();
 		Notify();
 	}
 
@@ -251,14 +251,19 @@ namespace Funke::UI::Kit {
 		if (EditorLayout) {
 			// The footer is added after the body, so it stays at the bottom of the column.
 			Widget foot = Make(m_First + 52, Kind::Row, m_First);
-			foot.Height = std::round(FontSize * 1.9f);
-			foot.Padding = 10;
+			foot.Height = std::round(FontSize * 1.7f);
+			foot.Padding = 2;
+			foot.Gap = 6;
 			foot.AlignY = .5f;
 			foot.ZIndex = 1;
 			tree.Add(foot);
+			Widget footLead = Make(m_First + 59, Kind::Spacer, m_First + 52);
+			footLead.Width = 2;
+			tree.Add(footLead);
 			Widget count = Make(m_First + 53, Kind::Text, m_First + 52);
 			count.AlignY = .5f;
-			count.FontSize = FontSize * .9f;
+			count.FontSize = FontSize * .92f;
+			count.Align = TextAlign::Left;
 			count.Foreground = MutedTextColor;
 			m_KeyScratch = std::to_string(m_Matches.size());
 			m_KeyScratch += m_Matches.size() == 1 ? " message" : " messages";
@@ -313,23 +318,31 @@ namespace Funke::UI::Kit {
 			const Key line = PartKey(i, 0);
 			Widget content = Make(line, Kind::Row, row.Id);
 			content.WidthPercent = content.HeightPercent = 100;
-			content.Gap = 10;
-			content.Padding = 6;
+			content.Gap = 8;
+			content.Padding = EditorLayout ? 3.f : 6.f;
 			ui.Add(content);
 			const uint32_t color = e.Level == LogLevel::Error ? ErrorColor : e.Level == LogLevel::Warning ? WarningColor : InfoColor;
 			Widget lead = Make(PartKey(i, 7), Kind::Spacer, line);
 			lead.Width = 4;
 			ui.Add(lead);
-			AddIcon(ui, PartKey(i, 1), line, LevelIcons[size_t(e.Level)], EditorLayout ? std::min(RowHeight - 20, FontSize * 1.8f) : std::min(20.f, FontSize + 2),
+			if (EditorLayout) {
+				const Icon glyph = LevelIcons[size_t(e.Level)];
+				Widget icon = MakeIcon(PartKey(i, 1), line, glyph, std::min(RowHeight - 5, std::round(FontSize * 1.7f)), e.Level == LogLevel::Info ? MutedTextColor : color);
+				icon.Height = FontSize * 1.3f + 6;
+				icon.AlignY = 0;
+				icon.Fit = ImageFit::Contain;
+				ui.Add(icon, IconText(glyph));
+			} else AddIcon(ui, PartKey(i, 1), line, LevelIcons[size_t(e.Level)], std::min(20.f, FontSize + 2),
 				e.Level == LogLevel::Info ? MutedTextColor : color);
 			Widget message = Make(PartKey(i, 2), Kind::Text, line);
-			message.Height = EditorLayout ? RowHeight - 6 : RowHeight - 12;
+			message.Height = EditorLayout ? RowHeight - 4 : RowHeight - 12;
 			message.AlignY = .5f;
 			message.FontSize = FontSize;
 			// Rows too short for two lines show one, cut with an ellipsis (the full text is the row's name and tooltip).
 			message.Overflow = RowHeight < FontSize * 2.6f ? TextOverflow::Ellipsis : TextOverflow::Wrap;
 			message.Align = TextAlign::Left;
-			message.Foreground = e.Level == LogLevel::Info ? TextColor : color;
+			// The icon carries the level; colored paragraphs are hard to read.
+			message.Foreground = EditorLayout || e.Level == LogLevel::Info ? TextColor : color;
 			message.Options = ExcludeSemantics;
 			ui.Add(message, e.Message);
 			if (Collapse && e.Count > 1) {
@@ -354,8 +367,8 @@ namespace Funke::UI::Kit {
 				// Source and time sit on the message's first line, the source right-aligned against the time.
 				source.Width = -1;
 				source.MaxWidth = 140;
-				source.Height = RowHeight - 12;
-				source.AlignY = .5f;
+				source.Height = FontSize * 1.3f + 6;
+				source.AlignY = 0;
 				source.Align = TextAlign::Right;
 			}
 			source.FontSize = FontSize * .92f;
@@ -363,11 +376,15 @@ namespace Funke::UI::Kit {
 			source.Align = TextAlign::Left;
 			source.Foreground = MutedTextColor;
 			source.Options = ExcludeSemantics;
-			ui.Add(source, e.Source);
+			// In a narrow panel the message needs the room; the entry's details name the source.
+			if (!EditorLayout || !m_ShortToolbar) ui.Add(source, e.Source);
 			Widget time = Make(PartKey(i, 5), Kind::Text, line);
 			time.Width = EditorLayout ? 58.f : 70.f;
 			time.AlignY = .5f;
-			if (EditorLayout) time.Height = RowHeight - 12;
+			if (EditorLayout) {
+				time.Height = FontSize * 1.3f + 6;
+				time.AlignY = 0;
+			}
 			time.FontSize = FontSize * .92f;
 			time.Align = TextAlign::Right;
 			time.Foreground = MutedTextColor;
@@ -468,12 +485,12 @@ namespace Funke::UI::Kit {
 	}
 
 	void LogList::BuildEditorToolbar(WidgetTree& tree) {
-		const float h = ToolbarHeight - 12;
-		const float radius = m_Round >= 1.5f ? h * .5f : 5 * m_Round;
+		const float h = ToolbarHeight - 10;
+		const float radius = m_Round >= 1.5f ? h * .5f : 4 * m_Round;
 		Widget bar = Make(m_First + 2, Kind::Row, m_First);
 		bar.Height = ToolbarHeight;
-		bar.Padding = 6;
-		bar.Gap = 4;
+		bar.Padding = 5;
+		bar.Gap = 2;
 		bar.AlignY = .5f;
 		tree.Add(bar);
 		// The filter: a field with a magnifier laid over its left end.
@@ -487,6 +504,7 @@ namespace Funke::UI::Kit {
 		box.Gap = 2;
 		box.Radius = radius;
 		box.Background = FieldColor;
+		if (m_Round < 1.5f) { box.BorderWidth = 1; box.BorderColor = LineColor; }
 		tree.Add(box);
 		Widget lead = Make(m_First + 58, Kind::Spacer, m_First + 51);
 		lead.Width = 8;
@@ -534,12 +552,13 @@ namespace Funke::UI::Kit {
 				tree.Add(pad);
 				const uint32_t color = level == LogLevel::Error ? ErrorColor : level == LogLevel::Warning ? WarningColor : InfoColor;
 				const Icon glyph = LevelIcons[size_t(level)];
-				AddIcon(tree, key + 2, key + 1, glyph, FontSize, glyph.Colored ? (shown ? 0xffffffffu : 0xffffff59u) : shown ? color : MutedTextColor);
+				const bool any = shown && m_Counts[size_t(level)];
+				AddIcon(tree, key + 2, key + 1, glyph, FontSize + 2, glyph.Colored ? (any ? 0xffffffffu : 0xffffff59u) : any ? color : MutedTextColor);
 				Widget count = Make(m_First + 40 + Key(level), Kind::Text, key + 1);
 				count.Width = -1;
 				count.AlignY = .5f;
 				count.FontSize = FontSize * .92f;
-				count.Foreground = shown ? TextColor : MutedTextColor;
+				count.Foreground = any ? TextColor : MutedTextColor;
 				count.Options = ExcludeSemantics;
 				const size_t n = m_Counts[size_t(level)];
 				tree.Add(count, n > 999 ? std::string("999+") : std::to_string(n));
@@ -549,7 +568,7 @@ namespace Funke::UI::Kit {
 			}
 			Widget sep = Make(m_First + 50, Kind::Box, m_First + 2);
 			sep.Width = 1;
-			sep.Height = h - 6;
+			sep.Height = h - 8;
 			sep.AlignY = .5f;
 			sep.Background = LineColor;
 			tree.Add(sep);
@@ -610,7 +629,7 @@ namespace Funke::UI::Kit {
 		SelectionColor = Fade(p.Accent, p.IsDark ? 0x38 : 0x2e);
 		SelectedNameColor = Mix(p.Accent, 0x000000ff, p.IsDark ? .25f : .08f);
 		SelectedNameTextColor = p.OnAccent;
-		FieldColor = p.Surface;
+		FieldColor = p.FieldFill();
 		LineColor = p.Line;
 		m_Folders.Apply(p);
 		Notify();
@@ -677,12 +696,13 @@ namespace Funke::UI::Kit {
 	}
 
 	void AssetGrid::BuildEditorHeader(WidgetTree& tree) {
-		const float h = HeaderHeight - 12;
-		const float radius = m_Round >= 1.5f ? h * .5f : 5 * m_Round;
+		const float h = HeaderHeight - 10;
+		const float radius = m_Round >= 1.5f ? h * .5f : 4 * m_Round;
 		// The search field spans the grid.
 		Widget top = Make(m_First + 36, Kind::Row, m_First + 2);
 		top.Height = HeaderHeight;
-		top.Padding = 6;
+		top.Padding = 5;
+		top.Gap = 4;
 		top.AlignY = .5f;
 		tree.Add(top);
 		Widget box = Make(m_First + 39, Kind::Row, m_First + 36);
@@ -692,27 +712,45 @@ namespace Funke::UI::Kit {
 		box.Gap = 2;
 		box.Radius = radius;
 		box.Background = FieldColor;
+		if (m_Round < 1.5f) { box.BorderWidth = 1; box.BorderColor = LineColor; }
 		tree.Add(box);
 		Widget lead = Make(m_First + 40, Kind::Spacer, m_First + 39);
 		lead.Width = 8;
 		tree.Add(lead);
-		Widget glass = MakeIcon(m_First + 35, m_First + 39, SearchIcon, FontSize + 1, MutedTextColor, 2);
+		Widget glass = MakeIcon(m_First + 35, m_First + 39, SearchIcon, FontSize, MutedTextColor, 1.6f);
 		glass.AlignY = .5f;
 		tree.Add(glass, IconText(SearchIcon));
 		Widget search = Make(SearchKey(), Kind::TextField, m_First + 39);
 		search.Height = h;
 		search.AlignY = .5f;
-		search.FontSize = FontSize + 1;
+		search.FontSize = FontSize;
 		search.Padding = 4;
 		search.Background = k_Clear;
 		search.Foreground = TextColor;
 		search.BorderWidth = -1;
 		search.MaxLength = 256;
 		tree.Add(search, m_Search, Kit::Text("assets.search", "Search assets"), Kit::Text("assets.searchHint", "Search assets..."));
-		Widget header = Make(m_First + 3, Kind::Row, m_First + 2);
-		header.Height = h + 2;
-		header.Padding = 1;
-		header.Gap = 2;
+		Widget refresh = Make(RefreshKey(), Kind::Button, m_First + 36);
+		refresh.Width = refresh.Height = h;
+		refresh.AlignY = .5f;
+		refresh.Padding = 0;
+		refresh.Radius = radius;
+		refresh.BorderWidth = -1;
+		refresh.Background = k_Clear;
+		const auto refreshTip = Kit::Text("assets.refresh", "Scan the folder again");
+		tree.Add(refresh, {}, refreshTip, refreshTip);
+		AddIcon(tree, m_First + 45, refresh.Id, RefreshIcon, FontSize, MutedTextColor, 1.6f);
+	}
+
+	// The folder trail, in the footer beside the tile size: one row for "where am I and how big".
+	void AssetGrid::BuildEditorTrail(WidgetTree& tree, Key parent, float width) {
+		const float h = HeaderHeight - 12;
+		const float radius = m_Round >= 1.5f ? h * .5f : 3 * m_Round;
+		Widget header = Make(m_First + 3, Kind::Row, parent);
+		header.Height = h;
+		header.AlignY = .5f;
+		header.Gap = 1;
+		header.Options = ClipChildren;
 		tree.Add(header);
 		m_Crumbs.clear();
 		std::string_view rest = m_Path;
@@ -723,7 +761,7 @@ namespace Funke::UI::Kit {
 			rest.remove_prefix(slash + 1);
 		}
 		const int count = int(m_Crumbs.size());
-		float room = m_PanelWidth - 2 * header.Padding;
+		float room = width;
 		if (count > 1) {
 			Widget back = Make(BackKey(), Kind::Button, header.Id);
 			back.Width = back.Height = h;
@@ -733,7 +771,7 @@ namespace Funke::UI::Kit {
 			back.Padding = 0;
 			const auto tip = Kit::Text("assets.back", "Up one folder");
 			tree.Add(back, {}, tip, tip);
-			AddIcon(tree, m_First + 41, back.Id, Icons::ChevronLeft, FontSize + 1, TextColor);
+			AddIcon(tree, m_First + 41, back.Id, Icons::ChevronLeft, FontSize, MutedTextColor, 1.6f);
 			room -= h + header.Gap;
 		}
 		// If the trail has to lose ancestors, retain the leading chevron for sibling navigation.
@@ -773,12 +811,12 @@ namespace Funke::UI::Kit {
 			crumb.FontSize = FontSize;
 			crumb.BorderWidth = -1;
 			crumb.Background = k_Clear;
-			crumb.Foreground = TextColor;
+			crumb.Foreground = i + 1 == count ? TextColor : MutedTextColor;
 			const auto name = m_Crumbs[size_t(i)];
 			tree.Add(crumb, {}, name, name);
 			Widget label = Make(m_First + 192 + Key(i), Kind::Text, crumb.Id);
 			label.FontSize = FontSize;
-			label.Foreground = TextColor;
+			label.Foreground = crumb.Foreground;
 			label.Overflow = TextOverflow::Ellipsis;
 			label.AlignY = .5f;
 			label.Options = ExcludeSemantics;
@@ -791,45 +829,25 @@ namespace Funke::UI::Kit {
 		line.Height = 1;
 		line.Background = LineColor;
 		tree.Add(line);
-		const float h = HeaderHeight - 14;
+		const float h = HeaderHeight - 12;
 		Widget footer = Make(m_First + 37, Kind::Row, m_First + 2);
 		footer.Height = h + 4;
 		footer.Padding = 2;
-		footer.Gap = 2;
+		footer.Gap = 6;
 		tree.Add(footer);
-		tree.Add(Make(m_First + 5, Kind::Spacer, footer.Id));
-		auto iconButton = [&](Key key, Key glyphKey, Icon glyph, std::string_view tip, bool enabled = true) {
-			Widget b = Make(key, Kind::Button, footer.Id);
-			b.Width = b.Height = h;
-			b.AlignY = .5f;
-			b.Padding = 0;
-			b.Radius = m_Round >= 1.5f ? h * .5f : 5 * m_Round;
-			b.BorderWidth = -1;
-			b.Background = k_Clear;
-			b.Options = enabled ? 0u : uint32_t(Disabled);
-			tree.Add(b, {}, tip, tip);
-			AddIcon(tree, glyphKey, key, glyph, FontSize + 1, enabled ? TextColor : MutedTextColor, 2);
-		};
-		const float available = m_PanelWidth - 2 * footer.Padding - h - 2 * footer.Gap;
-		const bool full = available >= 2 * h + 40 + 3 * footer.Gap + 54;
-		if (full) iconButton(ZoomOutKey(), m_First + 42, Icons::Minus, Kit::Text("assets.zoomOut", "Smaller tiles"), TileSize > MinTile);
+		const float slider = std::clamp(m_PanelWidth * .24f, 48.f, 104.f);
+		BuildEditorTrail(tree, footer.Id, std::max(1.f, m_PanelWidth - slider - 24));
 		Widget zoom = Make(ZoomKey(), Kind::Slider, footer.Id);
-		zoom.Width = std::clamp(available - (full ? 2 * h + 40 + 3 * footer.Gap : 0), 1.f, 104.f);
-		zoom.Height = std::min(20.f, FontSize + 4);
+		zoom.Width = slider;
+		zoom.Height = std::min(14.f, FontSize);
 		zoom.AlignY = .5f;
-		zoom.Accent = AccentColor;
+		zoom.Accent = MutedTextColor;
 		zoom.Value = MaxTile > MinTile ? std::clamp((TileSize - MinTile) / (MaxTile - MinTile), 0.f, 1.f) : 0.f;
-		tree.Add(zoom, {}, Kit::Text("assets.zoom", "Tile size"), Kit::Text("assets.zoomTip", "Thumbnail size"));
-		if (full) iconButton(ZoomInKey(), m_First + 43, Icons::Plus, Kit::Text("assets.zoomIn", "Larger tiles"), TileSize < MaxTile);
-		Widget size = Make(m_First + 44, Kind::Text, footer.Id);
-		size.Width = 40;
-		size.AlignY = .5f;
-		size.FontSize = FontSize * .95f;
-		size.Align = TextAlign::Center;
-		size.Foreground = MutedTextColor;
-		size.Options = ExcludeSemantics;
-		if (full) tree.Add(size, std::to_string(int(std::lround(TileSize))) + " px");
-		iconButton(RefreshKey(), m_First + 45, RefreshIcon, Kit::Text("assets.refresh", "Scan the folder again"));
+		const std::string size = std::string(Kit::Text("assets.zoomTip", "Thumbnail size")) + " (" + std::to_string(int(std::lround(TileSize))) + " px)";
+		tree.Add(zoom, {}, Kit::Text("assets.zoom", "Tile size"), size);
+		Widget tail = Make(m_First + 5, Kind::Spacer, footer.Id);
+		tail.Width = 4;
+		tree.Add(tail);
 	}
 
 	// Keep the zoom preference when the last available column is narrower than one tile.
@@ -911,7 +929,8 @@ namespace Funke::UI::Kit {
 		Refilter();
 		Widget split = Make(m_First, Kind::Split, parent);
 		split.Options = RootOptions(UI::Horizontal);
-		split.Gap = 4;
+		split.Gap = m_Round >= 1.5f ? 4.f : 1.f;
+		split.BorderColor = LineColor;
 		split.Background = Background;
 		tree.Add(split, {}, Kit::Text("assets.name", "Project"));
 		Widget left = Make(m_First + 1, Kind::Stack, m_First);
@@ -919,10 +938,10 @@ namespace Funke::UI::Kit {
 		left.MinWidth = 100;
 		tree.Add(left);
 		// The folder tree follows the grid's text size, so a compact grid gets compact rows.
-		m_Folders.FontSize = FontSize + 1;
-		m_Folders.RowHeight = std::round((FontSize + 1) * 1.9f);
-		m_Folders.IconSize = FontSize + 3;
-		m_Folders.Indent = std::round((FontSize + 1) * 1.2f);
+		m_Folders.FontSize = FontSize;
+		m_Folders.RowHeight = std::round(FontSize * 1.72f);
+		m_Folders.IconSize = FontSize + 1;
+		m_Folders.Indent = std::round(FontSize * .86f);
 		m_Folders.Build(tree, m_First + 1);
 		Widget right = Make(m_First + 2, Kind::Column, m_First);
 		right.Weight = std::max(200.f, m_PanelWidth);
@@ -1054,7 +1073,7 @@ namespace Funke::UI::Kit {
 				tile.Width = width;
 				tile.Height = rowHeight - Gap;
 				tile.Padding = 0;
-				tile.Radius = 9 * m_Round;
+				tile.Radius = 4 * m_Round;
 				tile.BorderWidth = -1;
 				tile.Background = TileColor;
 				tile.Style = CustomSelection;
@@ -1068,7 +1087,7 @@ namespace Funke::UI::Kit {
 					plate.Width = plate.Height = plateSize;
 					plate.AlignX = .5f;
 					plate.Y = (artHeight - plateSize) * .5f;
-					plate.Radius = std::min(10.f, side * .14f) * m_Round;
+					plate.Radius = 4 * m_Round;
 					plate.Background = SelectionColor;
 					plate.Options = ExcludeSemantics;
 					ui.Add(plate);
@@ -1084,8 +1103,8 @@ namespace Funke::UI::Kit {
 					ui.Add(image);
 				} else {
 					const Icon glyph = !item.Glyph.Empty() ? item.Glyph : item.Folder ? Icons::Folder : Icons::File;
-					const uint32_t color = item.IconColor ? item.IconColor : item.Folder ? 0xf0b85aff : MutedTextColor;
-					Widget icon = MakeIcon(key + 1, key, glyph, art, color, std::max(1.5f, art / 24 * 1.4f));
+					const uint32_t color = item.IconColor ? item.IconColor : MutedTextColor;
+					Widget icon = MakeIcon(key + 1, key, glyph, art, color, std::max(1.4f, art / 24));
 					icon.AlignX = .5f;
 					icon.Y = artY;
 					ui.Add(icon, IconText(glyph));
@@ -1112,7 +1131,7 @@ namespace Funke::UI::Kit {
 				label.MaxWidth = std::max(1.f, width - 6);
 				label.Padding = EditorLayout ? 4.f : 0.f;
 				label.Height = LabelHeight();
-				label.Radius = std::min(6.f * m_Round, label.Height * .5f);
+				label.Radius = std::min(3.f * m_Round, label.Height * .5f);
 				if (chosen) label.Background = SelectedNameColor;
 				label.AlignX = .5f;
 				label.AlignY = 1;
@@ -1149,7 +1168,7 @@ namespace Funke::UI::Kit {
 		tree.Add(card);
 
 		const Icon glyph = !item.Glyph.Empty() ? item.Glyph : item.Folder ? Icons::Folder : Icons::File;
-		const auto color = item.IconColor ? item.IconColor : item.Folder ? 0xf0b85aff : MutedTextColor;
+		const auto color = item.IconColor ? item.IconColor : MutedTextColor;
 		Widget art = item.Texture ? Make(card.Id + 1, Kind::Image, card.Id) : MakeIcon(card.Id + 1, card.Id, glyph, 38, color, 2);
 		if (item.Texture) {
 			art.Texture = item.Texture;
@@ -1330,8 +1349,6 @@ namespace Funke::UI::Kit {
 				}
 				return true;
 			}
-			if (e.Id == ZoomOutKey()) { SetZoom(TileSize - 8); return true; }
-			if (e.Id == ZoomInKey()) { SetZoom(TileSize + 8); return true; }
 			if (e.Id == RefreshKey()) { if (RefreshRequested) RefreshRequested(); return true; }
 		}
 		if (e.Id >= CrumbKey(0) && e.Id < CrumbKey(int(m_Crumbs.size())) && e.Type == EventType::Click) {
@@ -1432,6 +1449,7 @@ namespace Funke::UI::Kit {
 		TextColor = p.Text;
 		MutedTextColor = p.MutedText;
 		SelectedColor = p.IsGlass() ? p.Surface : Mix(p.Panel, p.Accent, p.IsDark ? .28f : .18f);
+		AccentTint = p.Accent;
 		SelectedTextColor = p.Text;
 		IconTint = p.MutedText;
 		m_Round = p.Roundness > 0 ? p.Roundness : 1.f;
@@ -1469,8 +1487,8 @@ namespace Funke::UI::Kit {
 			row.Height = RowHeight;
 			row.Padding = 0;
 			row.BorderWidth = -1;
-			row.Radius = (m_Round >= 1.5f ? RowHeight * .5f : 5.f * m_Round);
-			row.Background = selected ? SelectedColor : k_Clear;
+			row.Radius = (m_Round >= 1.5f ? RowHeight * .5f : 4.f * m_Round);
+			row.Background = !selected ? k_Clear : m_Round >= 1.5f ? SelectedColor : Fade(AccentTint, 1);
 			row.Options = selected ? uint32_t(UI::Selected) : 0u;
 			tree.Add(row, {}, item.Title, item.Tooltip);
 			Widget inner = Make(key + 1, Kind::Row, key);
@@ -1479,7 +1497,7 @@ namespace Funke::UI::Kit {
 			inner.AlignY = .5f;
 			tree.Add(inner);
 			Widget lead = Make(key + 2, Kind::Spacer, key + 1);
-			lead.Width = 2;
+			lead.Width = 1;
 			tree.Add(lead);
 			if (!item.Glyph.Empty()) {
 				Widget icon = MakeIcon(key + 3, key + 1, item.Glyph, IconSize, item.IconColor ? item.IconColor : selected ? SelectedTextColor : IconTint);
@@ -1492,7 +1510,6 @@ namespace Funke::UI::Kit {
 			text.Foreground = selected ? SelectedTextColor : TextColor;
 			text.Align = TextAlign::Left;
 			text.Overflow = TextOverflow::Ellipsis;
-			text.Style = selected ? uint32_t(Bold) : 0u;
 			text.Options = ExcludeSemantics;
 			tree.Add(text, item.Title);
 		}

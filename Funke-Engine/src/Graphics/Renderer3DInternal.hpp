@@ -177,6 +177,7 @@ namespace Funke {
 			bool WeightedBlended = false;  // transparent, drawn through WeightedBlendedOit instead of sorted
 			uint8_t LocalTiles = 0;  // bit i: drawn into tile i of the point/spot shadow atlas
 			bool Outlined = false;
+			uint8_t Reflection = 0;  // `@reflection` materials: the scene's index in FrameReflectionGroups
 		};
 
 		// One custom-shaded material drawn this frame.
@@ -288,6 +289,7 @@ namespace Funke {
 			uint32_t InstanceCount = 0;
 			uint32_t FirstInstance = 0;
 			uint32_t FirstIndex = 0;
+			WGPUBindGroup ReflectionGroup = nullptr;  // group 3 of `@reflection` materials
 			bool operator==(const BundleDraw&) const = default;
 		};
 
@@ -320,7 +322,7 @@ namespace Funke {
 		template<class Encoder>
 		static void EncodeBundleDraws(const Encoder& encoder, const BundlePassKey& key, const std::vector<BundleDraw>& draws) {
 			WGPURenderPipeline pipeline = nullptr;
-			WGPUBindGroup frameGroup = nullptr, materialGroup = nullptr;
+			WGPUBindGroup frameGroup = nullptr, materialGroup = nullptr, reflectionGroup = nullptr;
 			WGPUBuffer vertices = nullptr, indices = nullptr;
 			encoder.Vertex(1, key.Instances);
 			for (const BundleDraw& draw : draws) {
@@ -337,6 +339,10 @@ namespace Funke {
 				if (draw.MaterialGroup && materialGroup != draw.MaterialGroup) {
 					encoder.Group(1, draw.MaterialGroup);
 					materialGroup = draw.MaterialGroup;
+				}
+				if (draw.ReflectionGroup && reflectionGroup != draw.ReflectionGroup) {
+					encoder.Group(3, draw.ReflectionGroup);
+					reflectionGroup = draw.ReflectionGroup;
 				}
 				if (vertices != draw.Vertices) {
 					encoder.Vertex(0, draw.Vertices);
@@ -579,29 +585,38 @@ namespace Funke {
 		// sampled or resolved (not a single-sample swap chain); returns whether a pass was encoded.
 		bool CaptureIndirectHistory(wgpu::Device device, wgpu::CommandEncoder& encoder, const WebGPUBackend::CurrentTargetInfo& target);
 
-		// Planar reflection (Renderer3DReflections.cpp): RenderScene draws the scene mirrored at its PlanarReflection into
-		// a target of its own before the meshes; `@reflection` Mesh3D shaders read it through group 3.
-		struct PlanarReflectionFrame {
-			// Scene and image of the reflection rendered for the view RenderScene is drawing; null otherwise.
+		// Planar reflections (Renderer3DReflections.cpp): each scene with a PlanarReflection is drawn mirrored at it into a
+		// target of its own before the view's meshes; the scene's `@reflection` Mesh3D shaders read it through group 3.
+		struct PlanarReflectionSlot {
+			// Scene and image of the reflection rendered for the view being drawn; null otherwise.
 			const Scene* Owner = nullptr;
 			wgpu::TextureView View;
 			float PlaneHeight = 0.0f;
-		} Reflection;
-		FramebufferCache<2> ReflectionTargets;
+			FramebufferCache<2> Targets;
+			wgpu::Buffer UniformBuffer;
+			wgpu::BindGroup Group;
+			WGPUTextureView GroupView = nullptr;
+			int LastFrame = 0;
+		};
+		std::deque<PlanarReflectionSlot> Reflections;
+		// Slots in use for the view being drawn.
+		size_t ReflectionCount = 0;
+		void ClearReflections();
+		// The scene's index in FrameReflectionGroups.
+		uint8_t FindReflection(const Scene& scene) const;
 		wgpu::BindGroupLayout ReflectionLayout;
 		std::unordered_map<uint32_t, wgpu::PipelineLayout> ReflectionPipelineLayouts;
-		wgpu::Buffer ReflectionUniformBuffer, ReflectionDummyUniformBuffer;
+		wgpu::Buffer ReflectionDummyUniformBuffer;
 		wgpu::Sampler ReflectionSampler;
 		wgpu::Texture ReflectionDummy;
 		wgpu::TextureView ReflectionDummyView;
 		// Outline and pick passes, and views without a reflection, bind this: hasReflection() is false.
 		wgpu::BindGroup ReflectionDummyGroup;
-		wgpu::BindGroup ReflectionGroup;
-		WGPUTextureView ReflectionGroupView = nullptr;
 		// Opaque `@reflection` draws, encoded directly after the opaque bundle with groups 2 and 3 bound.
 		std::vector<BundleDraw> ReflectionDraws;
-		// Group 3 of the view RenderMeshes is drawing; null when no frame material reads the reflection.
-		wgpu::BindGroup FrameReflectionGroup;
+		// Group 3 of the view RenderMeshes is drawing: one per slot in use, then the placeholder for scenes without a
+		// reflection. Empty when no frame material reads one.
+		std::vector<wgpu::BindGroup> FrameReflectionGroups;
 		// The mirrored pass keeps its own instance upload and opaque bundle, so neither pass re-uploads or re-records
 		// because of the other.
 		struct ViewDrawHistory {
@@ -630,8 +645,9 @@ namespace Funke {
 		bool InitializeReflections(wgpu::Device device);
 		// Group 0..1 for plain custom shaders, + 2 for `@sceneInputs`, + 2 and 3 for `@reflection`.
 		wgpu::PipelineLayout GetCustomColorPipelineLayout(const ShaderDescription& description, const wgpu::BindGroupLayout& customLayout);
-		// Group 3 of this view: the reflection rendered for scene, or the placeholder. Writes the uniform it reads.
-		wgpu::BindGroup PrepareReflectionGroup(wgpu::Device device, const Scene& scene, uint32_t targetWidth, uint32_t targetHeight);
+		// Fills FrameReflectionGroups and writes the uniforms they read. A mirrored pass only gets the placeholder.
+		void PrepareReflectionGroups(wgpu::Device device, bool mirrored, uint32_t targetWidth, uint32_t targetHeight);
+		wgpu::BindGroup PrepareReflectionGroup(wgpu::Device device, PlanarReflectionSlot& slot, uint32_t targetWidth, uint32_t targetHeight);
 
 		// Screen-space reflections (Renderer3DScreenSpaceReflections.cpp): after the opaque pass, glossy standard-shader
 		// draws run again through fs_ssr, which replaces their sky/environment reflection where a ray over the depth hits.
@@ -707,7 +723,7 @@ namespace Funke {
 		bool FilterEnvironment(wgpu::Device device, wgpu::CommandEncoder& encoder, EnvironmentProbe& probe, uint64_t panoramaGuid);
 
 		// Local reflection probes (Renderer3DReflectionProbes.cpp): each captured ReflectionProbeComponent owns one cube of
-		// an array bound at group 0 binding 12, prefiltered like the environment. Shared by all views of its scene.
+		// an array bound at group 0 binding 12, prefiltered like the environment. Shared by all views that show its scene.
 		struct ReflectionProbeEntry {
 			const Scene* Owner = nullptr;
 			uint64_t SceneId = 0;
@@ -744,7 +760,7 @@ namespace Funke {
 		bool FilterReflectionProbe(wgpu::Device device, uint32_t index);
 
 		// Light probe volumes (Renderer3DLightProbeVolumes.cpp): each LightProbeVolumeComponent in use owns a range of the
-		// probes in LightVolumeBuffer. Shared by all views of its scene.
+		// probes in LightVolumeBuffer. Shared by all views that show its scene.
 		struct LightVolumeEntry {
 			const Scene* Owner = nullptr;
 			uint64_t SceneId = 0;
@@ -759,6 +775,7 @@ namespace Funke {
 			bool Settled = false;            // a full round finished since the grid was placed
 			uint32_t Request = 0;
 			uint64_t LayerMask = 0;
+			float CaptureDistance = 0.0f;
 			uint64_t TextureRevision = 0;
 			size_t MeshCount = 0;
 			int LastFrame = 0;
@@ -794,6 +811,8 @@ namespace Funke {
 		// Draws the opaque DrawItems into both face arrays, once per face of every probe. Returns the draw calls.
 		uint32_t EncodeLightProbeFaces(wgpu::Device device, wgpu::CommandEncoder& encoder, const Renderer3DDetail::FrameUniforms& frame,
 			const wgpu::BindGroup& frameGroup, const wgpu::TextureView& depth, size_t opaqueEnd, LightProbeCapture& capture);
+		// Fills a new entry's probes from the scene's baked file (Renderer3DLightProbeBake.cpp).
+		bool RestoreLightVolume(wgpu::Device device, const LightVolumeEntry& entry, float captureDistance);
 		bool FilterLightProbes(wgpu::Device device, const LightProbeCapture& capture, const Camera3DEnvironment& environment);
 
 		struct CustomMeshEntry {

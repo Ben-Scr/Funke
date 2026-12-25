@@ -1,0 +1,1 @@
+- **Reflection probes on the web:** they now use 256 texels per side like on desktop (4.2 MB for each probe instead of 1 MB), so reflections in a browser are as sharp as in the desktop game. Phones keep 128.

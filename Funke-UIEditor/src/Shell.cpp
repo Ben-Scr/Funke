@@ -91,7 +91,7 @@ namespace Funke::UIEditor {
 		// Menu rows and toolbar buttons draw 16-unit icons, the status bar its font size + 1.
 		constexpr float k_MenuIcon = 16, k_ToolIcon = 16;
 		constexpr const char* k_DefaultLayout =
-			"H(0.18:[Entities|0],0.6:V(0.68:[EditorView,GameView|0],0.32:H(0.5:[Project,Animation,Animator|0],0.5:[Log|0])),0.22:[Inspector|0])";
+			"H(0.18:[Entities|0],0.575:V(0.68:[EditorView,GameView|0],0.32:H(0.55:[Project,Animation,Animator|0],0.45:[Log|0])),0.245:[Inspector|0])";
 
 		enum class ThemeKind : uint8_t { Dark, Light, Liquid };
 		constexpr const char* k_ThemeNames[] = { "dark", "light", "liquid" };
@@ -386,8 +386,8 @@ namespace Funke::UIEditor {
 				auto* native = UI::GetWindow(*window->Doc);
 				if (maximize && !native->IsMaximized()) native->ToggleMaximize();
 				window->Menu.Changed = [this] { Invalidate(); };
-				window->Menu.Menu().RowHeight = 27;
-				window->Menu.Menu().FontSize = 15;
+				window->Menu.Menu().RowHeight = 25;
+				window->Menu.Menu().FontSize = 14;
 				window->Menu.Menu().MenuWidth = 236;
 				if (!m_Dock.IsOpen(key)) m_Dock.Open(key);
 				if (m_Windows.empty()) m_WholeLayout = m_Dock.SaveLayout();
@@ -471,6 +471,7 @@ namespace Funke::UIEditor {
 				auto& tree = window.Tree;
 				auto& panel = *m_Panels.at(key);
 				window.Doc->SetTheme(m_Palette.ToTheme(), m_Palette.Popup, m_Palette.Shadow);
+				window.Doc->SetFlatControls(!m_Palette.IsGlass());
 				UI::SetScaling(*window.Doc, { UI::ScaleMode::Display, m_UiScale });
 				window.Menu.Apply(m_Palette);
 				tree.Clear();
@@ -478,17 +479,23 @@ namespace Funke::UIEditor {
 				root.Background = m_Palette.PanelFill();
 				tree.Add(root);
 				auto bar = MakeWidget(k_ChromeKey, k_RootKey, Kind::Row);
-				bar.Height = 38;
-				bar.Padding = 5;
+				bar.Height = 32;
+				bar.Padding = 4;
 				bar.AlignY = .5f;
+				if (!m_Palette.IsGlass()) bar.Background = m_Palette.Background;
 				tree.Add(bar);
-				tree.Add(MakeLabel(k_TopBarKey, bar.Id, m_Palette.Text, 15), m_Dock.GetPanel(key)->Title);
+				Widget title = MakeLabel(k_TopBarKey, bar.Id, m_Palette.MutedText, 13.5f);
+				title.X = 6;
+				title.AlignY = .5f;
+				tree.Add(title, m_Dock.GetPanel(key)->Title);
 				tree.Add(MakeWidget(k_SearchCommandsKey, bar.Id, Kind::Spacer));
 				auto button = MakeWidget(k_DockBack, bar.Id, Kind::Button);
-				button.Width = 108;
-				button.Height = 28;
-				button.FontSize = 14;
-				button.Radius = 5;
+				button.Width = 88;
+				button.Height = 24;
+				button.FontSize = 13.5f;
+				button.AlignY = .5f;
+				button.BorderWidth = -1;
+				button.Radius = m_Palette.IsPill() ? 12.f : 4.f;
 				button.Background = m_Palette.Surface;
 				button.Foreground = m_Palette.Text;
 				tree.Add(button, "Dock back");
@@ -823,7 +830,7 @@ namespace Funke::UIEditor {
 				BuildTopBar(m_Tree);
 				Widget dockHost = MakeWidget(k_DockHostKey, k_ChromeKey, Kind::Stack);
 				// Glass panels float on the backdrop with room around them; flat themes keep the panels close.
-				dockHost.Padding = m_Palette.IsGlass() ? 8.f : 4.f;
+				dockHost.Padding = m_Palette.IsGlass() ? 8.f : 0.f;
 				m_Tree.Add(dockHost);
 				m_Dock.Build(m_Tree, k_DockHostKey);
 				if (m_Toast.Visible()) BuildHistoryToast(document);
@@ -872,16 +879,16 @@ namespace Funke::UIEditor {
 				m_Palette = palette;
 				PackageInspector::ApplyPalette(palette);
 				m_EditorContext->GetDocument()->SetTheme(palette.ToTheme(), palette.Popup, palette.Shadow);
+				m_EditorContext->GetDocument()->SetFlatControls(!palette.IsGlass());
 				m_Menu.Apply(palette);
+				// The bars around the dock share the tab strips' darker tone, so only panels and their tabs stand out.
+				if (!palette.IsGlass()) m_Menu.Background = palette.Background;
 				m_Commands.Apply(palette);
 				m_Toolbar.Apply(palette);
 				// The play controls sit in the menu bar, as in the editor: no fill of their own.
 				m_Toolbar.Background = 0;
-				if (!palette.IsDark) {
-					m_Toolbar.ButtonColor = 0x303030ffu;
-					m_Toolbar.ActiveColor = 0x375681ffu;
-				}
 				m_Status.Apply(palette);
+				if (!palette.IsGlass()) m_Status.Background = palette.Background;
 				m_Toast.Apply(palette);
 				m_Context.Apply(palette);
 				m_Dock.Apply(palette);
@@ -1205,25 +1212,36 @@ namespace Funke::UIEditor {
 				m_Toolbar.Build(tree, k_TopBarKey);
 				// "Search commands" at the right, as the editor's command palette button.
 				Widget search = MakeWidget(k_SearchCommandsKey, k_TopBarKey, Kind::Button);
-				search.Width = -1;
+				search.Width = 210;
 				search.Height = m_Menu.Height - 12;
 				search.AlignX = 1;
 				search.AlignY = .5f;
-				search.X = -10;
-				search.Padding = 8;
-				search.Radius = p.IsPill() ? search.Height * .5f : 5.f;
-				search.Background = 0x00000001;
-				search.BorderWidth = -1;
+				search.X = -6;
+				search.Padding = 0;
+				search.Radius = p.IsPill() ? search.Height * .5f : 4.f;
+				search.Background = p.IsGlass() ? p.Surface : p.Panel;
+				search.BorderWidth = p.IsPill() ? -1.f : 1.f;
+				search.BorderColor = p.Border;
 				Kit::AddTip(tree, search, {}, "Search commands (Ctrl+K)", "Search commands");
 				Widget row = MakeWidget(k_SearchCommandsRow, k_SearchCommandsKey, Kind::Row);
-				row.Width = -1;
 				row.Gap = 7;
+				row.Padding = 4;
 				row.AlignY = .5f;
 				tree.Add(row);
-				Kit::AddIcon(tree, k_SearchCommandsIcon, k_SearchCommandsRow, Icon("search", 15, Kit::Icons::Search), 15, p.Text);
-				Widget label = MakeLabel(k_SearchCommandsText, k_SearchCommandsRow, p.Text, 14);
+				Widget lead = MakeWidget(14, k_SearchCommandsRow, Kind::Spacer);
+				lead.Width = 1;
+				tree.Add(lead);
+				Kit::AddIcon(tree, k_SearchCommandsIcon, k_SearchCommandsRow, Icon("search", 13, Kit::Icons::Search), 13, p.MutedText);
+				Widget label = MakeLabel(k_SearchCommandsText, k_SearchCommandsRow, p.MutedText, 13);
+				label.Width = 0;
 				label.AlignY = .5f;
 				tree.Add(label, "Search commands");
+				Widget keys = MakeLabel(15, k_SearchCommandsRow, p.MutedText, 12);
+				keys.AlignY = .5f;
+				tree.Add(keys, "Ctrl+K");
+				Widget end = MakeWidget(16, k_SearchCommandsRow, Kind::Spacer);
+				end.Width = 1;
+				tree.Add(end);
 			}
 
 			// For this session only (the uied test hooks); the preferences choose the theme the editor starts with.
@@ -1298,25 +1316,25 @@ namespace Funke::UIEditor {
 			// Editor density: the kit's sizes are made for game canvases, so the shell's chrome uses the tighter rows,
 			// smaller text and slimmer bars of a desktop editor.
 			void ApplyDensity() {
-				// Measured on the editor at 125 %: a 44-unit bar with menus and play controls, 27-unit menu rows.
+				// One bar for menus, play controls and command search; rows in menus match the rows in panels.
 				for (Kit::MenuBar* menu : { &m_Menu, &m_Context.Menu() }) {
-					menu->Height = 44;
-					menu->FontSize = 15;
-					menu->RowHeight = 27;
+					menu->Height = 36;
+					menu->FontSize = 14;
+					menu->RowHeight = 25;
 					menu->MenuWidth = 236;
-					menu->LogoSize = 20;
+					menu->LogoSize = 17;
 				}
-				m_Toolbar.Height = 44;
-				m_Toolbar.ButtonSize = 30;
-				m_Toolbar.ButtonWidth = 41;
-				m_Toolbar.IconSize = 17;
-				m_Toolbar.FilledButtons = true;
+				m_Toolbar.Height = 36;
+				m_Toolbar.ButtonSize = 27;
+				m_Toolbar.ButtonWidth = 38;
+				m_Toolbar.IconSize = 15;
+				m_Toolbar.Gap = 8;
 				m_Toolbar.Width = -1;
 				m_Toolbar.AlignX = .5f;
-				m_Status.Height = 26;
-				m_Status.FontSize = 13.5f;
-				m_Dock.TabHeight = 34;
-				m_Dock.FontSize = 14.5f;
+				m_Status.Height = 23;
+				m_Status.FontSize = 12.5f;
+				m_Dock.TabHeight = 31;
+				m_Dock.FontSize = 13.5f;
 				m_Dock.MaxTitleWidth = 200;
 			}
 
@@ -1476,11 +1494,13 @@ namespace Funke::UIEditor {
 					item.Tooltip = tips[i];
 					item.Enabled = (i == 0 || playing) && !BuildWindows::IsBuilding();
 					item.On = i == 0 ? playing : i == 1 && Context().IsPaused();
-					item.IconColor = 0xffffffffu;
+					// Green says "go"; a pressed key is filled, so its glyph stays plain.
+					item.IconColor = i == 0 && !playing ? m_Palette.Success : m_Palette.Text;
+					item.Group = 1;
 				}
-				// Four separate keys, as the editor's toolbar draws them.
 				Kit::ToolItem& window = m_Toolbar.Items.emplace_back();
-				window.IconColor = 0xffffffffu;
+				window.Group = 2;
+				window.IconColor = m_Palette.Text;
 				window.Glyph = Icon("launch_standalone", k_ToolIcon, Kit::Icons::External);
 				window.Enabled = !BuildWindows::IsBuilding() && ProjectManager::GetCurrentProject();
 				window.Tooltip = BuildWindows::IsBuilding() ? "Launch Standalone (disabled during a build)"
@@ -2518,6 +2538,7 @@ namespace Funke::UIEditor {
 				if (command == "step") { Context().Step(); return true; }
 				if (command == "quit") { Application::RequestQuit(); return true; }
 				if (command == "history.details") { ShowHistoryDetails(); return true; }
+				if (command == "window.commands") { OpenCommandSearch(); return true; }
 				if (command == "app.reload") { ReloadApp(); return true; }
 				if (command == "window.sprite") {
 					const auto& file = Context().SelectedAsset();
@@ -2655,9 +2676,9 @@ namespace Funke::UIEditor {
 					Widget field = MakeWidget(k_DialogField, box.Id, Kind::TextField);
 					field.Height = dialog.Multiline ? 118.f : 34.f;
 					if (dialog.Multiline) { field.Options |= UI::Multiline; field.Overflow = TextOverflow::Wrap; }
-					field.FontSize = 15;
+					field.FontSize = 14;
 					field.Padding = 8;
-					field.Radius = p.IsPill() ? 17.f : 6.f;
+					field.Radius = p.IsPill() ? 17.f : 4.f;
 					field.Background = p.Panel;
 					field.Foreground = p.Text;
 					field.BorderWidth = 1;
@@ -2694,7 +2715,7 @@ namespace Funke::UIEditor {
 					const bool danger = primary && dialog.Destructive;
 					Widget button = MakeWidget(k_DialogButtons + Key(i) * 2, row.Id, Kind::Button);
 					button.Height = row.Height;
-					button.Radius = p.IsPill() ? row.Height * .5f : 6.f;
+					button.Radius = p.IsPill() ? row.Height * .5f : 4.f;
 					button.BorderWidth = -1;
 					uint32_t ink = p.Text;
 					if (danger) {

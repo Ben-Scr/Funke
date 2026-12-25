@@ -63,14 +63,13 @@ namespace Funke::UIEditor {
 		public:
 			explicit HierarchyPanel(ShellHost& host) : Panel(host), m_Tree(k_TreeFirst), m_Search(k_Search) {
 				m_Search.Placeholder = "Search entities...";
-				// Measured on the editor's Entities panel at 125 %: 24-unit rows under a 32-unit search field.
-				m_Search.Height = 32;
-				m_Search.FontSize = 15.5f;
+				m_Search.Height = 24;
+				m_Search.FontSize = 13.5f;
 				m_Tree.DragGroup = k_EntityDragGroup;
 				m_Tree.RowHeight = 24;
-				m_Tree.FontSize = 15.5f;
-				m_Tree.IconSize = 17;
-				m_Tree.Indent = 18;
+				m_Tree.FontSize = 14;
+				m_Tree.IconSize = 15;
+				m_Tree.Indent = 12;
 				// Entities stay inside the scene row: nothing moves above it.
 				m_Tree.CanMove = [](const Kit::TreeNode& node, const Kit::TreeNode* parent, int) {
 					return Header(node.Key) ? !parent : parent != nullptr;
@@ -79,7 +78,6 @@ namespace Funke::UIEditor {
 				m_Tree.RenameOnDoubleClick = false;
 				m_Tree.ClearOnEmptyClick = true;
 				m_Tree.PinRoot = true;
-				m_Tree.CompactGuides = true;
 				m_Tree.Changed = [this] { m_Host.Invalidate(); };
 				m_Search.Changed = [this] { m_Host.Invalidate(); };
 				m_Search.TextChanged = [this](const std::string& text) { m_Tree.SetFilter(text); };
@@ -112,8 +110,8 @@ namespace Funke::UIEditor {
 				const Kit::Palette& palette = m_Host.Palette();
 				Widget column = MakeWidget(k_Column, content, Kind::Column);
 				column.Background = palette.PanelFill();
-				column.Padding = 7;
-				column.Gap = 6;
+				column.Padding = palette.IsGlass() ? 6.f : 0.f;
+				column.Gap = 0;
 				column.Options = PointerEvents;
 				tree.Add(column);
 				auto& context = m_Host.Context();
@@ -129,7 +127,7 @@ namespace Funke::UIEditor {
 					back.Padding = 0;
 					back.BorderWidth = -1;
 					back.Background = 0x00000001;
-					back.Radius = 5;
+					back.Radius = 4;
 					if (preview.Active()) Kit::AddTip(tree, back, {}, "Back", context.IsEditingPrefab() ? "Back to prefab" : "Back to scene");
 					else Kit::AddTip(tree, back, {}, "Back to scene", "Back to scene. Closing Prefab Mode ends its undo history.");
 					Kit::AddIcon(tree, k_BackIcon, k_Back, EditorIcons::Get("arrow_left", 16, Kit::Icons::ChevronLeft), 16, palette.Text);
@@ -148,7 +146,7 @@ namespace Funke::UIEditor {
 					row.Height = m_Tree.RowHeight;
 					row.Background = context.SelectedAsset() == preview.Path ? (palette.Accent & 0xffffff00u) | 90 : 1;
 					row.BorderWidth = -1;
-					row.Radius = 6;
+					row.Radius = 4;
 					row.Padding = 0;
 					tree.Add(row, {}, preview.Name, "Show in Inspector and frame the preview (F)");
 					auto contentRow = MakeWidget(k_PreviewRow + 1, row.Id, Kind::Row);
@@ -165,8 +163,9 @@ namespace Funke::UIEditor {
 					return;
 				}
 				Widget header = MakeWidget(k_Header, k_Column, Kind::Row);
-				header.Height = m_Search.Height;
-				header.Gap = 8;
+				header.Height = m_Search.Height + 10;
+				header.Padding = 5;
+				header.Gap = 4;
 				header.AlignY = .5f;
 				tree.Add(header);
 				m_Search.Build(tree, k_Header);
@@ -175,19 +174,19 @@ namespace Funke::UIEditor {
 				add.Width = add.Height = m_Search.Height;
 				add.AlignY = .5f;
 				add.Background = 0x00000001;
-				add.Radius = palette.IsPill() ? m_Search.Height * .5f : 5;
+				add.Radius = palette.IsPill() ? m_Search.Height * .5f : 4;
 				add.Padding = 0;
 				add.BorderWidth = -1;
 				Kit::AddTip(tree, add, {}, "Create entity", "Create entity");
-				Kit::AddIcon(tree, k_AddIcon, k_Add, EditorIcons::Get("plus", 20, Kit::Icons::Plus), 20, palette.Text);
+				Kit::AddIcon(tree, k_AddIcon, k_Add, EditorIcons::Get("plus", 15, Kit::Icons::Plus), 15, palette.Text);
 				// The tree accepts Project files while its rows keep their own drag group for reparenting.
 				const size_t first = tree.Count();
 				auto* sceneRoot = m_Tree.Find(k_SceneKey);
 				m_Tree.PinRoot = !context.MultipleScenes();
 				m_Tree.RootIsHeader = sceneRoot != nullptr;
 				m_Tree.BoldPinnedRoot = sceneRoot != nullptr;
-				m_Tree.PinnedRootHeight = sceneRoot ? std::round(m_Tree.RowHeight * 1.375f) : 0;
-				m_Tree.PinnedRootFontSize = sceneRoot ? m_Tree.FontSize * 1.08f : 0;
+				m_Tree.PinnedRootHeight = sceneRoot ? std::round(m_Tree.RowHeight * 1.1f) : 0;
+				m_Tree.PinnedRootFontSize = sceneRoot ? m_Tree.FontSize : 0;
 				m_Tree.PinnedRootTooltip = sceneRoot ? SceneHierarchyTooltip(sceneRoot->Label, m_Tree.Count() - 1) : std::string{};
 				if (sceneRoot) {
 					const bool anyHidden = m_Changes.HiddenCount != 0;
@@ -207,15 +206,16 @@ namespace Funke::UIEditor {
 						const bool selected = (widget.Options & UI::Selected) != 0;
 						quietEye = 0;
 						if (Header(node->Key)) {
-							widget.Background = selected ? Kit::Fade(palette.Accent, 0x32) : palette.Surface;
-							widget.BorderColor = selected ? Kit::Fade(palette.Accent, 0xb0) : palette.Border;
-							widget.BorderWidth = 1;
-							widget.Radius = palette.IsPill() ? widget.Height * .5f : 7 * palette.Roundness;
+							// A scene heads its rows as a component heads its fields: the same quiet band, no box.
+							if (!selected) widget.Background = palette.Band();
+							if (palette.IsPill()) widget.Radius = widget.Height * .5f;
 						} else if (!selected && !node->ActionColor && widget.Id != m_HoverRow && widget.Id != m_FocusRow) {
 							quietEye = m_Tree.ActionKey(index);
 						}
 					}
 					// Hide only the glyph. The button keeps its layout, tooltip and keyboard target.
+					// It also gives its room to the name; hovering or focusing the row brings both back.
+					if (quietEye && widget.Id == quietEye) widget.Width = .01f;
 					if (quietEye && widget.Parent == quietEye) widget.Options |= UI::Hidden;
 				}
 				auto& root = nodes.front();
@@ -319,9 +319,9 @@ namespace Funke::UIEditor {
 				if (const float scale = Preferences::Get().HierarchyRowScale / 1.2f; scale != m_RowScale) {
 					m_RowScale = scale;
 					m_Tree.RowHeight = std::round(24 * scale);
-					m_Tree.FontSize = 15.5f * scale;
-					m_Tree.IconSize = std::round(17 * scale);
-					m_Tree.Indent = std::round(18 * scale);
+					m_Tree.FontSize = 14 * scale;
+					m_Tree.IconSize = std::round(15 * scale);
+					m_Tree.Indent = std::round(12 * scale);
 					m_Changes.Invalidate();
 					m_Poll = 0;
 					m_Host.Invalidate();

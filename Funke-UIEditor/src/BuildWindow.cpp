@@ -74,7 +74,7 @@ namespace Funke::UIEditor::BuildWindows {
 		constexpr Key k_Dialog = 200, k_DialogTitle = 201, k_DialogMessage = 202, k_DialogDetail = 203, k_DialogField = 204,
 			k_DialogError = 205, k_DialogButtons = 206, k_DialogFill = 207, k_DialogButton = 210;
 		constexpr Key k_MenuFirst = Key(1) << 24;
-		constexpr float k_TitleBarHeight = 34, k_RowHeight = 30, k_FieldHeight = 26, k_Font = 14, k_LabelWidth = 128;
+		constexpr float k_TitleBarHeight = 34, k_RowHeight = 28, k_FieldHeight = 24, k_Font = 14, k_LabelWidth = 128;
 
 		// Six dots, the editor's drag grip.
 		constexpr Kit::Icon k_GripIcon{ "M0 0M24 24M9 6V6.01M15 6V6.01M9 12V12.01M15 12V12.01M9 18V18.01M15 18V18.01" };
@@ -660,25 +660,14 @@ namespace Funke::UIEditor::BuildWindows {
 				w.Options = UI::ExcludeSemantics;
 				m_Tree.Add(w);
 			}
-			// "── Title ──────" as the editor's SeparatorText. Uses keys [id, id + 4).
+			// A plain title: the card under it already draws the group. Uses keys [id, id + 4).
 			void AddSectionTitle(Key id, Key parent, std::string_view title) {
 				Widget row{ .Id = id, .Parent = parent, .Type = UIKind::Row };
 				row.Height = 24;
 				row.Gap = 8;
 				row.AlignY = .5f;
 				m_Tree.Add(row);
-				Widget lead{ .Id = id + 1, .Parent = id, .Type = UIKind::Box };
-				lead.Width = 16;
-				lead.Height = 1;
-				lead.AlignY = .5f;
-				lead.Background = m_Palette.Line;
-				m_Tree.Add(lead);
-				AddText(id + 2, id, title, m_Palette.MutedText);
-				Widget tail{ .Id = id + 3, .Parent = id, .Type = UIKind::Box };
-				tail.Height = 1;
-				tail.AlignY = .5f;
-				tail.Background = m_Palette.Line;
-				m_Tree.Add(tail);
+				AddText(id + 2, id, title, m_Palette.Text, k_Font, -1, UI::Bold);
 			}
 			// A framed group of rows, as EditorUI::BeginCard.
 			void AddCard(Key id, Key parent, float height = -1) {
@@ -689,7 +678,7 @@ namespace Funke::UIEditor::BuildWindows {
 				card.Radius = 4;
 				card.BorderWidth = 1;
 				card.BorderColor = m_Palette.Line;
-				card.Background = m_Palette.IsGlass() ? Kit::Fade(m_Palette.Panel, 0x20) : m_Palette.Background;
+				card.Background = m_Palette.IsGlass() ? Kit::Fade(m_Palette.Panel, 0x20) : 0x00000001u;
 				m_Tree.Add(card);
 			}
 			// A label column and the row's editor area (id + 2, a Row the caller fills). Uses keys [id, id + 3).
@@ -727,9 +716,10 @@ namespace Funke::UIEditor::BuildWindows {
 				w.Padding = 8;
 				w.Radius = 4;
 				w.AlignY = .5f;
-				w.BorderWidth = -1;
+				w.BorderWidth = m_Palette.IsPill() ? -1.f : 1.f;
+				w.BorderColor = m_Palette.Line;
 				w.MaxLength = 1024;
-				w.Background = m_Palette.Surface;
+				w.Background = m_Palette.FieldFill();
 				w.Foreground = m_Palette.Text;
 				if (!enabled) w.Options |= UI::Disabled;
 				m_Tree.Add(w, text, {}, hint);
@@ -774,6 +764,7 @@ namespace Funke::UIEditor::BuildWindows {
 				m_Scale = scale;
 				m_Theme = palette.ToTheme();
 				m_Document->SetTheme(m_Theme, palette.Popup, palette.Shadow);
+				m_Document->SetFlatControls(!palette.IsGlass());
 				UI::SetScaling(*m_Document, { UI::ScaleMode::Display, scale });
 				m_Menu.Apply(palette);
 				if (UIWindow* window = Native()) {
@@ -928,7 +919,7 @@ namespace Funke::UIEditor::BuildWindows {
 				panel.AlignY = .38f;
 				panel.Padding = 16;
 				panel.Gap = 10;
-				panel.Radius = 8;
+				panel.Radius = 4;
 				panel.BorderWidth = 1;
 				panel.BorderColor = p.Border;
 				panel.Background = p.Popup;
@@ -1190,7 +1181,7 @@ namespace Funke::UIEditor::BuildWindows {
 					m_Tree.Add(inner);
 					if (active) Kit::AddIcon(m_Tree, k_ProfileIcon, k_ProfileInner, PlatformIcon(active->Platform, iconSize), iconSize, p.Text);
 					AddText(k_ProfileText, k_ProfileInner, project->ActiveBuildProfileName.empty() ? "<none>" : project->ActiveBuildProfileName, p.Text, k_Font, 0);
-					Kit::AddIcon(m_Tree, k_ProfileChevron, k_ProfileInner, Kit::Icons::ChevronDown, 14, p.Text, 2);
+					Kit::AddIcon(m_Tree, k_ProfileChevron, k_ProfileInner, Kit::Icons::ChevronDown, 11, p.Text, 1.6f);
 					AddButton(k_Manage, k_RowProfile + 2, "Manage...", false, true, -1, "Open the Build Profiles window.");
 				}
 				if (active) {
@@ -2395,11 +2386,11 @@ namespace Funke::UIEditor::BuildWindows {
 					const bool selected = int(i) == m_Selected, active = IsActive(profile.Name);
 					const Key row = k_ProfileFirst + Key(i) * 16;
 					Widget button{ .Id = row, .Parent = k_ListColumn, .Type = UIKind::Button };
-					button.Height = 34;
-					button.Padding = 8;
+					button.Height = 28;
+					button.Padding = 7;
 					button.Radius = 4;
 					button.BorderWidth = -1;
-					button.Background = selected ? p.Highlight : 0x00000001;
+					button.Background = selected ? p.IsGlass() ? p.Highlight : Kit::Fade(p.Accent, 1) : 0x00000001;
 					if (selected) button.Options |= UI::Selected;
 					m_Tree.Add(button, {}, profile.Name, active ? "Active: builds use this profile" : "Double-click to set active");
 					Part("profile:" + profile.Name, row);
@@ -2433,8 +2424,8 @@ namespace Funke::UIEditor::BuildWindows {
 				inner.AlignY = .5f;
 				inner.Options = UI::ExcludeSemantics;
 				m_Tree.Add(inner);
-				Kit::AddIcon(m_Tree, id + 2, id + 1, open ? Kit::Icons::ChevronDown : Kit::Icons::ChevronRight, 14, p.Text, 2);
-				AddText(id + 3, id + 1, title, p.Text, k_Font, 0);
+				Kit::AddIcon(m_Tree, id + 2, id + 1, open ? Kit::Icons::ChevronDown : Kit::Icons::ChevronRight, 10, p.MutedText, 1.6f);
+				AddText(id + 3, id + 1, title, p.Text, k_Font, 0, UI::Bold);
 				return open;
 			}
 
@@ -2523,7 +2514,7 @@ namespace Funke::UIEditor::BuildWindows {
 				for (size_t start = 0, row = 0; start < platforms.size(); start += size_t(columns), ++row) {
 					const Key line = k_TileRows + Key(row) * 8;
 					Widget r{ .Id = line, .Parent = k_InspectorColumn, .Type = UIKind::Row };
-					r.Height = 56;
+					r.Height = 44;
 					r.Gap = 8;
 					m_Tree.Add(r);
 					for (int c = 0; c < columns; ++c) {
@@ -2538,11 +2529,11 @@ namespace Funke::UIEditor::BuildWindows {
 						const Key tile = k_TileFirst + Key(i) * 16;
 						Widget button{ .Id = tile, .Parent = line, .Type = UIKind::Button };
 						button.Padding = 8;
-						button.Radius = 5;
-						button.Background = chosen ? p.Highlight : p.Surface;
-						button.BorderWidth = chosen ? 1.5f : 1.f;
+						button.Radius = 4;
+						button.Background = p.IsGlass() ? (chosen ? p.Highlight : p.Surface) : chosen ? Kit::Fade(p.Accent, 0x18) : 0x00000001u;
+						button.BorderWidth = 1;
 						button.BorderColor = chosen ? p.Accent : p.Line;
-						if (chosen) button.Options |= UI::Selected;
+						if (chosen) { button.Options |= UI::Selected; button.Style |= UI::CustomSelection; }
 						m_Tree.Add(button, {}, FunkeBuildProfile::PlatformDisplayName(platform),
 							available ? std::string_view() : std::string_view(m_Reasons[platform] = BuildPlatformSupport::UnavailableReason(platform)));
 						Part("tile:" + std::string(FunkeBuildProfile::PlatformToString(platform)), tile);
@@ -2551,14 +2542,14 @@ namespace Funke::UIEditor::BuildWindows {
 						inner.AlignY = .5f;
 						inner.Options = UI::ExcludeSemantics;
 						m_Tree.Add(inner);
-						Kit::AddIcon(m_Tree, tile + 2, tile + 1, PlatformIcon(platform, 34), 34, available ? p.Text : Kit::Fade(p.Text, 0x73));
+						Kit::AddIcon(m_Tree, tile + 2, tile + 1, PlatformIcon(platform, 22), 22, available ? p.Text : Kit::Fade(p.Text, 0x73));
 						Widget text{ .Id = tile + 3, .Parent = tile + 1, .Type = UIKind::Column };
 						text.Height = -1;
-						text.Gap = 3;
+						text.Gap = 0;
 						text.AlignY = .5f;
 						m_Tree.Add(text);
 						AddText(tile + 4, tile + 3, FunkeBuildProfile::PlatformDisplayName(platform), available ? p.Text : p.MutedText, k_Font, 0);
-						if (!available) AddBadge(tile + 5, tile + 3, "Not installed", p.MutedText);
+						if (!available) AddText(tile + 5, tile + 3, "Not installed", Kit::Fade(p.MutedText, 0xb0), 12.5f, 0);
 					}
 				}
 				if (!BuildPlatformSupport::IsAvailable(profile.Platform))

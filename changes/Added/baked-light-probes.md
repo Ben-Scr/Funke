@@ -1,0 +1,1 @@
+- **Light probes can be baked.** The console command `lightprobes.bake` stores the captured light of a scene's Light Probe Volumes in a `.lightprobes` file next to the scene. Builds load it instead of capturing the probes after every scene start, which takes several seconds of rendering; `lightprobes.live` goes back to capturing ([Light probes](Engine-Core/3D.md)).

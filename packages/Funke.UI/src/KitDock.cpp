@@ -260,7 +260,9 @@ namespace Funke::UI::Kit {
 		uint32_t LiftColor = 0;
 		int Landing = 0;
 		float Lift = 0, SettleTime = 0;
-		static constexpr float k_TabGap = 3, k_Lead = 2;
+		static constexpr float k_TabGap = 2, k_Lead = 3;
+		// Room above flat tabs, so a tab belongs to the panel under it and never to the bar above the dock.
+		static constexpr float k_TabInset = 4;
 		Place Origin;
 		std::unordered_map<const Group*, Rect> Bodies;
 		std::unordered_map<Key, std::pair<GroupPtr, int>> Tabs;
@@ -501,6 +503,7 @@ namespace Funke::UI::Kit {
 				split.Options = (b->Horizontal ? uint32_t(UI::Horizontal) : 0u) | (Self.LockSizes || Self.m_ReadOnly ? uint32_t(UI::ReadOnly) : 0u);
 				split.Weight = weight;
 				split.Gap = Self.DividerGap;
+				split.BorderColor = Self.GroupBorder;
 				tree.Add(split);
 				for (size_t i = 0; i < b->Children.size(); ++i) BuildArea(tree, b->Children[i], id, std::max(b->Weights[i], 1e-3f));
 				return;
@@ -511,7 +514,7 @@ namespace Funke::UI::Kit {
 			column.Weight = weight;
 			column.Background = Self.PanelColor;
 			column.Radius = Self.GroupRadius * Self.m_Round;
-			column.BorderWidth = 1;
+			column.BorderWidth = Self.GroupRadius > 0 ? 1.f : -1.f;
 			column.BorderColor = Self.GroupBorder;
 			column.Options = ClipChildren;
 			Self.MakeGlass(column);
@@ -528,7 +531,7 @@ namespace Funke::UI::Kit {
 			const float th = Self.TabHeight;
 			Widget box = Make(ghost, Kind::Box, bar);
 			box.Width = -1;
-			box.Height = pill ? th - 10 : th - 5;
+			box.Height = pill ? th - 8 : th - k_TabInset;
 			box.AlignY = pill ? .5f : 1.f;
 			box.Radius = pill ? box.Height * .5f : Self.TabRadius * Self.m_Round;
 			box.RadiusBottomLeft = box.RadiusBottomRight = pill ? 0.f : -1.f;
@@ -548,7 +551,6 @@ namespace Funke::UI::Kit {
 			Widget left = Make(KF("g", g->Number, "/ghost/l"), Kind::Spacer, line);
 			left.Width = 7;
 			tree.Add(left);
-			AddIcon(tree, KF("g", g->Number, "/ghost/i"), line, panel.Glyph, Self.FontSize, panel.IconColor ? panel.IconColor : Self.TextColor);
 			Widget title = Make(KF("g", g->Number, "/ghost/t"), Kind::Text, line);
 			title.Width = -1;
 			title.MaxWidth = Self.MaxTitleWidth;
@@ -623,7 +625,7 @@ namespace Funke::UI::Kit {
 				Widget button = Make(tab, Kind::Button, bar);
 				// A transparent accent: hovered as a target the tab shows its own border, and dragged off it shows the
 				// torn-off window instead of a ghost. Panels that cannot float keep the ghost.
-				button.Options = (Movable(key) ? uint32_t(Draggable) : 0u) | (target ? uint32_t(DropTarget) : 0u);
+				button.Options = (Movable(key) ? uint32_t(Draggable) : 0u) | (target ? uint32_t(DropTarget) : 0u) | (Self.m_Round < 1.5f ? uint32_t(ClipChildren) : 0u);
 				button.DragGroup = Self.DragGroup;
 				button.Accent = lifted || CanFloat(key) ? k_Quiet : Fade(Self.AccentColor, 1);
 				if (lifted) {
@@ -642,7 +644,7 @@ namespace Funke::UI::Kit {
 				// The others are as tall and sit on the same line, so every title shares one baseline. Pill tabs (round
 				// palettes) float centered in the bar instead, the shown one filled.
 				const bool pill = Self.m_Round >= 1.5f;
-				button.Height = pill ? th - 10 : th - 5;
+				button.Height = pill ? th - 8 : th - k_TabInset;
 				button.AlignY = pill ? .5f : 1.f;
 				button.Radius = pill ? button.Height * .5f : Self.TabRadius * Self.m_Round;
 				button.RadiusBottomLeft = button.RadiusBottomRight = pill ? 0.f : -1.f;
@@ -658,9 +660,10 @@ namespace Funke::UI::Kit {
 				Widget left = Make(KF("t:", key, "/l"), Kind::Spacer, line);
 				left.Width = 7;
 				tree.Add(left);
-				AddIcon(tree, KF("t:", key, "/i"), line, panel.Glyph, Self.FontSize,
+				// Titles alone name a tab; its icon stands in when there is no room for the title.
+				if (iconOnly) AddIcon(tree, KF("t:", key, "/i"), line, panel.Glyph, Self.FontSize,
 					panel.IconColor ? panel.IconColor : active ? Self.TextColor : Self.MutedTextColor);
-				if (!iconOnly) {
+				else {
 					Widget title = Make(KF("t:", key, "/t"), Kind::Text, line);
 					title.Width = narrow ? 0.f : -1.f;
 					title.MaxWidth = Self.MaxTitleWidth;
@@ -678,7 +681,7 @@ namespace Funke::UI::Kit {
 					Widget x = Make(close, Kind::Button, line);
 					x.Width = x.Height = CloseSize();
 					x.AlignY = .5f;
-					x.Radius = Self.m_Round >= 1.5f ? x.Width * .5f : 8.f;
+					x.Radius = Self.m_Round >= 1.5f ? x.Width * .5f : 3.f;
 					x.Padding = 0;
 					x.Background = k_Clear;
 					x.BorderWidth = -1;
@@ -686,11 +689,11 @@ namespace Funke::UI::Kit {
 					(MenuText += ' ') += panel.Title;
 					tree.Add(x, {}, MenuText);
 					Widget glyph = Make(KF("x:", key, "/i"), Kind::Path, close);
-					glyph.Width = glyph.Height = std::min(12.f, th * .28f);
+					glyph.Width = glyph.Height = std::min(9.f, th * .28f);
 					glyph.AlignX = glyph.AlignY = .5f;
 					glyph.Fit = ImageFit::Contain;
-					glyph.BorderWidth = 2;
-					glyph.BorderColor = active ? Self.MutedTextColor : Fade(Self.MutedTextColor, 0xaa);
+					glyph.BorderWidth = 1.4f;
+					glyph.BorderColor = active ? Self.MutedTextColor : Fade(Self.MutedTextColor, 0x90);
 					glyph.Options = ExcludeSemantics;
 					tree.Add(glyph, "M0 0M12 12M2 2L10 10M10 2L2 10");
 				}
@@ -700,11 +703,11 @@ namespace Funke::UI::Kit {
 				// The chosen tab of the group in use carries a highlight line on top.
 				if (active && (focused || lifted)) {
 					Widget accent = Make(KF("t:", key, "/a"), Kind::Box, tab);
-					accent.Height = 2.5f;
+					accent.Height = Self.m_Round >= 1.5f ? 2.5f : 2.f;
 					accent.AlignY = Self.m_Round >= 1.5f ? 1.f : 0.f;
 					accent.AlignX = .5f;
-					accent.WidthPercent = 70;
-					accent.Radius = 1.25f;
+					accent.WidthPercent = Self.m_Round >= 1.5f ? 70.f : 100.f;
+					accent.Radius = Self.m_Round >= 1.5f ? 1.25f : -1.f;
 					accent.Background = Self.HighlightColor;
 					accent.Options = ExcludeSemantics;
 					tree.Add(accent);
@@ -725,7 +728,7 @@ namespace Funke::UI::Kit {
 				const Key more = KF("g", g->Number, "/more");
 				Overflows[more] = g;
 				AddTabOverflow(tree, more, KF("g", g->Number, "/more/row"), KF("g", g->Number, "/more/n"), KF("g", g->Number, "/more/i"),
-					KF("g", g->Number, "/more/end"), bar, g->Hidden.size(), g->Tabs.size(), th - 10, Self.m_Round >= 1.5f ? 0.f : 2.5f,
+					KF("g", g->Number, "/more/end"), bar, g->Hidden.size(), g->Tabs.size(), th - 10, 0.f,
 					Self.m_Round >= 1.5f ? (th - 10) * .5f : Self.TabRadius * Self.m_Round, Self.FontSize, Self.TextColor, Kit::Text("dock.allTabs", "All tabs"));
 			}
 			if (ShowWindowClose(window)) {
@@ -743,7 +746,7 @@ namespace Funke::UI::Kit {
 			}
 			const Key body = KF("g", g->Number, "/body");
 			Widget stack = Make(body, Kind::Stack, frame);
-			stack.Padding = 1;
+			stack.Padding = Self.GroupRadius > 0 || window ? 1.f : 0.f;
 			// While a tab is dragged the whole group takes the drop, so releasing anywhere over it docks where the preview shows.
 			if (!Strip && Self.AllowBodyDrops && !Self.DockOnIconsOnly && !Dragging.empty()) {
 				stack.Options |= DropTarget;
@@ -921,7 +924,9 @@ namespace Funke::UI::Kit {
 			BuildGroup(tree, window->G, column, window);
 			if (!Self.ResizableWindows || Self.LockSizes || Self.m_ReadOnly || dragged) return;
 			// Invisible handles along the edges and corners resize the window.
-			constexpr float edge = 6, corner = 16;
+			constexpr float corner = 16;
+			// Flat tabs start in the window's corner: smaller grips there leave them room to be dragged.
+			const float edge = Self.GroupRadius > 0 ? 6.f : 5.f, top = Self.GroupRadius > 0 ? corner : 10.f;
 			auto handle = [&](std::string_view name, int edges, float w, float h, float ax, float ay) {
 				const Key id = KF("w", n, "/", name);
 				Grips[id] = { window, edges };
@@ -934,8 +939,8 @@ namespace Funke::UI::Kit {
 			handle("r", EdgeRight, edge, 0, 1, 0);
 			handle("t", EdgeTop, 0, edge, 0, 0);
 			handle("b", EdgeBottom, 0, edge, 0, 1);
-			handle("tl", EdgeTop | EdgeLeft, corner, corner, 0, 0);
-			handle("tr", EdgeTop | EdgeRight, corner, corner, 1, 0);
+			handle("tl", EdgeTop | EdgeLeft, top, top, 0, 0);
+			handle("tr", EdgeTop | EdgeRight, top, top, 1, 0);
 			handle("bl", EdgeBottom | EdgeLeft, corner, corner, 0, 1);
 			handle("br", EdgeBottom | EdgeRight, corner + 4, corner + 4, 1, 1);
 		}
@@ -1034,10 +1039,10 @@ namespace Funke::UI::Kit {
 		float Estimate(const std::string& key) const {
 			const Panel& p = Get(key);
 			const float text = std::min(Self.MaxTitleWidth, float(p.Title.size()) * Self.FontSize * .55f);
-			return text + (p.Glyph.Empty() ? 0 : Self.FontSize + 7) + (p.Closable ? 31.f : 14.f) + 7;
+			return text + (p.Closable ? 31.f : 14.f) + 7;
 		}
 
-		float CloseSize() const { return std::min(30.f, Self.TabHeight - 14); }
+		float CloseSize() const { return std::min(30.f, Self.TabHeight - 12); }
 		static float FreeRoom(const WindowPtr& window) { return window ? 24.f : 8.f; }
 
 		// Adapts the tabs to their bar and hides those that would become unreadable, always keeping the chosen one; true
@@ -1057,8 +1062,7 @@ namespace Funke::UI::Kit {
 			for (auto& key : g->Tabs) {
 				const Panel& panel = Get(key);
 				TabSize size;
-				size.Width = std::min(Self.MaxTitleWidth, document.MeasureText(panel.Title, Self.FontSize)) + 4 * spacing
-					+ (panel.Glyph.Empty() ? 0 : Self.FontSize + spacing);
+				size.Width = std::min(Self.MaxTitleWidth, document.MeasureText(panel.Title, Self.FontSize)) + 4 * spacing;
 				// The close button and its gap, less the wider end of a tab without one.
 				if (panel.Closable && !Self.m_ReadOnly) size.Close = CloseSize() + spacing - 5;
 				size.Width += size.Close;
@@ -1175,6 +1179,11 @@ namespace Funke::UI::Kit {
 		ApplyGlass(p);
 		PanelColor = p.Panel;
 		// On glass the tab bar is clear, so the tabs sit on the group's glass.
+		// Flat themes dock panels edge to edge with one seam between them; glass keeps rounded, separate sheets.
+		GroupRadius = p.IsGlass() ? 10.f : 0.f;
+		TabRadius = p.IsGlass() ? 7.f : 4.f;
+		WindowRadius = p.IsGlass() ? 12.f : 6.f;
+		DividerGap = p.IsGlass() ? 6.f : 1.f;
 		TabBarColor = p.IsGlass() ? 0u : p.Background;
 		ActiveTabColor = p.IsPill() ? p.Highlight : 0u;
 		// Glass highlights are translucent white. Use the popup tint to cover the tabs sliding underneath.
@@ -1184,7 +1193,7 @@ namespace Funke::UI::Kit {
 		MutedTextColor = p.MutedText;
 		AccentColor = p.Accent;
 		HighlightColor = p.Accent;
-		GroupBorder = p.Line;
+		GroupBorder = p.IsGlass() ? p.Line : p.Seam;
 		WindowBorder = p.Border;
 		WindowShadow = p.IsDark ? 0x000000a0u : p.Shadow;
 		DropZoneColor = p.IsGlass() ? Fade(p.Popup, 0x78) : Fade(p.Panel, 0xf2);

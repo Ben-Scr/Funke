@@ -298,7 +298,6 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
 		const auto drawSurfaces = [this, format = target.ColorFormat, samples = target.SampleCount](const wgpu::RenderPassEncoder& pass) {
 			pass.SetBindGroup(2, SceneInputGroup);
-			if (FrameReflectionGroup) pass.SetBindGroup(3, FrameReflectionGroup);
 			GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() },
 				{ InstanceBuffer.Get(), format, k_DepthFormat, samples }, SceneInputDraws);
 		};
@@ -316,6 +315,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		colorAttachment.depthSlice = wgpu::kDepthSliceUndefined;
 		wgpu::RenderPassDepthStencilAttachment depthAttachment{};
 		depthAttachment.view = depthView;
+		// Ignored without a clear, but browsers reject the non-finite default.
+		depthAttachment.depthClearValue = 1.0f;
 		if (sceneDepth && !SceneInputWritesDepth) {
 			depthAttachment.depthReadOnly = true;
 			depthAttachment.stencilReadOnly = true;

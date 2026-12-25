@@ -97,9 +97,12 @@ namespace {
 			RenderApi::SetClearColor(Color(0, 0, 0, 1));
 			RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
 			Renderer->ResetViewFrame(true);
-			if (sharedView) Renderer->BeginView([&](const std::function<void(Scene&)>& draw) { for (Scene* scene : scenes) draw(*scene); }, scenes.front());
-			for (Scene* scene : scenes) Renderer->RenderScene(*scene, view);
-			Renderer->EndView();
+			if (sharedView) {
+				Renderer->BeginView([&](const std::function<void(Scene&)>& draw) { for (Scene* scene : scenes) draw(*scene); }, scenes.front());
+				Renderer->RenderScenes(view);
+				Renderer->EndView();
+			}
+			else for (Scene* scene : scenes) Renderer->RenderScene(*scene, view);
 			const bool read = Target->ReadPixelsRGBA8(pixels);
 			RenderApi::BindDefaultFramebuffer();
 			return read;

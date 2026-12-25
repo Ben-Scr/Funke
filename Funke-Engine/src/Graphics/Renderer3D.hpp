@@ -158,30 +158,40 @@ namespace Funke {
 		void SetSkipBeginFrameRender(bool skip) { m_SkipBeginFrameRender = skip; }
 
 		// Fills the bound target with the view's procedural sky when its background is Skybox; the sun disc follows
-		// the main DirectionalLight of lightScene. Call after the clear and before RenderScene.
+		// the main DirectionalLight of lightScene. Call after the clear and before RenderScenes.
 		void RenderSky(const Camera3DView& view, Scene* lightScene);
 		// The scenes one view draws share their lights, sun and shadow casters; without this a scene is lit by its own
 		// only. The first DirectionalLight is the main one, looked for in cameraScene first, then in load order. Call
-		// before the view's RenderSky and EndView after its last RenderScene: the scenes must stay loaded in between.
+		// before the view's RenderSky and EndView after RenderScenes: the scenes must stay loaded in between.
 		void BeginView(const SceneProvider& scenes, Scene* cameraScene);
 		void EndView();
 		void RenderWorldUI(Scene& scene, const Camera3DView& view);
-		// Meshes, then particles. Under RenderApi's PolygonMode::Wireframe: black mesh edges only (editor Triangle/Mixed).
+		// Draws every scene given to BeginView as one: the opaque meshes of all of them, then their transparent meshes
+		// sorted together, then their particles. Under RenderApi's PolygonMode::Wireframe: black mesh edges only (editor
+		// Triangle/Mixed).
+		void RenderScenes(const Camera3DView& view);
+		// One scene alone, for previews and thumbnails. Scenes of one view drawn one by one would cover each other's
+		// transparent meshes and particles.
 		void RenderScene(Scene& scene, const Camera3DView& view);
 
 		// Uploads the meshes, textures and material groups of root's MeshRenderers and SkinnedMeshRenderers (descendants
 		// and disabled entities included) and compiles their shaders and color/shadow pipelines for the targets the
-		// scene's next few RenderScene calls draw into. A null root warms every renderer of the scene. Returns the number
+		// scene is next drawn into. A null root warms every renderer of the scene. Returns the number
 		// of renderers queued. When a request finishes, its cost (pipelines, shader programs, milliseconds) and any shader
 		// that did not compile and draws as the fallback are logged; the work is also the "Renderer3D.Prewarm" loading phase.
 		size_t Prewarm(Scene& scene, EntityHandle root);
+
+		// Baked light probes (Renderer3DLightProbeBake.cpp). Live: ignores the baked files from now on and captures all volumes
+		// again. Bake writes the settled result next to the scene file and returns what it did or why it could not.
+		void CaptureLightProbesLive();
+		std::string BakeLightProbes();
 		// Render and compute pipelines created by any Renderer3D so far.
 		static size_t GetPipelineCreationCount();
 
 		// Editor View picking of meshes whose material shader has fn vertex, which bounds picking can only approximate.
-		// Arms a pick at ndc for the next RenderScene of `scene` (a filled, lit view): it draws those meshes once more,
+		// Arms a pick at ndc for the next time `scene` is drawn (a filled, lit view): it draws those meshes once more,
 		// for the target pixel under ndc only, through their own vertex and fragment stages, and copies depth and alpha
-		// back. Nothing ever waits for the GPU; poll after the frame's RenderScene calls until Ready or Failed.
+		// back. Nothing ever waits for the GPU; poll after the frame's views are drawn until Ready or Failed.
 		// A new request replaces one still in flight.
 		void RequestSurfacePick(const Scene& scene, const glm::vec2& ndc);
 		SurfacePickStatus PollSurfacePick(SurfacePickResult& outResult);
@@ -251,11 +261,13 @@ namespace Funke {
 			// Light probe volume captures: `view` is a box around everything the probes see, drawn once per probe face.
 			LightProbeCapture* Probes = nullptr;
 		};
-		void RenderMeshes(Scene& scene, const Camera3DView& view, const MirrorPass* mirror = nullptr);
+		void DrawScenes(std::span<Scene* const> scenes, const Camera3DView& view);
+		void RenderMeshes(std::span<Scene* const> scenes, const Camera3DView& view, const MirrorPass* mirror = nullptr);
 		// A custom shader samples sun shadows, maybe outside the view.
 		bool SunShadowReadAnywhere() const;
 		// The view's scenes when scene is one of them, else scene alone.
 		std::span<Scene* const> GetLightScenes(Scene& scene);
+		void RenderPlanarReflections(std::span<Scene* const> scenes, const Camera3DView& view);
 		void RenderPlanarReflection(Scene& scene, const Camera3DView& view);
 		// Traces the view's fog over the drawn depth; EndPostProcess lays it over the image (Renderer3DVolumetricFog.cpp).
 		struct VolumetricFogInput;
@@ -263,11 +275,11 @@ namespace Funke {
 		// Returns the image with fog, or source when there is none.
 		const Framebuffer* CompositeVolumetricFog(const Framebuffer& source);
 		// Captures probes that are due and fills this view's probe list (Renderer3DReflectionProbes.cpp).
-		void UpdateReflectionProbes(Scene& scene, const Camera3DView& view);
+		void UpdateReflectionProbes(std::span<Scene* const> scenes, const Camera3DView& view);
 		// Captures light probes that are due and lists this view's volumes (Renderer3DLightProbeVolumes.cpp).
-		void UpdateLightProbeVolumes(Scene& scene, const Camera3DView& view);
+		void UpdateLightProbeVolumes(std::span<Scene* const> scenes, const Camera3DView& view);
 		void CaptureReflectionProbeFace(Scene& scene, const Camera3DView& view, const glm::dvec3& position, uint64_t layerMask, int face);
-		void RenderParticles(Scene& scene, const Camera3DView& view);
+		void RenderParticles(std::span<Scene* const> scenes, const Camera3DView& view);
 		struct SurfacePickFrame;
 		void RecordSurfacePick(const SurfacePickFrame& source);
 		void RunPrewarms(Scene& scene);
@@ -288,12 +300,6 @@ namespace Funke {
 
 		std::vector<Scene*> m_ViewScenes;
 		Scene* m_SoloScene = nullptr;
-		// The first scene of a view draws the shadow maps with every scene's casters; the others sample them.
-		struct ViewShadows {
-			bool Drawn = false;
-			bool Sun = false;
-			bool Local = false;
-		} m_ViewShadows;
 
 		std::unique_ptr<GpuState> m_Gpu;
 		std::unique_ptr<PostProcessState> m_PostProcess;

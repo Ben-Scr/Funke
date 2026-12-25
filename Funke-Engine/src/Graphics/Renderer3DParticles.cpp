@@ -34,12 +34,16 @@ namespace Funke {
 		}
 	}
 
-	void Renderer3D::RenderParticles(Scene& scene, const Camera3DView& view) {
+	void Renderer3D::RenderParticles(std::span<Scene* const> scenes, const Camera3DView& view) {
 		GpuState& gpu = *m_Gpu;
 		if (!gpu.ParticleModule) return;
-		const entt::registry& registry = scene.GetRegistry();
-		const auto systems = registry.view<const ParticleSystem3DComponent>(entt::exclude<DisabledTag>);
-		if (systems.begin() == systems.end()) return;
+		const auto systemsOf = [](Scene& scene) {
+			return std::as_const(scene.GetRegistry()).view<const ParticleSystem3DComponent>(entt::exclude<DisabledTag>);
+		};
+		if (std::none_of(scenes.begin(), scenes.end(), [&](Scene* scene) {
+			const auto systems = systemsOf(*scene);
+			return systems.begin() != systems.end();
+		})) return;
 		if (gpu.ParticleSubmitSerial == WebGPUBackend::GetFrameSubmitSerial()) WebGPUBackend::FlushCommands();
 		FUNKE_PROFILE_SCOPE("Renderer3D.Particles");
 
@@ -62,14 +66,13 @@ namespace Funke {
 		};
 		size_t jobCount = 0, cpuParticles = 0;
 		if (gpu.ParticleCompute) gpu.ParticleCompute->Begin();
-		for (EntityHandle entity : systems) {
-			const auto& system = systems.get<const ParticleSystem3DComponent>(entity);
+		const auto collect = [&](const entt::registry& registry, EntityHandle entity, const ParticleSystem3DComponent& system) {
 			const bool simulatedOnGpu = system.GetGpuSpan() != 0 && gpu.ParticleCompute;
 			// Hidden systems keep moving.
-			if (gpu.ParticleCompute && !system.GetGpuSteps().empty() && !gpu.ParticleCompute->Advance(system)) continue;
-			if (EditorVisibility::IsHidden(registry, entity)) continue;
+			if (gpu.ParticleCompute && !system.GetGpuSteps().empty() && !gpu.ParticleCompute->Advance(system)) return;
+			if (EditorVisibility::IsHidden(registry, entity)) return;
 			const auto particles = system.GetParticles();
-			if (particles.empty() && !simulatedOnGpu) continue;
+			if (particles.empty() && !simulatedOnGpu) return;
 
 			const auto* transform = registry.try_get<Transform3DComponent>(entity);
 			glm::dmat4 preciseEmitter = transform ? Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity) : glm::dmat4(1.0);
@@ -81,9 +84,9 @@ namespace Funke {
 			float meshRadius = 0;
 			if (system.RenderMode == ParticleRenderMode3D::Mesh) {
 				const auto* asset = MeshLibrary::Get(system.ParticleMesh);
-				if (!asset) continue;
+				if (!asset) return;
 				mesh = gpu.ResolveCustomMesh(device, system.ParticleMesh, *asset, false);
-				if (!mesh) continue;
+				if (!mesh) return;
 				meshRadius = glm::length(glm::max(glm::abs(asset->BoundsMin), glm::abs(asset->BoundsMax)));
 			}
 			ParticleBatch batch{ 0, 0, {}, system.BlendMode, 0.0f };
@@ -105,13 +108,13 @@ namespace Funke {
 				std::copy(std::begin(frustum.Planes), std::end(frustum.Planes), gpuView.Planes.begin());
 				gpuView.Look = { mesh || TextureManager::IsValid(batch.Texture) ? 0.0f : 1.0f, batch.Soft ? system.SoftFadeDistance : 0.0f, batch.Lit ? 1.0f : 0.0f, 0.0f };
 				gpuView.Flags.x = (local ? GpuParticles::View::Local : 0u) | (stretch ? GpuParticles::View::Stretch : 0u);
-				if (!gpu.ParticleCompute->Show(system, gpuView, batch.IndexCount, batch.Gpu)) continue;
+				if (!gpu.ParticleCompute->Show(system, gpuView, batch.IndexCount, batch.Gpu)) return;
 				batch.Count = static_cast<uint32_t>(system.GetParticleCount());
 				// The particles' own distances stay on the GPU; the emitter stands in for them against other systems.
 				const glm::vec3 toCamera = glm::vec3(emitterWorld[3]) - cameraPosition;
 				batch.ViewDistanceSq = glm::dot(toCamera, toCamera);
 				gpu.ParticleBatches.push_back(batch);
-				continue;
+				return;
 			}
 			if (jobCount == gpu.ParticleJobs.size()) gpu.ParticleJobs.emplace_back();
 			GpuState::ParticleJob& job = gpu.ParticleJobs[jobCount++];
@@ -121,6 +124,10 @@ namespace Funke {
 			job.Batch = gpu.ParticleBatches.size();
 			gpu.ParticleBatches.push_back(batch);
 			cpuParticles += particles.size();
+		};
+		for (Scene* scene : scenes) {
+			const auto systems = systemsOf(*scene);
+			for (EntityHandle entity : systems) collect(scene->GetRegistry(), entity, systems.get<const ParticleSystem3DComponent>(entity));
 		}
 
 		const std::span<GpuState::ParticleJob> jobs(gpu.ParticleJobs.data(), jobCount);
@@ -250,7 +257,7 @@ namespace Funke {
 			ParticleFxUniforms fx{};
 			uint32_t lightCount = 0;
 			if (anyLit) {
-				const SceneLighting lighting = CollectLights(GetLightScenes(scene), cameraPosition, frustum, m_Settings.MaxLights, origin);
+				const SceneLighting lighting = CollectLights(GetLightScenes(*scenes.front()), cameraPosition, frustum, m_Settings.MaxLights, origin);
 				lightCount = static_cast<uint32_t>(std::min<size_t>(lighting.Selected.size(), Lighting3D::k_MaxLights));
 				for (uint32_t i = 0; i < lightCount; ++i) {
 					const Lighting3D::LightCandidate& light = lighting.Selected[i];

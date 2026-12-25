@@ -102,18 +102,22 @@ namespace Funke::UI::Kit {
 		PanX = x - (x - PanX) * next / Zoom;
 		PanY = y - (y - PanY) * next / Zoom;
 		Zoom = next;
+		m_Fitted = false;
 		Notify();
 	}
 
 	void NodeGraph::Pan(float dx, float dy) {
 		PanX += dx;
 		PanY += dy;
+		m_Fitted = false;
 		Notify();
 	}
 
 	void NodeGraph::FrameAll(float margin) {
 		if (m_Width < 50 || m_Height < 50) { m_PendingFrame = true; m_PendingMargin = margin; return; }
 		m_PendingFrame = false;
+		m_PendingMargin = margin;
+		m_Fitted = !Nodes.empty();
 		if (Nodes.empty()) {
 			Zoom = 1;
 			PanX = m_Width * .5f;
@@ -259,7 +263,9 @@ namespace Funke::UI::Kit {
 		tree.Add(canvas);
 		const float width = std::max(m_Width, 1.f), height = std::max(m_Height, 1.f), z = Zoom;
 
-		if (ShowGrid && GridSize * z >= 5) {
+		// Lines closer than this read as a texture behind the nodes: zoomed out, only the major ones stay.
+		constexpr float minorStep = 14;
+		if (ShowGrid && GridSize * z * 4 >= minorStep) {
 			// Minor lines every GridSize, major ones every fourth, moving with the pan.
 			std::string minor, major;
 			const float step = GridSize * z;
@@ -267,7 +273,9 @@ namespace Funke::UI::Kit {
 				const float first = std::ceil(-pan / step);
 				for (float k = first; pan + k * step <= extent; k += 1) {
 					const float at = pan + k * step;
-					std::string& out = std::fmod(std::abs(k), 4.f) < .5f ? major : minor;
+					const bool isMajor = std::fmod(std::abs(k), 4.f) < .5f;
+					if (!isMajor && step < minorStep) continue;
+					std::string& out = isMajor ? major : minor;
 					if (vertical) { AppendPathPoint(out, 'M', at, 0); AppendPathPoint(out, 'L', at, across); }
 					else { AppendPathPoint(out, 'M', 0, at); AppendPathPoint(out, 'L', across, at); }
 				}
@@ -382,7 +390,8 @@ namespace Funke::UI::Kit {
 			tree.Add(column);
 			Widget title = GraphLabel(key + 3, key + 2, n.TextColor ? n.TextColor : TextColor, FontSize * textZoom);
 			tree.Add(title, n.Title);
-			if (!n.Subtitle.empty()) {
+			// A node too low for two lines keeps its name whole.
+			if (!n.Subtitle.empty() && h >= FontSize * textZoom * 2.6f) {
 				Widget subtitle = GraphLabel(key + 4, key + 2, MutedTextColor, FontSize * .82f * textZoom);
 				tree.Add(subtitle, n.Subtitle);
 			}
@@ -464,7 +473,7 @@ namespace Funke::UI::Kit {
 		}
 
 		if (ShowZoomButtons) {
-			const float size = std::round(FontSize * 1.9f);
+			const float size = std::round(FontSize * 1.7f);
 			Widget bar = Make(m_First + k_ZoomBar, Kind::Row, m_First);
 			bar.Width = -1;
 			bar.Height = size + 6;
@@ -474,7 +483,7 @@ namespace Funke::UI::Kit {
 			bar.Y = -10;
 			bar.Padding = 3;
 			bar.Gap = 2;
-			bar.Radius = m_Round >= 1.5f ? (size + 6) * .5f : 6 * m_Round;
+			bar.Radius = m_Round >= 1.5f ? (size + 6) * .5f : 5 * m_Round;
 			bar.Background = ButtonColor;
 			bar.BorderWidth = 1;
 			bar.BorderColor = BorderColor;
@@ -513,6 +522,8 @@ namespace Funke::UI::Kit {
 		if (std::abs(b.Width - m_Width) > .5f || std::abs(b.Height - m_Height) > .5f) {
 			m_Width = b.Width;
 			m_Height = b.Height;
+			// A framed graph stays framed as the panel changes size, until the user pans or zooms.
+			if (m_Fitted) m_PendingFrame = true;
 			Notify();
 		}
 		if (m_PendingFrame && m_Width >= 50 && m_Height >= 50) FrameAll(m_PendingMargin);

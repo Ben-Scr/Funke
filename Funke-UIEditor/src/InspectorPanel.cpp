@@ -208,10 +208,10 @@ namespace Funke::UIEditor {
 			explicit InspectorPanel(ShellHost& host) : Panel(host), m_Grid(k_GridFirst, Kit::PropertyGrid::Capacity::Large) {
 				m_Grid.Changed = [this] { m_Host.Invalidate(); };
 				m_Grid.LabelWidth = 150;
-				m_Grid.RowHeight = 31;
-				m_Grid.FontSize = 15;
-				m_Grid.HeaderHeight = 32;
-				m_Grid.BoldHeaders = false;
+				m_Grid.RowHeight = 25;
+				m_Grid.FontSize = 14;
+				m_Grid.HeaderHeight = 28;
+				m_Grid.BoldHeaders = true;
 				m_Grid.SectionMoved = [this](int s, int target) { MoveSection(s, target); };
 				m_Grid.SectionToggled = [this](int s, bool on) {
 					if (auto* scene = SystemScene(s)) {
@@ -321,7 +321,7 @@ namespace Funke::UIEditor {
 						if (m_Asset.Kind == AssetKind::Texture) {
 							auto open = MakeWidget(k_OpenSprite, k_Column, Kind::Button);
 							open.Height = 30;
-							open.Radius = 6;
+							open.Radius = 4;
 							open.FontSize = 14.5f;
 							open.Background = palette.Surface;
 							open.Foreground = palette.Text;
@@ -359,22 +359,22 @@ namespace Funke::UIEditor {
 				auto& registry = scene->GetRegistry();
 				// The editor's entity header: type icon, enabled tick, the name across, and the options button.
 				Widget header = MakeWidget(k_Header, k_Column, Kind::Row);
-				const float fieldHeight = 30;
-				header.Height = fieldHeight + 16;
-				header.Padding = 8;
-				header.Gap = 9;
+				const float fieldHeight = 24;
+				header.Height = fieldHeight + 12;
+				header.Padding = 6;
+				header.Gap = 7;
 				header.AlignY = .5f;
 				header.Background = palette.PanelFill();
 				tree.Add(header);
 				Widget iconBox = MakeWidget(k_TypeIconBox, k_Header, Kind::Stack);
-				iconBox.Width = iconBox.Height = 20;
+				iconBox.Width = iconBox.Height = 18;
 				iconBox.AlignY = .5f;
 				tree.Add(iconBox);
 				uint32_t iconColor = 0;
-				const Kit::Icon typeIcon = EntityIcon(*scene, selected, palette, iconColor, 20);
-				Kit::AddIcon(tree, k_TypeIcon, k_TypeIconBox, typeIcon, 20, iconColor ? iconColor : palette.Text);
+				const Kit::Icon typeIcon = EntityIcon(*scene, selected, palette, iconColor, 17);
+				Kit::AddIcon(tree, k_TypeIcon, k_TypeIconBox, typeIcon, 17, iconColor ? iconColor : palette.Text);
 				Widget enabled = MakeWidget(k_Enabled, k_Header, Kind::Checkbox);
-				enabled.Width = enabled.Height = 20;
+				enabled.Width = enabled.Height = 16;
 				enabled.AlignY = .5f;
 				enabled.Value = registry.any_of<DisabledTag>(selected) ? 0.f : 1.f;
 				Kit::AddTip(tree, enabled, {}, "Enabled", "Entity enabled");
@@ -385,8 +385,10 @@ namespace Funke::UIEditor {
 				name.FontSize = m_Grid.FontSize;
 				name.Background = m_Grid.FieldColor;
 				name.Foreground = palette.Text;
-				name.Radius = palette.IsPill() ? fieldHeight * .5f : 4;
-				name.Padding = 9;
+				name.Radius = palette.IsPill() ? fieldHeight * .5f : 3;
+				name.Padding = 7;
+				name.BorderWidth = palette.IsPill() ? -1.f : 1.f;
+				name.BorderColor = palette.Line;
 				const bool editingName = m_Host.Context().GetDocument()->FocusedField() == k_Name;
 				const auto shared = SharedName(*scene, m_Host.Context().GetSelectedEntities());
 				if (!shared && !editingName) name.Foreground = palette.MutedText;
@@ -403,7 +405,7 @@ namespace Funke::UIEditor {
 				options.Padding = 0;
 				options.BorderWidth = -1;
 				Kit::AddTip(tree, options, {}, "Entity options", "Entity options");
-				Kit::AddIcon(tree, k_OptionsIcon, k_Options, EditorIcons::Get("settings", 18, Kit::Icons::Gear), 18, palette.Text);
+				Kit::AddIcon(tree, k_OptionsIcon, k_Options, EditorIcons::Get("settings", 15, Kit::Icons::Gear), 15, palette.MutedText);
 				if (selectedCount > 1) {
 					auto summary = MakeLabel(k_SelectionSummary, k_Column, palette.MutedText, 13.5f);
 					summary.Width = 0;
@@ -499,7 +501,7 @@ namespace Funke::UIEditor {
 				const size_t first = tree.Count();
 				m_Groups.Begin();
 				const auto selected = Selected();
-				m_Grid.Build(tree, k_Column, EditorIcons::Get("move", 16, Kit::Icons::Move),
+				m_Grid.Build(tree, k_Column, Kit::Icons::None,
 					[&](WidgetTree& widgets, Key parent, int s, int r) {
 						return m_Groups.Before(widgets, parent, m_Host.Palette(), m_Grid, s, r, m_Sections[s], selected);
 					});
@@ -1255,7 +1257,7 @@ namespace Funke::UIEditor {
 				line.Background = m_Grid.LineColor;
 				tree.Add(line);
 				Widget row = MakeWidget(k_FooterRow, parent, Kind::Row);
-				row.Height = 56;
+				row.Height = 46;
 				row.AlignY = .5f;
 				tree.Add(row);
 				// Equal spacers either side center the button in the row.
@@ -1270,11 +1272,11 @@ namespace Funke::UIEditor {
 				const auto tip = !systems ? "Add a component to the selected entities" : available
 					? "Add a system to this scene" : "No systems available. Create a SceneSystem in Project.";
 				Widget add = MakeWidget(k_AddComponent, parent, Kind::Button);
-				add.Width = systems ? 0.f : 250.f;
-				add.Height = 29;
+				add.Width = systems ? 0.f : 180.f;
+				add.Height = 26;
 				add.AlignY = .5f;
 				add.Background = p.Surface;
-				add.Radius = p.IsPill() ? 14.5f : 4;
+				add.Radius = p.IsPill() ? 13.f : 4;
 				add.Padding = 0;
 				add.BorderWidth = -1;
 				if (!available) add.Options |= Disabled;
@@ -1284,8 +1286,8 @@ namespace Funke::UIEditor {
 				content.Gap = 8;
 				content.AlignX = content.AlignY = .5f;
 				tree.Add(content);
-				Kit::AddIcon(tree, k_AddIcon, k_AddRow, EditorIcons::Get("plus", 16, Kit::Icons::Plus), 16, p.Text);
-				Widget text = MakeLabel(k_AddText, k_AddRow, p.Text, 14.5f);
+				Kit::AddIcon(tree, k_AddIcon, k_AddRow, EditorIcons::Get("plus", 13, Kit::Icons::Plus), 13, p.Text);
+				Widget text = MakeLabel(k_AddText, k_AddRow, p.Text, 14);
 				text.Width = -1;
 				text.AlignY = .5f;
 				tree.Add(text, label);
@@ -1301,7 +1303,8 @@ namespace Funke::UIEditor {
 				m_AddSystems = !m_Asset.Prefab && m_Host.Context().IsSceneSelected();
 				m_AddCategories = AddCategories();
 				if (m_AddSystems && m_AddCategories.empty()) return;
-				m_AddHeight = m_AddSystems ? std::min(k_AddHeight, 88.f + 31.f * m_AddCategories.front().Entries.size()) : k_AddHeight;
+				const size_t rows = m_AddSystems ? m_AddCategories.front().Entries.size() : m_AddCategories.size() + 3;
+				m_AddHeight = std::clamp(84.f + k_AddRowHeight * float(rows), 200.f, k_AddHeight);
 				// Prefer below the button, then above. The window keeps the entire list on screen.
 				const float x = bounds.X - screen.X + (bounds.Width - k_AddWidth) * .5f;
 				float y = bounds.Y - screen.Y + bounds.Height + 4;
@@ -2719,12 +2722,12 @@ namespace Funke::UIEditor {
 			void BuildPrefabBar(WidgetTree& tree) {
 				const auto& p = m_Host.Palette();
 				auto row = MakeWidget(k_PrefabBar, k_Column, Kind::Row);
-				row.Height = 29;
+				row.Height = 28;
 				row.Padding = 3;
-				row.Gap = 7;
+				row.Gap = 2;
 				row.AlignY = .5f;
 				tree.Add(row);
-				auto title = MakeLabel(k_PrefabTitle, row.Id, p.Accent, 14.5f);
+				auto title = MakeLabel(k_PrefabTitle, row.Id, p.Accent, 13.5f);
 				title.Width = 0;
 				title.Padding = 4;
 				title.AlignY = .5f;
@@ -2732,30 +2735,28 @@ namespace Funke::UIEditor {
 					tree.Add(title, "Prefab Instance (source missing)");
 					return;
 				}
-				tree.Add(title, m_Overrides.Target == m_Overrides.Root ? "Prefab Instance" : "Prefab Instance (child)");
+				tree.Add(title, m_Overrides.Target == m_Overrides.Root ? "Prefab" : "Prefab (child)");
 				const auto button = [&](Key id, const char* text, const char* tip, bool enabled, float width) {
 					auto w = MakeWidget(id, row.Id, Kind::Button);
 					w.Width = width;
-					w.Height = 23;
-					w.FontSize = 14;
+					w.Height = 22;
+					w.FontSize = 13.5f;
 					w.Padding = 0;
 					w.Align = TextAlign::Center;
 					w.AlignY = .5f;
-					w.Radius = p.IsPill() ? 11.5f : 5.f;
-					w.Background = p.Surface;
+					w.Radius = p.IsPill() ? 11.f : 3.f;
+					w.Background = 0x00000001;
 					w.Foreground = enabled ? p.Text : p.MutedText;
 					w.BorderWidth = -1;
 					if (!enabled) w.Options |= Disabled;
 					Kit::AddTip(tree, w, text, text, tip);
 				};
-				button(k_PrefabReveal, "Select Prefab", "Show the prefab in Project", true, 105);
-				row.Id = k_PrefabActions;
-				tree.Add(row);
+				button(k_PrefabReveal, "Select", "Show the prefab in Project", true, 50);
 				const bool edit = !m_Host.Context().IsPlaying();
-				button(k_PrefabApply, "Apply All", "Update the prefab and its instances, keeping the root name, position and rotation local",
-					edit && m_Overrides.CanApply, 78);
-				button(k_PrefabRevert, "Revert All", "Restore the entire instance from the prefab, including root placement",
-					edit && m_Overrides.CanRevert, 82);
+				button(k_PrefabApply, "Apply", "Update the prefab and its instances, keeping the root name, position and rotation local",
+					edit && m_Overrides.CanApply, 48);
+				button(k_PrefabRevert, "Revert", "Restore the entire instance from the prefab, including root placement",
+					edit && m_Overrides.CanRevert, 52);
 				auto line = MakeWidget(k_HeaderLine, k_Column, Kind::Box);
 				line.Height = 1;
 				line.Background = m_Grid.LineColor;
@@ -3126,7 +3127,7 @@ namespace Funke::UIEditor {
 				box.Height = m_AddHeight;
 				box.Padding = 8;
 				box.Gap = 6;
-				box.Radius = p.IsPill() ? 16.f : 6.f;
+				box.Radius = p.IsPill() ? 16.f : 4.f;
 				box.Background = p.Popup;
 				box.BorderWidth = 1;
 				box.BorderColor = p.Border;
@@ -3138,19 +3139,19 @@ namespace Funke::UIEditor {
 				// "Search components..." with a magnifier, as the editor's search field.
 				Widget search = MakeWidget(k_AddPopup + 2, content, Kind::Row);
 				search.Style = FieldFrame;
-				search.Height = 30;
+				search.Height = 28;
 				search.Gap = 4;
 				search.Radius = p.IsPill() ? 15.f : 4.f;
-				search.Background = p.Background;
+				search.Background = p.IsGlass() ? p.Background : p.FieldFill();
 				tree.Add(search);
 				Widget lead = MakeWidget(k_AddPopup + 3, k_AddPopup + 2, Kind::Spacer);
 				lead.Width = 6;
 				tree.Add(lead);
 				Kit::AddIcon(tree, k_AddPopup + 4, k_AddPopup + 2, EditorIcons::Get("search", 15, Kit::Icons::Search), 15, p.MutedText);
 				Widget field = MakeWidget(k_AddSearch, k_AddPopup + 2, Kind::TextField);
-				field.Height = 30;
+				field.Height = 28;
 				field.AlignY = .5f;
-				field.FontSize = 14.5f;
+				field.FontSize = 14;
 				field.Padding = 4;
 				field.Background = 0x00000001;
 				field.Foreground = p.Text;
@@ -3165,6 +3166,7 @@ namespace Funke::UIEditor {
 				tree.Add(scroll);
 				Widget list = MakeWidget(k_AddPopup + 8, k_AddPopup + 7, Kind::Column);
 				list.Height = -1;
+				list.Gap = 1;
 				tree.Add(list);
 				m_AddRowsShown = AddRows();
 				const size_t shown = m_AddRowsShown.size();
@@ -3175,9 +3177,9 @@ namespace Funke::UIEditor {
 					const AddEntry* entry = header ? nullptr : &category.Entries[size_t(r.Entry)];
 					const Key key = k_AddPopup + 20 + Key(i) * 5;
 					Widget row = MakeWidget(key, k_AddPopup + 8, Kind::Button);
-					row.Height = 25;
+					row.Height = k_AddRowHeight - 1;
 					row.Padding = 0;
-					row.Radius = p.IsPill() ? 12.5f : 4;
+					row.Radius = p.IsPill() ? row.Height * .5f : 4;
 					row.Background = 0x00000001;
 					row.BorderWidth = -1;
 					row.Options = header || entry->Enabled ? 0u : uint32_t(Disabled);
@@ -3190,17 +3192,17 @@ namespace Funke::UIEditor {
 					tree.Add(content);
 					Widget indent = MakeWidget(key + 2, key + 1, Kind::Spacer);
 					// Entries sit under their category's chevron; a search lists them without headers.
-					indent.Width = header ? 10.f : !m_AddSystems && m_AddQuery.empty() ? 34.f : 8.f;
+					indent.Width = header ? 4.f : !m_AddSystems && m_AddQuery.empty() ? 20.f : 4.f;
 					tree.Add(indent);
 					if (header) {
 						const bool open = m_AddExpanded.contains(category.Name);
 						char chevron[128];
-						Kit::AddIcon(tree, key + 3, key + 1, Kit::Icon{ Kit::ChevronPath(m_AddFolds.Angle(AddGroupKey(r.Category), open), chevron) }, 11, p.Text, 2.2f);
+						Kit::AddIcon(tree, key + 3, key + 1, Kit::Icon{ Kit::ChevronPath(m_AddFolds.Angle(AddGroupKey(r.Category), open), chevron) }, 9, p.MutedText, 1.5f);
 					} else {
 						Kit::AddIcon(tree, key + 3, key + 1, EditorIcons::Get(entry->Icon, 16, Kit::Icons::Gear), 16,
 							ComponentIconTint(entry->Icon, p));
 					}
-					Widget label = MakeLabel(key + 4, key + 1, header || entry->Enabled ? p.Text : p.MutedText, 14.5f);
+					Widget label = MakeLabel(key + 4, key + 1, header || entry->Enabled ? p.Text : p.MutedText, 14);
 					label.Width = 0;
 					label.AlignY = .5f;
 					label.Overflow = TextOverflow::Ellipsis;
@@ -3208,7 +3210,7 @@ namespace Funke::UIEditor {
 					if (header && m_AddQuery.empty() && i + 1 < shown && m_AddRowsShown[i + 1].Category == r.Category) {
 						Widget group = MakeWidget(AddGroupKey(r.Category), k_AddPopup + 8, Kind::Column);
 						group.Height = -1;
-						group.Gap = 6;
+						group.Gap = 1;
 						group.Options = m_AddFolds.ContentOptions(AddGroupKey(r.Category));
 						tree.Add(group);
 					}
@@ -3364,25 +3366,28 @@ namespace Funke::UIEditor {
 				const bool multi = m_Host.Context().SelectedAssetCount() > 1;
 				auto box = MakeWidget(k_AssetHeader, k_Column, Kind::Column);
 				box.Height = -1;
-				box.Padding = 12;
-				box.Gap = 8;
+				box.Padding = 10;
+				box.Gap = 2;
 				tree.Add(box);
 				auto title = MakeWidget(k_AssetHeader + 1, k_AssetHeader, Kind::Row);
-				title.Height = 36;
+				title.Height = 26;
 				title.AlignY = .5f;
-				title.Gap = 10;
+				title.Gap = 8;
 				tree.Add(title);
 				auto icon = MakeWidget(k_AssetHeader + 2, title.Id, Kind::Stack);
-				icon.Width = icon.Height = 32;
+				icon.Width = icon.Height = 20;
+				icon.AlignY = .5f;
 				tree.Add(icon);
 				uint32_t tint = 0;
-				auto glyph = FileIcon(path, m_Asset.Folder, palette, tint, 30);
-				Kit::AddIcon(tree, k_AssetHeader + 3, icon.Id, glyph, 30, tint ? tint : palette.Text);
-				auto name = MakeLabel(k_AssetHeader + 4, title.Id, palette.Text, 16);
+				auto glyph = FileIcon(path, m_Asset.Folder, palette, tint, 20);
+				Kit::AddIcon(tree, k_AssetHeader + 3, icon.Id, glyph, 20, tint ? tint : palette.Text);
+				auto name = MakeLabel(k_AssetHeader + 4, title.Id, palette.Text, 15);
 				name.Width = 0;
+				name.AlignY = .5f;
+				name.Style = Bold;
 				tree.Add(name, m_Asset.Name, m_Asset.File);
 				auto label = [&](Key id, const std::string& value) {
-					auto text = MakeLabel(id, box.Id, palette.MutedText, 14);
+					auto text = MakeLabel(id, box.Id, palette.MutedText, 13);
 					text.Width = 0;
 					text.Overflow = TextOverflow::Wrap;
 					tree.Add(text, value);
@@ -3396,22 +3401,20 @@ namespace Funke::UIEditor {
 				label(k_AssetHeader + 5, info);
 				label(k_AssetHeader + 6, Path::ToProjectRelativeDisplay(m_Asset.File));
 				auto actions = MakeWidget(k_AssetHeader + 7, box.Id, Kind::Row);
-				actions.Height = 31;
-				actions.Gap = 8;
+				actions.Height = 34;
+				actions.Gap = 6;
 				tree.Add(actions);
 				auto button = MakeWidget(k_AssetOpen, actions.Id, Kind::Button);
-				button.Width = 80;
-				button.Radius = 6;
+				button.Height = 26;
+				button.Radius = palette.IsPill() ? 13.f : 4.f;
 				button.FontSize = 14;
-				button.Background = palette.Accent;
-				button.Foreground = palette.OnAccent;
+				button.Background = palette.Surface;
+				button.Foreground = palette.Text;
+				button.BorderWidth = -1;
 				button.Align = TextAlign::Center;
 				button.AlignY = .5f;
 				tree.Add(button, "Open");
 				button.Id = k_AssetReveal;
-				button.Width = 0;
-				button.Background = palette.Surface;
-				button.Foreground = palette.Text;
 				tree.Add(button, Platform::RevealInFileManagerLabel());
 				if (m_Asset.Preview) {
 					auto image = MakeWidget(k_AssetHeader + 10, box.Id, Kind::Image);
@@ -3643,7 +3646,7 @@ namespace Funke::UIEditor {
 			// Keep dynamic component and system lists separate from category animation keys.
 			static constexpr Key k_AddPopup = Key(1) << 38, k_AddSearch = k_AddPopup + 5;
 			static constexpr Key k_AddHandle = k_AddPopup + 10;
-			static constexpr float k_AddWidth = 300, k_AddHeight = 560;
+			static constexpr float k_AddWidth = 300, k_AddHeight = 560, k_AddRowHeight = 27;
 			std::vector<AddCategory> m_AddCategories;
 			std::vector<AddRow> m_AddRowsShown;
 			std::unordered_set<std::string> m_AddExpanded;

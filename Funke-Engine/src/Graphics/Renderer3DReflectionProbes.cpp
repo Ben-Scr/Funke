@@ -24,7 +24,7 @@ namespace Funke {
 	using namespace Renderer3DDetail;
 
 	namespace {
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
 		constexpr uint32_t k_FaceSize = 128;
 #else
 		constexpr uint32_t k_FaceSize = 256;
@@ -96,6 +96,7 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 
 		struct Candidate {
 			const ReflectionProbeComponent* Probe = nullptr;
+			Scene* Owner = nullptr;
 			EntityHandle Entity = entt::null;
 			glm::dvec3 Position{ 0.0 };
 			glm::dmat3 Axes{ 1.0 };
@@ -278,7 +279,8 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 		RenderSky(eye, &scene);
 		gpu.ReflectionShadows.Valid = false;
 		const MirrorPass pass{ &eye, layerMask, true };
-		RenderMeshes(scene, eye, &pass);
+		Scene* const drawn[] = { &scene };
+		RenderMeshes(drawn, eye, &pass);
 		gpu.ReflectionShadows.Valid = false;
 
 		const wgpu::BindGroupEntry entries[2] = {
@@ -301,12 +303,16 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 		passTrace.Resolve();
 	}
 
-	void Renderer3D::UpdateReflectionProbes(Scene& scene, const Camera3DView& view) {
+	void Renderer3D::UpdateReflectionProbes(std::span<Scene* const> scenes, const Camera3DView& view) {
 		GpuState& gpu = *m_Gpu;
 		gpu.EnvironmentFrame.Params.w = 0.0f;
-		const entt::registry& registry = scene.GetRegistry();
-		const auto probes = registry.view<const ReflectionProbeComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
-		if (probes.begin() == probes.end() || !m_ViewOptions.Lighting || !gpu.EnsureEnvironmentFilters()
+		const auto probesOf = [](Scene& scene) {
+			return std::as_const(scene.GetRegistry()).view<const ReflectionProbeComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+		};
+		if (std::none_of(scenes.begin(), scenes.end(), [&](Scene* scene) {
+				const auto probes = probesOf(*scene);
+				return probes.begin() != probes.end();
+			}) || !m_ViewOptions.Lighting || !gpu.EnsureEnvironmentFilters()
 			|| RenderApi::GetPolygonMode() == PolygonMode::Wireframe) return;
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		if (!device) return;
@@ -314,12 +320,13 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 
 		const glm::dvec3 camera = glm::dvec3(view.Position) + view.PositionRemainder;
 		std::vector<Candidate> candidates;
-		for (EntityHandle entity : probes) {
-			if (EditorVisibility::IsHidden(registry, entity)) continue;
-			const auto& probe = probes.get<const ReflectionProbeComponent>(entity);
+		const auto collect = [&](Scene& scene, EntityHandle entity, const ReflectionProbeComponent& probe) {
+			const entt::registry& registry = scene.GetRegistry();
+			if (EditorVisibility::IsHidden(registry, entity)) return;
 			const glm::dmat4 world = Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity);
 			Candidate candidate;
 			candidate.Probe = &probe;
+			candidate.Owner = &scene;
 			candidate.Entity = entity;
 			candidate.Position = glm::dvec3(world[3]);
 			candidate.Center = glm::dvec3(world * glm::dvec4(glm::dvec3(probe.BoxOffset), 1.0));
@@ -331,10 +338,14 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 				candidate.HalfSize[axis] = std::max(probe.BoxSize[axis], 0.0f) * 0.5f * static_cast<float>(length);
 				valid = valid && candidate.HalfSize[axis] > 1e-4f;
 			}
-			if (!valid) continue;
+			if (!valid) return;
 			const glm::dvec3 local = glm::transpose(candidate.Axes) * (camera - candidate.Center);
 			candidate.Distance = static_cast<float>(glm::length(glm::max(glm::abs(local) - glm::dvec3(candidate.HalfSize), glm::dvec3(0.0))));
 			candidates.push_back(candidate);
+		};
+		for (Scene* scene : scenes) {
+			const auto probes = probesOf(*scene);
+			for (EntityHandle entity : probes) collect(*scene, entity, probes.get<const ReflectionProbeComponent>(entity));
 		}
 		if (candidates.empty()) return;
 		std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Distance < b.Distance; });
@@ -342,12 +353,12 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 
 		const auto now = std::chrono::steady_clock::now();
 		const int frame = Time::GetFrameCount();
-		const uint64_t sceneId = static_cast<uint64_t>(scene.GetSceneId());
 		std::array<bool, k_MaxReflectionProbes> taken{};
 		for (Candidate& candidate : candidates) {
 			for (size_t i = 0; i < gpu.ReflectionProbes.size(); ++i) {
 				const auto& entry = gpu.ReflectionProbes[i];
-				if (entry.Used && entry.Owner == &scene && entry.SceneId == sceneId && entry.Entity == candidate.Entity) {
+				if (entry.Used && entry.Owner == candidate.Owner
+					&& entry.SceneId == static_cast<uint64_t>(candidate.Owner->GetSceneId()) && entry.Entity == candidate.Entity) {
 					candidate.Slot = static_cast<int>(i);
 					taken[i] = true;
 				}
@@ -368,8 +379,8 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 			auto& entry = gpu.ReflectionProbes[best];
 			entry = {};
 			entry.Used = true;
-			entry.Owner = &scene;
-			entry.SceneId = sceneId;
+			entry.Owner = candidate.Owner;
+			entry.SceneId = static_cast<uint64_t>(candidate.Owner->GetSceneId());
 			entry.Entity = candidate.Entity;
 			entry.LastPosition = candidate.Position;
 			entry.FirstSeen = now;
@@ -426,7 +437,7 @@ fn cs_face(@builtin(global_invocation_id) id: vec3<u32>) {
 				gpu.SwapMirrorHistory();
 				const int end = entry.Captured ? entry.NextFace + 1 : 6;
 				for (int face = entry.NextFace; face < end; ++face) {
-					CaptureReflectionProbeFace(scene, view, entry.Position, entry.LayerMask, face);
+					CaptureReflectionProbeFace(*capture->Owner, view, entry.Position, entry.LayerMask, face);
 				}
 				gpu.SwapMirrorHistory();
 				gpu.MirrorPassActive = gpu.ProbeCaptureActive = false;

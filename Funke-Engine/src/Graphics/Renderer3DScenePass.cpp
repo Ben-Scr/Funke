@@ -62,6 +62,8 @@ namespace Funke {
 
 		wgpu::RenderPassDepthStencilAttachment depth{};
 		depth.view = m_Target.DepthView;
+		// Ignored without a clear, but browsers reject the non-finite default.
+		depth.depthClearValue = 1.0f;
 		if (m_ReadOnlyDepth) {
 			depth.depthReadOnly = true;
 			depth.stencilReadOnly = true;
@@ -69,7 +71,6 @@ namespace Funke {
 		else {
 			depth.depthLoadOp = depth.stencilLoadOp = color.loadOp;
 			depth.depthStoreOp = depth.stencilStoreOp = keepDepth ? wgpu::StoreOp::Store : wgpu::StoreOp::Discard;
-			depth.depthClearValue = 1.0f;
 		}
 
 		wgpu::RenderPassDescriptor desc{};

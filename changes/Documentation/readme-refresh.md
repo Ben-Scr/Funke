@@ -1,1 +1,1 @@
-- The README is rewritten around the Bell Run sample, with a gameplay clip, current Editor and Launcher screenshots, examples in all three script languages and a platform status table. The logo is now visible in GitHub's light theme.
+- The README is rewritten, with a clip and pictures of the Funke demo, current Editor and Launcher screenshots, examples in all three script languages and a platform status table. The logo is now visible in GitHub's light theme.

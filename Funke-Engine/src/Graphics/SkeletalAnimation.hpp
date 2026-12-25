@@ -248,6 +248,12 @@ namespace Funke {
 		FUNKE_API void EvaluatePose(const SkinnedMeshData& data, const SkeletalPoseRequest& request, std::vector<glm::mat4>& outNodeModel);
 		FUNKE_API void EvaluatePose(const SkinnedMeshData& data, const SkeletalPoseRequest& request, std::vector<glm::mat4>& outNodeModel,
 			std::vector<NodePose>& poseScratch, std::vector<NodePose>& previousScratch);
+		// Node matrices of the poses evaluated last, shared by the renderer and by scripts that read bones, so that one
+		// drawn pose is evaluated once. A fixed number of entries; models are never changed once loaded, so an entry stays
+		// right as long as its model exists. Thread-safe.
+		FUNKE_API bool FindNodeMatrices(const std::shared_ptr<const SkinnedMeshData>& data, const SkeletalPoseRequest& request, std::vector<glm::mat4>& outNodeModel);
+		FUNKE_API bool FindNodeMatrix(const std::shared_ptr<const SkinnedMeshData>& data, const SkeletalPoseRequest& request, size_t node, glm::mat4& outModel);
+		FUNKE_API void StoreNodeMatrices(const std::shared_ptr<const SkinnedMeshData>& data, const SkeletalPoseRequest& request, const std::vector<glm::mat4>& nodeModel);
 
 		// Advances a looping or clamped play head; returns false once a non-looping clip has reached its end.
 		FUNKE_API bool AdvanceTime(float& time, float delta, float duration, bool loop);
