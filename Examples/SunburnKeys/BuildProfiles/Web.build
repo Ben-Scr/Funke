@@ -1,0 +1,13 @@
+{
+  "name": "Web",
+  "platform": "Web",
+  "renderBackend": "WebGPU",
+  "bundleDotNetRuntime": true,
+  "trimDotNetRuntime": true,
+  "bundleAssets": false,
+  "compressAssetBundles": false,
+  "assetBundleCompression": "LZ4",
+  "platformOptions": {
+    "precompileScripts": "true"
+  }
+}

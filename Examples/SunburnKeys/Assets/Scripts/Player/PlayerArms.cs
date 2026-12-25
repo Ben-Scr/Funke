@@ -34,23 +34,25 @@ public class PlayerArms : EntityScript
         bool may = Player.HasControl && !health.Dead && (Player.OnFoot || Player.Car != null) && Player.Fall is not { IsDown: true }; arms.Endless = Mods.Endless; health.Safe = Mods.Safe;
         Wheel(arms, may); if (!may || WheelOpen) { Lower(arms, person); m_Held = false; Point(false); return; }
         Choose(arms); if (Player.Car != null) arms.Pass(Time.DeltaTime);
-        if (Input.GetKeyDown(KeyCode.R) || Input.GetGamepadButtonDown(GamepadButton.X) && Player.Car == null) arms.Reload();
+        if (Input.GetKeyDown(KeyCode.R) || Input.GetGamepadButtonDown(GamepadButton.X) && Player.Car == null || Pad.Pressed(PadKey.Reload)) arms.Reload();
 
-        bool gun = arms.Now is { Kind: WeaponKind.Gun }, car = Player.Car != null, mine = Screens.Current?.Holds(Input.MousePosition) != true; Vector2 stick = Input.GetRightStick();
-        bool fire = mine && Input.GetMouseButton(MouseButton.Left) || (car ? Input.GetGamepadButton(GamepadButton.RightBumper) : Input.GetGamepadTrigger(GamepadAxis.RightTrigger) > 0.35f), aim = mine && Input.GetMouseButton(MouseButton.Right) || stick.Length() > 0.3f;
-        if (stick.Length() > 0.3f) ByStick = true; else if (Input.GetMouseButton(MouseButton.Left) || Input.GetMouseButton(MouseButton.Right)) ByStick = false;
+        bool gun = arms.Now is { Kind: WeaponKind.Gun }, car = Player.Car != null, mine = !Pad.On && Screens.Current?.Holds(Input.MousePosition) != true; Vector2 stick = Pad.On ? Pad.Aim : Input.GetRightStick();
+        bool fire = mine && Input.GetMouseButton(MouseButton.Left) || (car ? Input.GetGamepadButton(GamepadButton.RightBumper) : Input.GetGamepadTrigger(GamepadAxis.RightTrigger) > 0.35f) || Pad.Held(PadKey.Fire), aim = mine && Input.GetMouseButton(MouseButton.Right) || stick.Length() > 0.3f;
+        if (stick.Length() > 0.3f || Pad.On) ByStick = true; else if (Input.GetMouseButton(MouseButton.Left) || Input.GetMouseButton(MouseButton.Right)) ByStick = false;
         Vector3 at = ByStick ? AlongStick(stick, person) : Aim.At(Input.MousePosition, Help, health, Player.Car);
         if (Script is { } s) { at = s.At; fire = s.Fire; aim = true; ByStick = true; }
         if (car && arms.Now is not { FromCar: true }) { Lower(arms, person); m_Held = fire; Point(false); return; }
         Target = at; m_Up = fire || aim ? StaysUp : m_Up - Time.DeltaTime; Aims = aim || m_Up > 0f; Point(gun);
         if (!car) { if (Aims) { Vector3 d = at - Player.Position; d.Y = 0f; if (d.Length() > 0.2f) person.Eyes = d.Normalized(); if (!arms.Raised) arms.Raise(true); } else Lower(arms, person); }
-        // Automatic weapons and fists go on while the button is held, the others want a click for every shot.
-        if (fire && (!m_Held || !gun || arms.Now!.Automatic)) { bool did = Player.Car is { } from ? arms.AttackFrom(from, at) : arms.Attack(at); m_Held = did || m_Held || arms.Reloading > 0f; }
+        // Automatic weapons and fists go on while the button is held, the others want a click for every shot. A thumb only has to stay.
+        if (fire && (!m_Held || !gun || Pad.On || arms.Now!.Automatic)) { bool did = Player.Car is { } from ? arms.AttackFrom(from, at) : arms.Attack(at); m_Held = did || m_Held || arms.Reloading > 0f; }
         if (!fire) m_Held = false;
     }
     private void Lower(Arms arms, Walker person) { Aims = false; m_Up = 0f; person.Eyes = null; if (arms.Raised) arms.Raise(false); }
     private Vector3 AlongStick(Vector2 stick, Walker person)
     {
+        // A thumb that only presses gets help: whoever is nearest in front of the player.
+        if (Pad.On && stick == Vector2.Zero) { Vector3 way = Player!.Car?.Forward ?? person.Facing; return Aim.Nearest(Player.Position, way, Player.Car != null ? -1f : 0.2f, Player.Health) ?? Aim.Along(Player.Position, way, 14f, Player.Health, Player.Car); }
         Vector3 d = stick.Length() > 0.3f && PixelCamera.Current is { } view ? view.OnGround(new Vector2(stick.X, -stick.Y)).Normalized() : (Target - Player!.Position) is var t && t.Length() > 1f ? new Vector3(t.X, 0f, t.Z).Normalized() : person.Facing;
         return Aim.Along(Player!.Position, d, 14f, Player.Health, Player.Car);
     }
@@ -71,11 +73,11 @@ public class PlayerArms : EntityScript
     }
     private void Wheel(Arms arms, bool may)
     {
-        bool open = may && (Input.GetKey(KeyCode.Tab) || Input.GetGamepadButton(GamepadButton.LeftBumper)); if (Armoury.Current is not { } all) return;
+        bool open = may && (Input.GetKey(KeyCode.Tab) || Input.GetGamepadButton(GamepadButton.LeftBumper) || Pad.Wheel); if (Armoury.Current is not { } all) return;
         if (open && !WheelOpen) { Choice = arms.Now == null ? 0 : all.Weapons.IndexOf(arms.Now); Sfx.Play("UiMove", 0.5f); }
         if (open)
         {
-            Vector2 d = Input.GetRightStick() * 200f; if (d.Length() < 60f) { d = Input.MousePosition - new Vector2(Application.ScreenWidth, Application.ScreenHeight) * 0.5f; }
+            Vector2 d = Input.GetRightStick() * 200f; if (d.Length() < 60f) { Vector2 middle = new Vector2(Application.ScreenWidth, Application.ScreenHeight) * 0.5f; d = Pad.On ? (Pad.WheelAt ?? middle) - middle : Input.MousePosition - middle; }
             if (d.Length() > 40f && !Application.IsAutomatedRun) { int n = all.Weapons.Count, i = (int)MathF.Round((MathF.Atan2(d.X, -d.Y) / MathF.Tau + 1f) * n) % n; if (i != Choice) { Choice = i; Sfx.Play("UiMove", 0.3f); } }
         }
         else if (WheelOpen) Take(arms, Choice);
@@ -84,7 +86,7 @@ public class PlayerArms : EntityScript
     /// <summary>The mouse becomes a crosshair while a gun is ready.</summary>
     private void Point(bool cross)
     {
-        Texture? want = cross && Crosshairs.Count > 0 && Player is { HasControl: true } && Screens.Current?.Holds(Input.MousePosition) != true ? Crosshairs[Math.Clamp((PixelCamera.Current?.PixelSize ?? 2) - 1, 0, Crosshairs.Count - 1)] : null;
+        Texture? want = cross && !Pad.On && Crosshairs.Count > 0 && Player is { HasControl: true } && Screens.Current?.Holds(Input.MousePosition) != true ? Crosshairs[Math.Clamp((PixelCamera.Current?.PixelSize ?? 2) - 1, 0, Crosshairs.Count - 1)] : null;
         if (want == m_Cursor) return; m_Cursor = want; Cursor.SetTexture(want, want == null ? Vector2.Zero : new Vector2(want.Width, want.Height) * 0.5f);
     }
 }

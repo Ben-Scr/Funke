@@ -29,7 +29,7 @@ public static class Mods
     [ResetOnPlay] public static void Reset() { Pace = 1f; HudOff = Safe = Endless = NoPolice = ShowKnown = false; Mood = TownMood.Mixed; GameTime.Apply(); Changed?.Invoke(); }
 }
 
-/// <summary>The one place that sets how fast time goes. Pause stops it, whatever else is on.</summary>
+/// <summary>The one place that sets how fast time goes. Pause stops it, whatever else is on; with others in the room it always goes on.</summary>
 public static class GameTime
 {
     private static bool s_Paused;
@@ -38,5 +38,5 @@ public static class GameTime
     public static void Pause(bool on) { s_Paused = on; Apply(); }
     /// <summary>While something has to be chosen quickly, such as a weapon.</summary>
     public static void Slow(float share) { s_Slow = share; Apply(); }
-    public static void Apply() => Time.TimeScale = s_Paused ? 0f : s_Slow * Mods.Pace;
+    public static void Apply() => Time.TimeScale = Party.On ? 1f : s_Paused ? 0f : s_Slow * Mods.Pace;
 }

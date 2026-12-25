@@ -22,7 +22,7 @@ public sealed class MoneyView : PixelView
     }
     protected override void Layout()
     {
-        ulong p = Area(Root, "cash", new At(-20f, 16f, 420f, 64f, 1f)); Text(p, "cash/now", Of(Math.Max(0, m_Shown)), 32f, 0x7fd87aff, new At(0f, 0f, 420f, 32f), TextAlign.Right, edge: true);
+        ulong p = Area(Root, "cash", new At(Pad.On ? -214f : -20f, 16f, 420f, 64f, 1f)); Text(p, "cash/now", Of(Math.Max(0, m_Shown)), 32f, 0x7fd87aff, new At(0f, 0f, 420f, 32f), TextAlign.Right, edge: true);
         if (m_StepLeft > 0f) Text(p, "cash/step", (m_Step > 0 ? "+" : "") + Of(m_Step), 16f, m_Step > 0 ? 0xb8f0a8ff : Look.Red, new At(0f, 40f, 420f, 16f), TextAlign.Right, edge: true);
     }
 }

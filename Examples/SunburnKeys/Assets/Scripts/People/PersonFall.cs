@@ -19,7 +19,7 @@ public class PersonFall : EntityScript
     public override void OnEnable() { m_Left = 0f; m_Safe = 0.5f; }
     public override void OnUpdate()
     {
-        if (Walker == null || Look == null || Transform3D == null || Health is { Dead: true }) return;
+        if (Walker == null || Walker.Guided || Look == null || Transform3D == null || Health is { Dead: true }) return;
         float dt = Time.DeltaTime; m_Safe -= dt; Landing();
         if (m_Left > 0f) { m_Left -= dt; if (m_Left <= 0f) { Look.Done(); m_Safe = 0.6f; Walker.Thrown = false; } else if (m_Left < 0.8f) Look.Act("Rise", true); return; }
         if (m_Safe > 0f) return;
@@ -46,9 +46,9 @@ public class PersonFall : EntityScript
         Health?.Take(new Hurt((speed - From) * Harm, Blow.Car, Transform3D.Position + Vector3.Up, way, Player.Current is { } p && p.Car == car ? p.Health : null));
     }
     /// <summary>They do not get up any more.</summary>
-    public void Lie(Vector3 v) { if (m_Left <= 0f && v.Length() > 0.1f) Walker!.Facing = v.Normalized(); m_Left = float.MaxValue; Walker?.Throw(v); if (Walker != null) Walker.Eyes = null; if (Look != null) { Look.Offset = Vector3.Zero; Look.Act("Fall", true); } }
+    public void Lie(Vector3 v) { if (Walker is { Guided: true }) return; if (m_Left <= 0f && v.Length() > 0.1f) Walker!.Facing = v.Normalized(); m_Left = float.MaxValue; Walker?.Throw(v); if (Walker != null) Walker.Eyes = null; if (Look != null) { Look.Offset = Vector3.Zero; Look.Act("Fall", true); } }
     /// <summary>Up again at once, for a new start.</summary>
     public void Up() { m_Left = 0f; m_Safe = 1.5f; if (Walker != null) Walker.Thrown = false; Look?.Done(); }
     /// <summary>Pushed over by hand, not by a car.</summary>
-    public void Push(Vector3 v, float seconds = 1.7f) { if (Health is { Dead: true }) return; m_Left = seconds; Walker?.Throw(v); if (Walker != null) Walker.Facing = v.Normalized(); if (Look != null) { Look.Offset = Vector3.Zero; Look.Act("Fall", true); } }
+    public void Push(Vector3 v, float seconds = 1.7f) { if (Health is { Dead: true } || Walker is { Guided: true }) return; m_Left = seconds; Walker?.Throw(v); if (Walker != null) Walker.Facing = v.Normalized(); if (Look != null) { Look.Offset = Vector3.Zero; Look.Act("Fall", true); } }
 }

@@ -9,7 +9,7 @@ public sealed class MiniMapView : PixelView
     private readonly uint[] m_Pixels = new uint[k_Size * k_Size];
     private Texture? m_Picture;
     private (int X, int Y, int Turn, int Marks) m_Drawn = (-1, -1, -1, -1);
-    private string m_District = ""; private float m_NameLeft;
+    private bool m_Touch; private string m_District = ""; private float m_NameLeft;
     public MiniMapView(UiArt art) : base(art, 0) { }
     public void Release() { m_Picture?.Dispose(); m_Picture = null; }
 
@@ -19,10 +19,10 @@ public sealed class MiniMapView : PixelView
         Vector2 at = MapArt.ToMap(p.Position); Vector3 way = p.Car?.Forward ?? p.Person?.Facing ?? new Vector3(0f, 0f, 1f); int turn = (int)MathF.Round(MapArt.Angle(way) / (MathF.PI / 8f)) & 15, marks = Marks(p);
         var now = ((int)at.X, (int)at.Y, turn, marks); if (now != m_Drawn) { m_Drawn = now; Draw(p, now.Item1, now.Item2, turn * MathF.PI / 8f); }
         string name = TownLoader.Current?.Town?.DistrictAt(p.Position) ?? ""; if (name != "" && name != m_District) { m_District = name; m_NameLeft = 4.5f; Redraw(); }
-        m_NameLeft -= Time.UnscaledDeltaTime; base.Tick(); Pose("district", 0f, 0f, Mathf.Clamp01(m_NameLeft * 2f));
+        if (m_Touch != Pad.On) { m_Touch = Pad.On; Redraw(); } m_NameLeft -= Time.UnscaledDeltaTime; base.Tick(); Pose("district", 0f, 0f, Mathf.Clamp01(m_NameLeft * 2f));
     }
     /// <summary>Changes when a mark somewhere has moved.</summary>
-    private static int Marks(Player p) { HashCode h = new(); h.Add(Waypoint.At); h.Add(Waypoint.Way.Count); if (p.Car == null && p.Last is { } car && Kept(car)) { h.Add((int)car.Position.X); h.Add((int)car.Position.Z); } PoliceMarks.Hash(ref h); return h.ToHashCode(); }
+    private static int Marks(Player p) { HashCode h = new(); h.Add(Waypoint.At); h.Add(Waypoint.Way.Count); if (p.Car == null && p.Last is { } car && Kept(car)) { h.Add((int)car.Position.X); h.Add((int)car.Position.Z); } PoliceMarks.Hash(ref h); foreach (Friend f in Party.Friends) { h.Add((int)f.Position.X); h.Add((int)f.Position.Z); } return h.ToHashCode(); }
     private static bool Kept(CarBody car) => car.Entity.IsEnabled && car.Damage is not { Wrecked: true };
 
     private void Draw(Player p, int cx, int cy, float turn)
@@ -44,6 +44,7 @@ public sealed class MiniMapView : PixelView
         }
         if (p.Car == null && p.Last is { } car && Kept(car)) Blob(car.Position, cx, cy, Look.Teal, 2.6f, false); if (Waypoint.At is { } goal) Blob(goal, cx, cy, 0xf2669aff, 3.6f, true);
         foreach (PoliceMarks.Mark m in PoliceMarks.All) Blob(m.At, cx, cy, PoliceMarks.Color(m), m.Foot ? 1.3f : m.Air ? 3.2f : 2.4f, false);
+        foreach (Friend f in Party.Friends) if (!f.Now.Inside) Blob(f.Position, cx, cy, f.Color, 3f, true);
         for (int y = -8; y <= 8; y++) for (int x = -8; x <= 8; x++) { int a = MapArt.Arrow(x, y, turn, 5f); if (a > 0) Dot(half + x, half + y, a == 2 ? Look.Paper : Look.Ink, k_Round); }
         if (m_Picture == null) { m_Picture = MapArt.Make(k_Size, k_Size, m_Pixels); Redraw(); } else MapArt.Fill(m_Picture, m_Pixels);
     }
@@ -82,7 +83,7 @@ public sealed class MiniMapView : PixelView
 
     protected override void Layout()
     {
-        Picture(Root, "map", new At(18f, -18f, k_Size * Px, k_Size * Px, 0f, 1f), m_Picture, 0xffffffff);
-        ulong n = Area(Root, "district", new At(26f, -k_Size * Px - 26f, 460f, 32f, 0f, 1f)); Text(n, "district/name", m_District, 32f, Look.Paper, new At(0f, 0f, 460f, 32f), edge: true);
+        Picture(Root, "map", Pad.On ? new At(18f, 112f, k_Size * Px, k_Size * Px) : new At(18f, -18f, k_Size * Px, k_Size * Px, 0f, 1f), m_Picture, 0xffffffff);
+        ulong n = Area(Root, "district", Pad.On ? new At(254f, 116f, 460f, 32f) : new At(26f, -k_Size * Px - 26f, 460f, 32f, 0f, 1f)); Text(n, "district/name", m_District, 32f, Look.Paper, new At(0f, 0f, 460f, 32f), edge: true);
     }
 }

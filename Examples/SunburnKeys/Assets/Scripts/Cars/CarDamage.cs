@@ -41,11 +41,11 @@ public class CarDamage : EntityScript
     {
         if (power < From || hit.Other.GetComponent<Rigidbody3D>() is { BodyType: BodyType.Dynamic, Mass: < 100f }) return;
         bool mine = Player.Current?.Car == car; Vector3 at = hit.ContactPoint; Dent(at, (power - From) * 0.055f); Effects.Play("Spark", at, hit.Normal, 4 + (int)MathF.Min(power, 14f)); if (power > 10f) Glass();
-        Lose((power - From) * PerSpeed * (mine ? 0.6f : 1f), null); if (mine && power > 13f) Player.Current!.Health?.Take(new Hurt((power - 13f) * 2f, Blow.Car, at, Vector3.Up));
+        if (car.Guided) return; Lose((power - From) * PerSpeed * (mine ? 0.6f : 1f), null); if (mine && power > 13f) Player.Current!.Health?.Take(new Hurt((power - 13f) * 2f, Blow.Car, at, Vector3.Up));
     }
     public void Take(Hurt h)
     {
-        if (Wrecked || Car == null) return;
+        if (Wrecked || Car == null) return; if (Car.Guided) { Party.Hit(Car, h); return; }
         Vector3 to = h.At - Car.Position; Dent(h.At, h.How == Blow.Blast ? 0.7f : h.How == Blow.Club ? 0.1f : 0.03f);
         if (h.How is Blow.Bullet or Blow.Blast && Dice.Chance(0.35f) || h.How == Blow.Club && Dice.Chance(0.3f)) Glass();
         if (h.How == Blow.Bullet && Car.Data is { } d) { float along = Vector3.Dot(to, Car.Forward), side = Vector3.Dot(to, TownCar.Right(Car.Forward)); int w = (along > 0f ? 0 : 2) + (side > 0f ? 1 : 0); if (MathF.Abs(along - (along > 0f ? d.FrontAxle : d.RearAxle)) < 0.7f && Dice.Chance(TyreShare)) Burst(w); }
@@ -56,8 +56,8 @@ public class CarDamage : EntityScript
         if (Wrecked || amount <= 0f || Mods.Safe && Player.Current?.Car == Car) return;
         m_By = by ?? m_By; Now = MathF.Max(0f, Now - amount); if (Now <= Health * FireAt && !Burns) Ignite(); Show();
     }
-    public void Ignite(float fuse = 0f) { if (Wrecked || Burns) return; Now = MathF.Min(Now, Health * FireAt); m_Fuse = fuse > 0f ? fuse : Fuse; Sfx.Play("Pop", 0.6f, Car!.Position); Alarm.Raise(Fright.Shot, Car.Position, 9f); Show(); BurningBegan?.Invoke(); }
-    public void Burst(int wheel) { if (m_Flat[wheel]) return; m_Flat[wheel] = true; Sfx.Play("Pop", 0.7f, Car!.Position); Effects.Play("Dust", Car.Position + Car.Forward * (wheel < 2 ? 1.4f : -1.4f), Vector3.Up, 6); Show(); }
+    public void Ignite(float fuse = 0f) { if (Wrecked || Burns || Car is { Guided: true }) return; Now = MathF.Min(Now, Health * FireAt); m_Fuse = fuse > 0f ? fuse : Fuse; Sfx.Play("Pop", 0.6f, Car!.Position); Alarm.Raise(Fright.Shot, Car.Position, 9f); Show(); BurningBegan?.Invoke(); }
+    public void Burst(int wheel) { if (m_Flat[wheel] || Car is { Guided: true }) return; m_Flat[wheel] = true; Sfx.Play("Pop", 0.7f, Car!.Position); Effects.Play("Dust", Car.Position + Car.Forward * (wheel < 2 ? 1.4f : -1.4f), Vector3.Up, 6); Show(); }
     private void Glass() { if ((Bits & 64) != 0 || Car == null) return; Bits |= 64; Sfx.Play("Glass", 0.6f, Car.Position); Effects.Play("Glass", Car.Position + new Vector3(0f, 1.2f, 0f), Vector3.Up, 14); }
     private void Dent(Vector3 at, float depth)
     {
@@ -67,7 +67,13 @@ public class CarDamage : EntityScript
     }
 
     /// <summary>It is under water and stays there until nobody sees the place any more.</summary>
-    public void Drown() { if (Wrecked) return; Wrecked = true; Now = 0f; m_Fuse = m_Home = 0f; if (Car != null && Traffic.Current?.Of(Car) is { } town) Traffic.Current.Leave(town); Show(); }
+    public void Drown() { if (Wrecked || Car is { Guided: true }) return; Wrecked = true; Now = 0f; m_Fuse = m_Home = 0f; if (Car != null && Traffic.Current?.Of(Car) is { } town) Traffic.Current.Leave(town); Show(); }
+    /// <summary>The state that another player tells about their car. It explodes here when it did there.</summary>
+    public void Mirror(float now, int bits, int dents, bool burns, bool wrecked)
+    {
+        if (wrecked && !Wrecked && now <= 0f) { if ((bits & 128) != 0) Explode(); else { Wrecked = true; Show(); } return; }
+        if (!wrecked && Wrecked) Repair(); if (Wrecked) return; float d(int i) => (dents >> i * 5 & 31) / 31f; m_Dents = new Vector4(d(0), d(1), d(2), d(3)); Bits = bits; bool same = MathF.Abs(now - Now) < 0.5f && burns == Burns; Now = now; m_Fuse = burns ? 999f : 0f; if (!same) Show();
+    }
     /// <summary>As new.</summary>
     public void Repair() { Now = Health; m_Fuse = 0f; Wrecked = false; Bits = 0; Array.Clear(m_Flat); m_Dents = default; m_By = null; Show(); }
     /// <summary>Passes the state on to the driving and to the effects.</summary>
@@ -83,7 +89,7 @@ public class CarDamage : EntityScript
     {
         if (Car == null) return; float dt = Time.DeltaTime; Sound(Burns || Wrecked && m_Home > 0f);
         if (m_SmokeRate > 0f) { Vector3 hood = Car.Position + Car.Forward * (Wrecked ? 0.2f : 1.45f) + new Vector3(0f, 0.95f, 0f); Puffs.Flow(Burns || Wrecked ? Soot : Smoke, ref m_OwedSmoke, m_SmokeRate, hood + new Vector3(0f, m_FireRate > 0f ? 0.7f : 0f, 0f), Vector3.Up, Car.Velocity * 0.4f); Puffs.Flow(Flames, ref m_OwedFire, m_FireRate, hood, Vector3.Up, Car.Velocity * 0.6f); }
-        if (Wrecked) { if (m_Home > 0f && (m_Home -= dt) <= 0f) Show(); else if (m_Home <= 0f && Traffic.Current?.Of(Car) == null && CameraFollow.Current is { } view && CarEyes.Flat(Car.Position, view.At) > 130f) { Car.Place(m_Place, m_Turn.Y); Repair(); } return; }
+        if (Wrecked) { if (m_Home > 0f && (m_Home -= dt) <= 0f) Show(); else if (m_Home <= 0f && !Car.Guided && Traffic.Current?.Of(Car) == null && CameraFollow.Current is { } view && CarEyes.Flat(Car.Position, view.At) > 130f) { Car.Place(m_Place, m_Turn.Y); Repair(); } return; }
         if (!Burns) return;
         if ((m_Harm -= dt) <= 0f) { m_Harm = 0.3f; foreach (PersonHealth h in PersonHealth.All) if (h.Entity.IsEnabled && Car.Distance(h.Position) < 0.9f) h.Take(new Hurt(3f, Blow.Fire, h.Position + Vector3.Up, Vector3.Up)); }
         if ((m_Fuse -= dt) <= 0f) Explode();

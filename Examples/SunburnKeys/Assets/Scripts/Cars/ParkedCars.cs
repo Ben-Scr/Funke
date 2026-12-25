@@ -35,7 +35,7 @@ public class ParkedCars : EntityScript
             else if (d > HideBeyond * wide + 30f) m_Taken[i] = false;
             else if (!came && !m_Taken[i] && d < ShowWithin * wide && (!began || d > Picture * wide) && TownLoader.Current?.Covers(place) == true && !Stands(place)) { came = true; Show(i, r, place); }
         }
-        for (int i = m_Loose.Count - 1; i >= 0; i--) if (m_Loose[i] is var (car, kind) && CarEyes.Flat(car.Position, at) > HideBeyond * CameraFollow.Wide + 20f && Player.Current is { } p && p.Car != car && p.Last != car) { m_Loose.RemoveAt(i); Store(car, kind); }
+        for (int i = m_Loose.Count - 1; i >= 0; i--) if (m_Loose[i] is var (car, kind) && !car.Guided && CarEyes.Flat(car.Position, at) > HideBeyond * CameraFollow.Wide + 20f && Player.Current is { } p && p.Car != car && p.Last != car) { m_Loose.RemoveAt(i); Store(car, kind); }
     }
     private static bool Stands(Vector3 at) { foreach (CarBody b in CarBody.All) if (b.Entity.IsEnabled && b.Level(at) && CarEyes.Flat(b.Position, at) < 4.5f) return true; return false; }
     private void Store(CarBody b, int kind) { b.Driven = false; b.Damage?.Repair(); b.Entity.IsEnabled = false; m_Free[kind].Push(b); }

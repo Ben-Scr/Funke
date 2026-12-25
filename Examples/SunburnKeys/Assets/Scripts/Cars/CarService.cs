@@ -9,7 +9,7 @@ public static class CarService
     /// <summary>What the phone answers.</summary>
     public static string Bring()
     {
-        if (Player.Current is not { OnFoot: true } p) return "YOU SIT IN IT"; if (p.Last is not { } car || !car.Entity.IsEnabled) return "YOU HAVE NONE"; if (car.Damage is { Wrecked: true }) return "IT IS A WRECK";
+        if (Player.Current is not { OnFoot: true } p) return "YOU SIT IN IT"; if (p.Last is not { } car || !car.Entity.IsEnabled) return "YOU HAVE NONE"; if (car.Guided) return "A FRIEND HAS IT"; if (car.Damage is { Wrecked: true }) return "IT IS A WRECK";
         if (CarEyes.Flat(car.Position, p.Position) < 25f) return "IT IS HERE"; if (Room.Current != null) return "GO OUTSIDE"; if (Place(p.Position) is not { } at) return "NO ROAD NEAR";
         if (Wallet.Current?.Pay(Price) != true) return "COSTS $50"; car.Place(at.At, at.Yaw); return "HERE IT IS";
     }

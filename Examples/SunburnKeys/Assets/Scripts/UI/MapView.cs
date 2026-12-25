@@ -26,7 +26,7 @@ public sealed class MapView : ScreenView
         base.Show(on); if (on) Focus("place0");
     }
     public static int Costs(Vector3 to) => Fare + (int)(CarEyes.Flat(Player.Current?.Position ?? to, to) * PerMetre);
-    private string Line => m_Over >= 0 ? m_Taxi ? $"{m_Places[m_Over].Name}  {MoneyView.Of(Costs(m_Places[m_Over].At))}" : m_Places[m_Over].Name : m_Taxi ? "WHERE TO?" : "CLICK TO SET A MARK";
+    private string Line => m_Over >= 0 ? m_Taxi ? $"{m_Places[m_Over].Name}  {MoneyView.Of(Costs(m_Places[m_Over].At))}" : m_Places[m_Over].Name : m_Taxi ? "WHERE TO?" : Pad.Say("CLICK TO SET A MARK");
 
     public override void Tick()
     {
@@ -34,10 +34,12 @@ public sealed class MapView : ScreenView
         {
             int over = -1; ulong hover = Canvas.Hovered != 0 ? Canvas.Hovered : Canvas.Focused; for (int i = 0; i < m_Places.Count && over < 0; i++) if (Id("place" + i) == hover) over = i; if (over != m_Over) { m_Over = over; Redraw(); }
             if (!m_Taxi && Canvas.Hovered == Id("board") && Input.GetMouseButtonDown(MouseButton.Left) && MouseOnMap() is { } at) Go(at);
+            if (Party.On && (m_Again -= Time.UnscaledDeltaTime) <= 0f) { m_Again = 0.5f; Redraw(); }
             if (!m_Taxi && Input.GetMouseButtonDown(MouseButton.Right)) { Waypoint.Set(null); Redraw(); }
         }
         base.Tick();
     }
+    private float m_Again;
     private static Vector3? MouseOnMap()
     {
         int size = PixelCamera.Current?.PixelSize ?? 2; Vector2 m = Input.MousePosition / size - new Vector2(Application.ScreenWidth, Application.ScreenHeight) / (2f * size) + new Vector2(MapArt.Width, MapArt.Height) * 0.5f;
@@ -68,6 +70,7 @@ public sealed class MapView : ScreenView
         }
         if (p.Car == null && p.Last is { } car && car.Entity.IsEnabled && car.Damage is not { Wrecked: true }) { Vector2 c = Spot(car.Position); Tile(board, "car", new At(c.X - 6f, c.Y - 6f, 12f, 12f), Look.Ink); Tile(board, "car/in", new At(c.X - 4f, c.Y - 4f, 8f, 8f), Look.Teal); }
         if (Waypoint.At is { } goal) { Vector2 g = Spot(goal); Tile(board, "goal", new At(g.X - 8f, g.Y - 8f, 16f, 16f), Look.Ink); Tile(board, "goal/in", new At(g.X - 6f, g.Y - 6f, 12f, 12f), 0xf2669aff); }
+        for (int i = 0; i < Party.Friends.Count; i++) if (Party.Friends[i] is { Now.Inside: false } f) { Vector2 at = Spot(f.Position); Tile(board, "friend" + i, new At(at.X - 8f, at.Y - 8f, 16f, 16f), Look.Ink); Tile(board, "friend/in" + i, new At(at.X - 6f, at.Y - 6f, 12f, 12f), f.Color); Text(board, "friend/name" + i, f.Name, 16f, f.Color, new At(Even(at.X - 160f), Even(at.Y) - 28f, 320f, 16f), TextAlign.Center, edge: true); }
         Vector2 me = Spot(p.Position); Picture(board, "me", new At(me.X - 18f, me.Y - 18f, 38f, 38f), Me(p), 0xffffffff);
         Text(Root, "map/title", m_Taxi ? "TAXI" : "MAP", 32f, Look.Paper, new At(40f, 36f, 300f, 32f), edge: true); Text(Root, "map/cash", MoneyView.Of(Wallet.Current?.Cash ?? 0), 16f, Green, new At(-40f, 44f, 240f, 16f, 1f), TextAlign.Right); Text(Root, "map/line", Line, 16f, m_Over >= 0 ? Look.Orange : Look.Soft, new At(40f, 80f, 560f, 16f), edge: true);
         for (int i = 0; i < s_Legend.Length && !m_Taxi; i++) { float y = -40f - (s_Legend.Length - 1 - i) * 32f; Picture(Root, "legend" + i, new At(40f, y, 26f, 26f, 0f, 1f), MapArt.Sign(s_Legend[i].Kind), 0xffffffff); Text(Root, "legend/text" + i, s_Legend[i].What, 16f, Look.Soft, new At(78f, y + 4f, 240f, 16f, 0f, 1f)); }

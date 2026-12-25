@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sunburn Keys</title>
+<meta name="claude:search" content="Sunburn Keys is an open-world crime sandbox in pixel art that runs in the browser. Walk and drive through a sunny island town, take cars, boats, bikes and helicopters, get chased by the police, buy clothes, weapons and homes. Play alone or open a room and share the town with others who have the page open, with mouse and keyboard or with touch controls on a phone.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+@font-face{font-family:Start;src:url(PressStart2P.ttf);font-display:swap}
+:root{--ink:#fbf3dc;--soft:#c3bcd6;--orange:#f59a3a;--night:#1b1833;--line:#5a5390}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#100e20;color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+#canvas{display:block;outline:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#turn,.fingers,.touch .keys{display:none}
+.touch .fingers{display:grid}
+@media(orientation:portrait){.touch #turn{position:fixed;inset:0;z-index:1;display:grid;place-content:center;padding:24px;text-align:center;background:var(--night);font:16px/1.8 Start,monospace}}
+#cover{position:fixed;inset:0;z-index:2;overflow:auto;background:#100e20 url(cover.jpg) center/cover;image-rendering:pixelated;transition:opacity .4s}
+#cover.gone{opacity:0;pointer-events:none}
+main{min-height:100%;width:min(100%,600px);display:flex;flex-direction:column;justify-content:center;gap:24px;padding:clamp(20px,5vw,56px);padding-left:max(clamp(20px,5vw,56px),env(safe-area-inset-left));background:#1b1833f0;border-right:4px solid var(--orange)}
+h1{margin:0;font:400 clamp(30px,7vw,56px)/1.2 Start,monospace}
+h1 span{display:block;color:var(--orange)}
+main>p{margin:0;max-width:30em;color:var(--soft)}
+button{min-height:60px;width:min(100%,380px);border:2px solid var(--ink);border-radius:0;box-shadow:0 5px 0 #0d0b1a;background:var(--orange);color:var(--night);font:18px Start,monospace;cursor:pointer}
+button:disabled{background:#37316b;border-color:var(--line);color:var(--ink);cursor:default}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:4px}
+#track{height:6px;width:min(100%,380px);margin-top:-12px;background:#37316b}
+#bar{height:100%;width:0;background:var(--orange)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;margin:0}
+dt{color:var(--ink);white-space:nowrap}
+dd{margin:0;color:var(--soft)}
+#note{font-size:15px}
+#note.error{font-size:17px;color:#ffb3a6}
+claude-share{position:absolute;top:18px;right:18px;--claude-background:#1b1833e0;--claude-color:#fbf3dc;--claude-radius:0;--claude-height:44px}
+@media(max-height:480px){main{gap:10px;padding-top:12px;padding-bottom:12px}h1{font-size:24px}h1 span{display:inline}main>p{font-size:15px;line-height:1.35}#track{margin-top:-2px}button{min-height:48px;font-size:15px}dl{font-size:14px;gap:0 14px}#note{font-size:13px}}
+@media(prefers-reduced-motion:reduce){#cover{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="turn">Turn your phone sideways to play</div>
+<div id="cover"><main>
+<h1>Sunburn <span>Keys</span></h1>
+<p>A sunny island town with too many unlocked cars. Play alone, or open a room under “Play together” and share the town.</p>
+<button id="play" disabled>Loading</button>
+<div id="track"><div id="bar"></div></div>
+<dl class="keys">
+<dt>W A S D</dt><dd>walk and drive, Shift runs, Space is the handbrake</dd>
+<dt>E</dt><dd>cars, shops, beds</dd>
+<dt>Mouse</dt><dd>aim and attack, Tab shows all weapons</dd>
+<dt>M, P, Esc</dt><dd>map, phone, menu</dd>
+</dl>
+<dl class="fingers">
+<dt>Left thumb</dt><dd>walk and steer, push all the way to run</dd>
+<dt>Right thumb</dt><dd>attack, pedals; drag the attack button to aim</dd>
+<dt>Orange button</dt><dd>cars, shops, beds</dd>
+</dl>
+<p id="note">Runs in a current Chrome, Edge, Safari or Firefox, on a computer, tablet or phone.</p>
+</main><claude-share></claude-share></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

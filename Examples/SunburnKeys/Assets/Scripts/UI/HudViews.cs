@@ -38,7 +38,7 @@ public sealed class NoticeView : PixelView
     public float Lift { get => m_Lift; set { if (value == m_Lift) return; m_Lift = value; if (Shown) Redraw(); } }
     private float m_Lift;
     public NoticeView(UiArt art) : base(art, 2) { }
-    public void Say(string line, float seconds = 4f) { m_Line = line; m_Left = seconds; Show(true); Redraw(); }
+    public void Say(string line, float seconds = 4f) { m_Line = Pad.Say(line); m_Left = seconds; Show(true); Redraw(); }
     public override void Tick() { if (Shown && (m_Left -= Time.DeltaTime) <= 0f) Show(false); base.Tick(); }
     protected override void Layout() => Text(Root, "notice", m_Line, 16f, Look.Paper, new At(0f, -56f - m_Lift, m_Line.Length * 16f + 8f, 16f, 0.5f, 1f), TextAlign.Center, edge: true);
 }

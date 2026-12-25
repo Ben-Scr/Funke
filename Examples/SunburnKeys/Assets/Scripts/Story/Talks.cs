@@ -31,7 +31,7 @@ public class Talks : EntityScript
     private void Begin(TalkData talk) { Now = talk; m_Ring = talk.Phone ? 1.7f : 0f; if (talk.Phone) Sfx.Play("Ring", 0.5f); Turn(0); }
     private void Turn(int line) { Index = line; Letters = 0; Folded = false; m_Time = m_Done = 0f; m_From = Player?.Position ?? Vector3.Zero; }
     /// <summary>Shows the whole line, or goes on to the next one.</summary>
-    public void Skip() { if (Line is not { } l) return; if (Letters < l.Text.Length) Letters = l.Text.Length; else Next(); }
+    public void Skip() { if (Line is not { } l) return; if (Letters < l.Said.Length) Letters = l.Said.Length; else Next(); }
     private void Next()
     {
         if (Now == null) return;
@@ -44,11 +44,11 @@ public class Talks : EntityScript
         if (Now == null || Player is not { HasControl: true } p) return;
         float dt = Time.DeltaTime; if (m_Ring > 0f) { m_Ring -= dt; return; }
         if (Line is not { } line) return;
-        m_Time += dt; int shown = Math.Min(line.Text.Length, (int)(m_Time * Pace));
-        if (shown > Letters) { if (shown / 3 != Letters / 3 && line.Text[shown - 1] is not (' ' or '.')) Sfx.Play(Now.Speaker?.Voice ?? "Talk", 0.35f); Letters = shown; }
-        if (Input.GetKeyDown(KeyCode.Enter) || Input.GetGamepadButtonDown(GamepadButton.DPadRight)) { Skip(); return; }
-        if (Letters < line.Text.Length) return;
-        m_Done += dt; if (line.Wait == TalkWait.Nothing) { if (m_Done > Rest + line.Text.Length * PerLetter) Next(); return; }
+        m_Time += dt; int shown = Math.Min(line.Said.Length, (int)(m_Time * Pace));
+        if (shown > Letters) { if (shown / 3 != Letters / 3 && line.Said[shown - 1] is not (' ' or '.')) Sfx.Play(Now.Speaker?.Voice ?? "Talk", 0.35f); Letters = shown; }
+        if (Input.GetKeyDown(KeyCode.Enter) || Input.GetGamepadButtonDown(GamepadButton.DPadRight) || Pad.Pressed(PadKey.Talk)) { Skip(); return; }
+        if (Letters < line.Said.Length) return;
+        m_Done += dt; if (line.Wait == TalkWait.Nothing) { if (m_Done > Rest + line.Said.Length * PerLetter) Next(); return; }
         Folded = m_Done % Again > Fold; if (m_Done > 0.4f && Fulfilled(line, p)) Next();
     }
     private bool Fulfilled(TalkLine l, Player p) => l.Wait switch

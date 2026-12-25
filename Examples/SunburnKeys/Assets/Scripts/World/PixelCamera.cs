@@ -16,6 +16,7 @@ public class PixelCamera : EntityScript
     [Header("Picture")]
     [ToolTip("Metres that one texel covers from west to east.")] public float Texel = 0.075f;
     [ToolTip("About how many texels fit on the screen from top to bottom.")] public int Lines = 480;
+    [ToolTip("The same on a touchscreen, which is small: everything becomes larger, the buttons too.")] public int TouchLines = 380;
     [ToolTip("How far the camera looks down, in degrees. At 41.81 a street climbs two texels for every three to the side, which gives even steps.")] public float Pitch = 41.81f;
     [ToolTip("45 looks from the south-east corner, so streets run diagonally.")] public float Yaw = 45f;
     public float Distance = 75f;
@@ -59,7 +60,7 @@ public class PixelCamera : EntityScript
     public void Apply()
     {
         if (View == null || Transform3D == null || m_Rect == null || m_Image == null) return;
-        int width = Math.Max(1, Application.ScreenWidth), height = Math.Max(1, Application.ScreenHeight), size = PixelSize = Math.Max(1, (int)MathF.Round(height / (float)Lines));
+        int width = Math.Max(1, Application.ScreenWidth), height = Math.Max(1, Application.ScreenHeight), size = PixelSize = Math.Max(1, (int)MathF.Round(height / (float)(Pad.On ? TouchLines : Lines)));
         int w = Even(width / size + 3), h = Even(height / size + 3);        // even, so the middle of the picture lies between two texels
         if (m_Texture == null) { m_Texture = View.RenderToTexture(w, h); m_Image.Texture = m_Texture.Texture; }
         else if (m_Texture.Width != w || m_Texture.Height != h) { m_Texture.Resize(w, h); m_Image.Texture = m_Texture.Texture; }        // resizing makes a new picture

@@ -21,13 +21,16 @@ public class Walker : EntityScript
     public bool Dry { get; set; }
     public Vector3 Velocity => m_Velocity;
     /// <summary>A push that does not throw them over.</summary>
-    public void Nudge(Vector3 v) => m_Velocity += v;
+    public void Nudge(Vector3 v) { if (!Guided) m_Velocity += v; }
     public float Speed { get; private set; }
     /// <summary>Somebody else moves it, for sitting on things.</summary>
     public bool Held { get; set; }
+    /// <summary>Another player moves it, see Friend.</summary>
+    public bool Guided { get; set; }
+    public void Guide(Vector3 at, Vector3 facing, Vector3 v, float speed) { if (Body != null) Body.GravityScale = 0f; if (Transform3D != null) Transform3D.Position = at; Facing = facing; m_Velocity = v; Speed = speed; }
     /// <summary>It slides over the ground and cannot walk.</summary>
     public bool Thrown { get; set; }
-    public void Throw(Vector3 v) { Thrown = true; Held = false; Wish = Vector3.Zero; m_Velocity = v; }
+    public void Throw(Vector3 v) { if (Guided) return; Thrown = true; Held = false; Wish = Vector3.Zero; m_Velocity = v; }
     /// <summary>Everybody who is loaded right now.</summary>
     public static readonly List<Walker> All = new();
     [ResetOnPlay] private static void Forget() => All.Clear();
@@ -43,7 +46,7 @@ public class Walker : EntityScript
     public override void OnDestroy() => All.Remove(this);
     public override void OnUpdate()
     {
-        if (Body == null || Transform3D == null) return;
+        if (Body == null || Transform3D == null || Guided) return;
         if (Held) { Speed = 0f; m_Velocity = Vector3.Zero; return; }
         // Without ground below there is nothing to stand on yet.
         bool ground = TownLoader.Current?.Covers(Transform3D.Position) ?? true; Body.GravityScale = ground ? 1f : 0f; if (!ground) { Stop(); return; }

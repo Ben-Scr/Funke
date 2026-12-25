@@ -22,6 +22,8 @@ public class TalkLine
 {
     public Mood Mood;
     public string Text = "";
+    /// <summary>The text for whoever plays: with keys, or by touch.</summary>
+    public string Said => Pad.Say(Text);
     [ToolTip("The next line comes when the player has done this.")] public TalkWait Wait;
     [ToolTip("For Arrive: the place on the ground, and how near is near enough.")] public float X, Z, Within = 7f;
 }

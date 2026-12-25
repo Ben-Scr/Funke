@@ -31,6 +31,21 @@ public class CarBody : EntityScript
     public CarDamage? Damage { get; set; }
     public float Pull { get; set; }
     public float Condition { get; set; } = 1f;
+    /// <summary>Another player drives it, or left it there: it goes where they say, see Friend. It still pushes and can be pushed.</summary>
+    public bool Guided { get; set; }
+    private Vector3 m_To, m_ToTurn, m_ToSpeed; private float m_ToSpin, m_ToSteer, m_ToAge; private bool m_ToBrakes;
+    public void Guide(Vector3 at, Vector3 turn, Vector3 v, float spin, float steered, bool brakes) { m_To = at; m_ToTurn = turn; m_ToSpeed = v; m_ToSpin = spin; m_ToSteer = steered; m_ToBrakes = brakes; m_ToAge = 0f; }
+    /// <summary>Radians a second to the left.</summary>
+    public float Spin => m_Body != null && Entity.IsEnabled ? m_Body.AngularVelocity.Y : 0f;
+    private void Follow(Quaternion q, Vector3 at, float dt)
+    {
+        m_ToAge += dt; bool late = m_ToAge > 0.4f; if (late) m_ToSpeed = Vector3.Zero; if (late) m_ToSpin = 0f; m_To += m_ToSpeed * dt; Vector3 off = m_To - at;
+        if (off.Length() > 7f) { Place(m_To, m_ToTurn.Y); return; }
+        Quaternion to = Quaternion.Euler(m_ToTurn), back = new(-q.X, -q.Y, -q.Z, q.W), d = to * back; float sign = d.W < 0f ? -14f : 14f;
+        m_Body!.LinearVelocity = m_ToSpeed + off * 7f; m_Body.AngularVelocity = new Vector3(d.X, d.Y, d.Z) * sign + new Vector3(0f, m_ToSpin, 0f);
+        Vector3 side = new(-Forward.Z, 0f, Forward.X); ForwardSpeed = Vector3.Dot(m_ToSpeed, Forward); Slip = MathF.Abs(Vector3.Dot(m_ToSpeed, side)); Steered = m_ToSteer; Braking = m_ToBrakes; Grounded = m_To.Y < 1f || Ride == null ? 4 : 0; AirTime = 0f; m_HitPause -= dt; m_Before = m_ToSpeed;
+        for (int i = 0; i < 4; i++) { m_Length[i] = m_Rest; m_Floor[i] = at.Y; }
+    }
     public static readonly List<CarBody> All = new();
     [ResetOnPlay] private static void Forget() => All.Clear();
 
@@ -86,6 +101,7 @@ public class CarBody : EntityScript
         Forward = forward;
         // The physics body arrives one step after the transform; a spring that pushes at the new place would twist it at the old one.
         if (m_Settle > 0) { m_Settle--; m_Before = v; return; }
+        if (Guided) { Follow(q, at, dt); return; }
         if (Ride is { Takes: true }) { m_HitPause -= dt; Ride.Step(m_Body, d, dt); m_Before = m_Body.LinearVelocity; return; }
         int down = 0; float reach = d.WheelRadius + d.SpringTravel * 2f;
         for (int i = 0; i < 4; i++)

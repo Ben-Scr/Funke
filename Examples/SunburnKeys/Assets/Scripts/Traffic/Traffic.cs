@@ -28,7 +28,7 @@ public class Traffic : EntityScript
     private readonly Dictionary<TownCar, (float Left, Spot? Home)> m_Stay = new();
     private readonly Random m_Random = new(4711u);
 
-    public override void OnAwake() { Current = this; Alarm.Raised += Hear; }
+    public override void OnAwake() { Current = this; if (Pad.Phone) { Count = 34; Parked = 12; Patrols = 3; } Alarm.Raised += Hear; }
     public override void OnDestroy() { Alarm.Raised -= Hear; if (Current == this) Current = null; }
     /// <summary>Drivers who hear shots get away from there.</summary>
     private void Hear(Fright what, Vector3 at, float within) { if (what == Fright.Shot) foreach (TownCar c in Cars) if (c.Shown && c.State == CarState.Driving && CarEyes.Flat(c.Position, at) < within * 0.7f) { c.Rush = 8f; c.Pause = 0f; } }
@@ -139,7 +139,7 @@ public class Traffic : EntityScript
         if (c.State == CarState.Chase) { if (CarEyes.Flat(c.Body.Position, view) > HideBeyond * CameraFollow.Wide) Leave(c); return; }
         if (c.State == CarState.Lost)
         {
-            if (Player.Current is { } p && (p.Car == c.Body || p.Last == c.Body) || CarEyes.Flat(c.Body.Position, view) < HideBeyond * CameraFollow.Wide + 30f) return;
+            if (c.Body.Guided || Player.Current is { } p && (p.Car == c.Body || p.Last == c.Body) || CarEyes.Flat(c.Body.Position, view) < HideBeyond * CameraFollow.Wide + 30f) return;
             c.Shown = false; c.Body.Driven = false; c.Body.Entity.IsEnabled = false; c.Body.Damage?.Repair(); c.Anger = 0f; c.DriverHealth = 60f; if (RoadMap.Current is { } roads) Home(c, roads); return;
         }
         float d = CarEyes.Flat(c.Position, view);
