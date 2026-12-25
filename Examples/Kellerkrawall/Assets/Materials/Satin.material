@@ -1,0 +1,7 @@
+{
+  "type": "Material",
+  "version": 1,
+  "lit": true,
+  "roughness": 0.32,
+  "metallic": 0
+}

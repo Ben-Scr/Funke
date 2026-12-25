@@ -1,0 +1,40 @@
+{
+  "projectFormatVersion": 4,
+  "name": "Kellerkrawall",
+  "engineVersion": "2026.1.0-beta.1",
+  "startupScene": "Keller",
+  "lastOpenedScene": "Keller",
+  "gameViewAspect": "16:9",
+  "gameViewVsync": true,
+  "buildWidth": 1280,
+  "buildHeight": 720,
+  "buildResizable": true,
+  "buildFullscreen": false,
+  "buildVsync": true,
+  "buildRunInBackground": true,
+  "uiReferenceWidth": 900,
+  "uiReferenceHeight": 1000,
+  "uiScaleMode": "Fit",
+  "buildVersion": "1.0.0",
+  "splashScreen": {
+    "enabled": false
+  },
+  "buildScenes": [
+    "Keller"
+  ],
+  "globalSystems": [],
+  "modules": [
+    "Funke.3D"
+  ],
+  "assetSerializationFormat": "Json",
+  "showRuntimeStats": false,
+  "showRuntimeLogs": false,
+  "graphics": {
+    "shadowQuality": "Medium",
+    "shadowDistance": 24,
+    "antiAliasing": "MSAA4x",
+    "maxLights": 12,
+    "exposure": 1.12,
+    "toneMapping": "ACES"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "type": "Material",
+  "version": 1,
+  "lit": true,
+  "baseColorTexture": "2669327187444268976",
+  "normalTexture": "209972991474929881",
+  "roughness": 0.7,
+  "metallic": 0
+}

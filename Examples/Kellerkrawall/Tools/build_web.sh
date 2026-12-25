@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Regenerates the assets, stages the content and runs Funke.Platform.Web's builder directly (no editor or CLI needed).
+# Usage: Tools/build_web.sh <work dir> [--code-only]
+set -euo pipefail
+P="$(cd "$(dirname "$0")/.." && pwd)"; R="$(cd "$P/../.." && pwd)"; W="${1:?work dir}"; mkdir -p "$W/out"
+if [ "${2:-}" != "--code-only" ]; then for g in gen_meshes gen_audio gen_art gen_scene; do python3 "$P/Tools/$g.py"; done; fi
+C="$W/content"; rm -rf "$C"; mkdir -p "$C/Licenses/Funke"
+cp "$P/project.json" "$C/"; (cd "$P" && find Assets -type f ! -name '*.cpp' ! -name '*.hpp' -print0 | xargs -0 cp --parents -t "$C")
+(cd "$R/Funke-Runtime" && find FunkeAssets -type f ! -path '*/Editor/*' ! -name 'funke-wordmark*' -print0 | xargs -0 cp --parents -t "$C")
+cp "$R/LICENSE.txt" "$R/THIRD_PARTY_LICENSES.md" "$C/Licenses/Funke/"
+cat > "$W/request.json" <<J
+{"protocol":1,"engineRoot":"$R","projectRoot":"$P","projectName":"Kellerkrawall","contentDir":"$C","outputDir":"$W/out","configuration":"Release","appName":"Kellerkrawall","appId":"com.funke.kellerkrawall","version":"1.0.0","entityBits":20,"modules":["Funke.3D"],"moduleRequirementsVersion":2,"scripting":[],"textShaping":false,"nativeScripts":true,"nativeDefines":[],"options":{}}
+J
+python3 "$R/platforms/Funke.Platform.Web/Builder/build.py" build --request "$W/request.json"
+
+# The page around the canvas in the game's language, with a description for search.
+python3 - "$W/out/Kellerkrawall/index.html" <<'PY'
+import re, sys
+p = sys.argv[1]; s = open(p, encoding="utf-8").read()
+def swap(pattern, text):
+    global s
+    s, n = re.subn(pattern, lambda _: text, s, count=1)
+    assert n == 1, pattern
+swap(r"(?i)^<!doctype ?html>", "<!DOCTYPE html>")
+swap(r"<html lang=en>", "<html lang=de>")
+swap(r",viewport-fit=cover", "")
+swap(r"</title>", '</title><meta name="claude:search" content="Kellerkrawall ist ein eigenständiges 3D-Kartenspiel im Browser. Drei schräge Helden treten Kellertüren ein, verhauen animierte Monster, ziehen gefundenen Kram an und sammeln acht Sterne. Du spielst gegen zwei Computergegner.">')
+swap(r"Loading…", "Der Keller wird aufgeschlossen …")
+swap(r"The game has ended. Reload the page to play again.", "Das Spiel ist beendet. Lade die Seite neu, um noch mal zu spielen.")
+swap(r"This browser does not support WebGPU. Use a current Chrome, Edge, Safari or Firefox.", "Dieser Browser kann kein WebGPU. Bitte nimm ein aktuelles Chrome, Edge, Safari oder Firefox.")
+open(p, "w", encoding="utf-8").write(s)
+PY
