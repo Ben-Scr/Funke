@@ -1,7 +1,7 @@
 {
   "name": "Web",
   "platform": "Web",
-  "renderBackend": "WebGPU",
+  "renderBackend": "OpenGLES",
   "bundleDotNetRuntime": true,
   "trimDotNetRuntime": true,
   "bundleAssets": false,
