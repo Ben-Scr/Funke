@@ -15,7 +15,7 @@ python3 "$R/platforms/Funke.Platform.Web/Builder/build.py" build --request "$W/r
 
 # The page around the canvas in the game's language, with a description for search.
 python3 - "$W/out/Kellerkrawall/index.html" <<'PY'
-import re, sys
+import base64, os, re, sys
 p = sys.argv[1]; s = open(p, encoding="utf-8").read()
 def swap(pattern, text):
     global s
@@ -28,5 +28,12 @@ swap(r"</title>", '</title><meta name="claude:search" content="Kellerkrawall ist
 swap(r"Loading…", "Der Keller wird aufgeschlossen …")
 swap(r"The game has ended. Reload the page to play again.", "Das Spiel ist beendet. Lade die Seite neu, um noch mal zu spielen.")
 swap(r"This browser does not support WebGPU. Use a current Chrome, Edge, Safari or Firefox.", "Dieser Browser kann kein WebGPU. Bitte nimm ein aktuelles Chrome, Edge, Safari oder Firefox.")
+# Some hosts hand out .data files only as downloads. As a script the assets load everywhere a page can.
+data = p.replace("index.html", "index.data")
+with open(data, "rb") as f: packed = base64.b64encode(f.read()).decode()
+with open(data + ".js", "w") as f:
+    f.write("Module.getPreloadedPackage = () => { const text = atob('" + packed + "'), bytes = new Uint8Array(text.length); for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i); return bytes.buffer; };\n")
+os.remove(data)
+swap(r"<script async src=index.js></script>", "<script src=index.data.js></script><script src=index.js></script>")
 open(p, "w", encoding="utf-8").write(s)
 PY
