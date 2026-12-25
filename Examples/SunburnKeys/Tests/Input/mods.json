@@ -1,0 +1,41 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "mods 0"
+  },
+  {
+   "at": 3.4,
+   "screenshot": "page0"
+  },
+  {
+   "at": 3.5,
+   "command": "mods 1"
+  },
+  {
+   "at": 4.1,
+   "screenshot": "page1"
+  },
+  {
+   "at": 4.2,
+   "command": "mods 2"
+  },
+  {
+   "at": 4.8,
+   "screenshot": "page2"
+  },
+  {
+   "at": 4.9,
+   "command": "mods 3"
+  },
+  {
+   "at": 5.5,
+   "screenshot": "page3"
+  },
+  {
+   "at": 5.9,
+   "quit": true
+  }
+ ]
+}

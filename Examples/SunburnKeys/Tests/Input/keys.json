@@ -1,0 +1,143 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "tell"
+  },
+  {
+   "at": 2.7,
+   "key": "W",
+   "action": "down"
+  },
+  {
+   "at": 3.6,
+   "command": "tell"
+  },
+  {
+   "at": 3.7,
+   "key": "LeftShift",
+   "action": "down"
+  },
+  {
+   "at": 4.5,
+   "command": "tell"
+  },
+  {
+   "at": 4.6,
+   "key": "LeftShift",
+   "action": "up"
+  },
+  {
+   "at": 4.6,
+   "key": "W",
+   "action": "up"
+  },
+  {
+   "at": 4.7,
+   "key": "D",
+   "action": "down"
+  },
+  {
+   "at": 5.4,
+   "command": "tell"
+  },
+  {
+   "at": 5.4,
+   "key": "D",
+   "action": "up"
+  },
+  {
+   "at": 5.6,
+   "command": "go -90.6 -67.4"
+  },
+  {
+   "at": 6.0,
+   "key": "E"
+  },
+  {
+   "at": 7.0,
+   "command": "car.at -124 -50.5 -109"
+  },
+  {
+   "at": 7.2,
+   "key": "W",
+   "action": "down"
+  },
+  {
+   "at": 8.4,
+   "command": "tell"
+  },
+  {
+   "at": 8.4,
+   "key": "A",
+   "action": "down"
+  },
+  {
+   "at": 8.5,
+   "key": "Space",
+   "action": "down"
+  },
+  {
+   "at": 9.0,
+   "command": "tell"
+  },
+  {
+   "at": 9.1,
+   "screenshot": "drift"
+  },
+  {
+   "at": 9.2,
+   "key": "Space",
+   "action": "up"
+  },
+  {
+   "at": 9.2,
+   "key": "A",
+   "action": "up"
+  },
+  {
+   "at": 9.2,
+   "key": "W",
+   "action": "up"
+  },
+  {
+   "at": 9.3,
+   "key": "S",
+   "action": "down"
+  },
+  {
+   "at": 10.8,
+   "command": "tell"
+  },
+  {
+   "at": 10.8,
+   "key": "S",
+   "action": "up"
+  },
+  {
+   "at": 11.2,
+   "key": "Escape"
+  },
+  {
+   "at": 11.8,
+   "screenshot": "pause"
+  },
+  {
+   "at": 11.9,
+   "key": "Down"
+  },
+  {
+   "at": 12.3,
+   "key": "Enter"
+  },
+  {
+   "at": 12.9,
+   "screenshot": "page"
+  },
+  {
+   "at": 13.3,
+   "quit": true
+  }
+ ]
+}

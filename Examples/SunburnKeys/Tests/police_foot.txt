@@ -1,0 +1,11 @@
+2.6 cmd travel OCEAN WALK
+3.6 cmd cash 100
+4.0 cmd stars 1
+6.0 cmd police.tell
+9.0 cmd police.tell
+12.0 cmd police.tell
+15.0 cmd police.tell
+18.0 cmd police.tell
+21.0 cmd police.tell
+25.0 cmd police.tell
+30.0 cmd tell

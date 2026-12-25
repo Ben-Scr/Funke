@@ -1,0 +1,113 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go -8 17.5"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 6.0,
+   "command": "walk 0 1 0"
+  },
+  {
+   "at": 8.0,
+   "command": "walk 0 1 1"
+  },
+  {
+   "at": 10.0,
+   "command": "walk 0 0 0"
+  },
+  {
+   "at": 10.1,
+   "command": "take Coupe"
+  },
+  {
+   "at": 10.5,
+   "command": "car.at -60 -29 -100"
+  },
+  {
+   "at": 13.0,
+   "command": "talk.tell"
+  },
+  {
+   "at": 13.1,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 16.0,
+   "command": "talk.tell"
+  },
+  {
+   "at": 16.1,
+   "command": "drive 0.4 0.6 1"
+  },
+  {
+   "at": 16.9,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 17.5,
+   "command": "car.at -20 14 180"
+  },
+  {
+   "at": 20.5,
+   "screenshot": "a"
+  },
+  {
+   "at": 20.6,
+   "command": "talk.tell"
+  },
+  {
+   "at": 21.0,
+   "command": "car.at 63.7 40 180"
+  },
+  {
+   "at": 21.1,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 23.5,
+   "screenshot": "b"
+  },
+  {
+   "at": 24.0,
+   "command": "car.at 63.7 58 180"
+  },
+  {
+   "at": 26.5,
+   "screenshot": "c"
+  },
+  {
+   "at": 26.6,
+   "command": "talk.tell"
+  },
+  {
+   "at": 34.0,
+   "command": "talk.tell"
+  },
+  {
+   "at": 34.1,
+   "command": "talk theft"
+  },
+  {
+   "at": 36.5,
+   "screenshot": "d"
+  },
+  {
+   "at": 43.0,
+   "command": "talk.tell"
+  },
+  {
+   "at": 43.4,
+   "quit": true
+  }
+ ]
+}

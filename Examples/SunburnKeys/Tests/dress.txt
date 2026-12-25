@@ -1,0 +1,22 @@
+2.5 cmd cash 3000
+2.6 cmd go 322.6 -9.5
+4.4 cmd use
+4.8 key Down
+5.0 key Down
+5.2 key Right
+5.4 key Enter
+5.6 key Enter
+5.8 shot style
+6.0 key Down
+6.2 key Right
+6.4 key Right
+6.6 key Enter
+7.0 shot color
+7.2 key Down
+7.4 key Down
+7.6 key Left
+8.0 key Enter
+8.4 shot bought
+8.5 key Escape
+9.4 cmd town.tell
+9.5 shot worn

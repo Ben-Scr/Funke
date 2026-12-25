@@ -1,0 +1,53 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "travel CITY PARK"
+  },
+  {
+   "at": 3.0,
+   "command": "safe 1"
+  },
+  {
+   "at": 4.0,
+   "command": "arm 8"
+  },
+  {
+   "at": 4.2,
+   "command": "stars 4"
+  },
+  {
+   "at": 9.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 14.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 19.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 22.0,
+   "command": "stars 6"
+  },
+  {
+   "at": 28.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 34.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 42.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 42.4,
+   "quit": true
+  }
+ ]
+}

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Spindrift",
+    "Kind": "2",
+    "Doors": "false",
+    "OwnColor": "false",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.8",
+    "Half": "3.5",
+    "TopSpeed": "21",
+    "Acceleration": "9",
+    "Braking": "8",
+    "TurnRate": "88",
+    "Grip": "11",
+    "DriftGrip": "3.3",
+    "WheelRadius": "0.4",
+    "FrontAxle": "2.6",
+    "RearAxle": "-2.8",
+    "Track": "1.05",
+    "SpringTravel": "0.24",
+    "Official": "false",
+    "Reverse": "5",
+    "Coasting": "2.4",
+    "TurnResponse": "4"
+  }
+}

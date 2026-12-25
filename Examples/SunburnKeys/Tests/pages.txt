@@ -1,0 +1,13 @@
+skip
+6 cmd mods 0
+6.3 shot tabs
+6.4 cmd mods -1
+7 key Escape
+7.3 key Down
+7.6 key Down
+7.9 key Enter
+8.3 shot controls
+8.5 key Escape
+8.8 key Down
+9.1 key Enter
+9.5 shot options

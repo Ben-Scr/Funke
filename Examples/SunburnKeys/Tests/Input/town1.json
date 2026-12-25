@@ -1,0 +1,77 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go -266 -62"
+  },
+  {
+   "at": 5.0,
+   "screenshot": "strip"
+  },
+  {
+   "at": 5.2,
+   "command": "go 251 2"
+  },
+  {
+   "at": 7.2,
+   "screenshot": "gun"
+  },
+  {
+   "at": 7.4,
+   "command": "go 327 0"
+  },
+  {
+   "at": 9.4,
+   "screenshot": "clothes"
+  },
+  {
+   "at": 9.6,
+   "command": "go 260 -66"
+  },
+  {
+   "at": 11.6,
+   "screenshot": "police"
+  },
+  {
+   "at": 11.8,
+   "command": "go 245 -157"
+  },
+  {
+   "at": 13.8,
+   "screenshot": "clinic"
+  },
+  {
+   "at": 14.0,
+   "command": "go 331 -66"
+  },
+  {
+   "at": 16.0,
+   "screenshot": "bank"
+  },
+  {
+   "at": 16.2,
+   "command": "go 350 -181"
+  },
+  {
+   "at": 18.2,
+   "screenshot": "park"
+  },
+  {
+   "at": 18.4,
+   "command": "go -97 150"
+  },
+  {
+   "at": 20.4,
+   "screenshot": "pier"
+  },
+  {
+   "at": 20.6,
+   "command": "tell"
+  },
+  {
+   "at": 21.0,
+   "quit": true
+  }
+ ]
+}

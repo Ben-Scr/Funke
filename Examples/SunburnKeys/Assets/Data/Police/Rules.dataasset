@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "type": "PoliceData",
+  "fields": {
+    "Crimes": "\n\\n0\\nCAR CRASH\\n5\\n6\n\\n1\\nBREAK-IN\\n5\\n20\n\\n2\\nGUNFIRE\\n5\\n9\n\\n3\\nSTOLEN CAR\\n10\\n6\n\\n4\\nASSAULT\\n10\\n12\n\\n5\\nMUGGING\\n15\\n20\n\\n6\\nROBBERY\\n25\\n30\n\\n7\\nSHOOTING\\n25\\n12\n\\n8\\nKILLING\\n40\\n1\n\\n9\\nOFFICER UNDER FIRE\\n40\\n10\n\\n10\\nOFFICER DOWN\\n70\\n1\n\\n11\\nBREAK-IN AT THE STATION\\n15\\n30",
+    "Stars": "\n\\n10\\n1\\n0\\n0\\n0\\n3\\nfalse\\nfalse\\nfalse\\nfalse\\n0\\n0\\ntrue\\nfalse\\n16\\n7\\n60\n\\n40\\n3\\n0\\n0\\n0\\n3.5\\nfalse\\nfalse\\nfalse\\nfalse\\n0\\n1\\ntrue\\nfalse\\n22\\n9\\n80\n\\n90\\n4\\n0\\n0\\n0\\n3.5\\ntrue\\ntrue\\ntrue\\nfalse\\n1\\n1\\ntrue\\ntrue\\n28\\n12\\n105\n\\n170\\n3\\n1\\n0\\n0\\n4\\ntrue\\ntrue\\ntrue\\nfalse\\n2\\n2\\ntrue\\ntrue\\n34\\n14\\n125\n\\n280\\n3\\n2\\n0\\n0\\n4\\ntrue\\ntrue\\ntrue\\ntrue\\n2\\n2\\nfalse\\ntrue\\n40\\n16\\n145\n\\n420\\n2\\n1\\n2\\n1\\n4\\ntrue\\ntrue\\ntrue\\ntrue\\n2\\n2\\nfalse\\ntrue\\n46\\n18\\n165"
+  }
+}

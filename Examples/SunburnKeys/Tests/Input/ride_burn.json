@@ -1,0 +1,145 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.8,
+   "command": "travel OCEAN WALK"
+  },
+  {
+   "at": 3.8,
+   "command": "bring Helicopter"
+  },
+  {
+   "at": 4.6,
+   "command": "take Helicopter"
+  },
+  {
+   "at": 6.0,
+   "command": "drive 0 0 0"
+  },
+  {
+   "at": 6.1,
+   "command": "ride.at -60 26 130 0 0"
+  },
+  {
+   "at": 6.2,
+   "command": "ride.hurt 150"
+  },
+  {
+   "at": 7.5,
+   "screenshot": "burn1"
+  },
+  {
+   "at": 7.6,
+   "command": "ride.tell"
+  },
+  {
+   "at": 9.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 9.1,
+   "screenshot": "burn2"
+  },
+  {
+   "at": 11.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 11.1,
+   "screenshot": "burn3"
+  },
+  {
+   "at": 12.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 12.6,
+   "screenshot": "burn4"
+  },
+  {
+   "at": 15.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 15.1,
+   "screenshot": "burn5"
+  },
+  {
+   "at": 15.5,
+   "quit": true
+  }
+ ]
+}

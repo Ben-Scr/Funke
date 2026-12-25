@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "type": "ShopData",
+  "fields": {
+    "Title": "ICE & SNACKS",
+    "Kind": "0",
+    "Hello": "WHAT WILL IT BE?",
+    "Goods": "\n\\nICE CREAM\\n4\\n12\n\\nSODA\\n4\\n10\n\\nHOT DOG\\n7\\n25",
+    "TillLeast": "0",
+    "TillMost": "0"
+  }
+}

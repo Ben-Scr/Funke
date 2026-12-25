@@ -1,0 +1,65 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "take Coupe"
+  },
+  {
+   "at": 3.6,
+   "command": "car.at -124.0 -50.5 -109"
+  },
+  {
+   "at": 4.0,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 4.35,
+   "screenshot": "burnout"
+  },
+  {
+   "at": 4.36,
+   "command": "sound.tell"
+  },
+  {
+   "at": 8.0,
+   "command": "drive 0.6 1 1"
+  },
+  {
+   "at": 8.6,
+   "screenshot": "slide"
+  },
+  {
+   "at": 8.65,
+   "command": "sound.tell"
+  },
+  {
+   "at": 9.2,
+   "screenshot": "marks"
+  },
+  {
+   "at": 9.6,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 11.5,
+   "screenshot": "grass"
+  },
+  {
+   "at": 11.55,
+   "command": "sound.tell"
+  },
+  {
+   "at": 12.0,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 14.0,
+   "screenshot": "after"
+  },
+  {
+   "at": 14.4,
+   "quit": true
+  }
+ ]
+}

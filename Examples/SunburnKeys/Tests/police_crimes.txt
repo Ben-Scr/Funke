@@ -1,0 +1,13 @@
+2.6 cmd travel OCEAN WALK
+3.6 cmd arm 4
+4.4 cmd aim.at person 1
+6.4 cmd aim.off
+6.6 cmd police.tell
+11.0 cmd police.tell
+11.4 cmd stars 2
+11.6 cmd police.lose
+12.4 cmd police.tell
+12.5 cmd take Sedan
+13.5 cmd police.tell
+20.0 cmd police.tell
+26.0 cmd police.tell

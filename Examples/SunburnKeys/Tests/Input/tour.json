@@ -1,0 +1,165 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 6.0,
+   "command": "cash 2480"
+  },
+  {
+   "at": 6.2,
+   "command": "go -97 226"
+  },
+  {
+   "at": 10.7,
+   "screenshot": "pier"
+  },
+  {
+   "at": 10.9,
+   "command": "go 262 -62"
+  },
+  {
+   "at": 15.4,
+   "screenshot": "police"
+  },
+  {
+   "at": 15.6,
+   "command": "go -352 -62"
+  },
+  {
+   "at": 20.1,
+   "screenshot": "strip"
+  },
+  {
+   "at": 20.3,
+   "command": "go 330 -150"
+  },
+  {
+   "at": 24.8,
+   "screenshot": "park"
+  },
+  {
+   "at": 25.0,
+   "command": "go 470 150"
+  },
+  {
+   "at": 29.5,
+   "screenshot": "docks"
+  },
+  {
+   "at": 29.7,
+   "command": "go 205 62"
+  },
+  {
+   "at": 34.2,
+   "screenshot": "marina"
+  },
+  {
+   "at": 34.4,
+   "command": "go -60 -250"
+  },
+  {
+   "at": 38.9,
+   "screenshot": "palmrows"
+  },
+  {
+   "at": 39.1,
+   "command": "go -380 -330"
+  },
+  {
+   "at": 43.6,
+   "screenshot": "airfield"
+  },
+  {
+   "at": 43.8,
+   "command": "go -440 40"
+  },
+  {
+   "at": 48.3,
+   "screenshot": "flats"
+  },
+  {
+   "at": 48.5,
+   "command": "go -20 140"
+  },
+  {
+   "at": 53.0,
+   "screenshot": "beach"
+  },
+  {
+   "at": 53.4,
+   "quit": true
+  }
+ ]
+}

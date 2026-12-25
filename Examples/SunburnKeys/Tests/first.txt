@@ -1,0 +1,19 @@
+2.5 cmd tell
+2.6 shot start
+2.7 cmd walk 0.4 -1 0
+4.0 shot walk
+4.1 cmd walk 1 0 1
+5.0 shot run
+5.1 cmd keys
+5.2 cmd take Coupe
+5.4 cmd tell
+5.9 shot car
+6.0 cmd drive -1 0.4 0
+7.0 cmd tell
+7.1 cmd car.at -60 -23 -65
+7.2 cmd drive 1 0 0
+8.8 shot road
+9.0 cmd tell
+9.1 cmd drive 0 1 1
+9.6 shot drift
+9.8 cmd tell

@@ -1,0 +1,45 @@
+3 cmd go -14 124
+5.0 cmd talk next
+5.05 cmd talk next
+5.1 cmd talk next
+5.15 cmd talk next
+5.2 cmd talk next
+5.25 cmd talk next
+5.3 cmd talk next
+5.35 cmd talk next
+5.4 cmd talk next
+5.45 cmd talk next
+5.5 cmd talk next
+5.55 cmd talk next
+5.6 cmd talk next
+5.65 cmd talk next
+5.7 cmd talk next
+5.75 cmd talk next
+5.8 cmd talk next
+5.85 cmd talk next
+6 cmd take Coupe
+6.2 cmd car.at -9.9 119.5 160
+16 cmd drive 1 0 0
+16.1 cmd aim 17 14
+16.8 shot n0
+17.3 shot o0
+17.5 cmd drive 0 0 1
+17.6 cmd people.tell
+21 cmd drive 1 0 0
+21.1 cmd aim 17 14
+21.8 shot n1
+22.3 shot o1
+22.5 cmd drive 0 0 1
+22.6 cmd people.tell
+26 cmd drive 1 0 0
+26.1 cmd aim 17 14
+26.8 shot n2
+27.3 shot o2
+27.5 cmd drive 0 0 1
+27.6 cmd people.tell
+31 cmd drive 1 0 0
+31.1 cmd aim 17 14
+31.8 shot n3
+32.3 shot o3
+32.5 cmd drive 0 0 1
+32.6 cmd people.tell

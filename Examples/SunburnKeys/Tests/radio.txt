@@ -1,0 +1,15 @@
+3 cmd travel DINER
+skip
+9 cmd probe.start
+10 cmd take Coupe
+13 cmd probe.tell radio
+13.1 cmd leave
+14 cmd travel GARAGE
+17 cmd probe.start
+20 cmd probe.tell garage
+20.5 cmd probe.start
+21 cmd fx Fireball 3 1 3 30
+21 cmd fx Smoke 3 1 3 40
+21.2 cmd fx Fireball -4 1 5 30
+22 cmd fx Smoke -4 1 5 60
+23.5 cmd probe.tell blasts

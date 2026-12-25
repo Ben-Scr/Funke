@@ -1,0 +1,85 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "tell"
+  },
+  {
+   "at": 2.6,
+   "screenshot": "start"
+  },
+  {
+   "at": 2.7,
+   "command": "walk 0.4 -1 0"
+  },
+  {
+   "at": 4.0,
+   "screenshot": "walk"
+  },
+  {
+   "at": 4.1,
+   "command": "walk 1 0 1"
+  },
+  {
+   "at": 5.0,
+   "screenshot": "run"
+  },
+  {
+   "at": 5.1,
+   "command": "keys"
+  },
+  {
+   "at": 5.2,
+   "command": "take Coupe"
+  },
+  {
+   "at": 5.4,
+   "command": "tell"
+  },
+  {
+   "at": 5.9,
+   "screenshot": "car"
+  },
+  {
+   "at": 6.0,
+   "command": "drive -1 0.4 0"
+  },
+  {
+   "at": 7.0,
+   "command": "tell"
+  },
+  {
+   "at": 7.1,
+   "command": "car.at -60 -23 -65"
+  },
+  {
+   "at": 7.2,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 8.8,
+   "screenshot": "road"
+  },
+  {
+   "at": 9.0,
+   "command": "tell"
+  },
+  {
+   "at": 9.1,
+   "command": "drive 0 1 1"
+  },
+  {
+   "at": 9.6,
+   "screenshot": "drift"
+  },
+  {
+   "at": 9.8,
+   "command": "tell"
+  },
+  {
+   "at": 10.200000000000001,
+   "quit": true
+  }
+ ]
+}

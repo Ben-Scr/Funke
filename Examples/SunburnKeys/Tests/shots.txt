@@ -1,0 +1,27 @@
+3 cmd travel GARAGE
+3 cmd safe 1
+skip
+6.20 cmd arm 3
+6.50 cmd aim.at 9,5 0
+6.90 cmd aim.at 9,5 1
+6.95 shot pistol1
+6.99 shot pistol2
+7.10 cmd aim.at 9,5 0
+7.40 cmd arm 4
+7.70 cmd aim.at 9,5 0
+8.10 cmd aim.at 9,5 1
+8.15 shot revolver1
+8.19 shot revolver2
+8.30 cmd aim.at 9,5 0
+8.60 cmd arm 6
+8.90 cmd aim.at 9,5 0
+9.30 cmd aim.at 9,5 1
+9.35 shot shotgun1
+9.39 shot shotgun2
+9.50 cmd aim.at 9,5 0
+9.80 cmd arm 7
+10.10 cmd aim.at 9,5 0
+10.50 cmd aim.at 9,5 1
+10.55 shot rifle1
+10.59 shot rifle2
+10.70 cmd aim.at 9,5 0

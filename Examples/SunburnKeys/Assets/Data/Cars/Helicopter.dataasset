@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Skylark",
+    "Kind": "3",
+    "Doors": "true",
+    "OwnColor": "false",
+    "Starts": "RotorStart",
+    "Hint": "SPACE CLIMBS, CTRL SINKS",
+    "Overhang": "0.8",
+    "Half": "3",
+    "TopSpeed": "27",
+    "Acceleration": "10",
+    "Braking": "14",
+    "TurnRate": "95",
+    "Grip": "9",
+    "DriftGrip": "2.6999999999999997",
+    "WheelRadius": "0.4",
+    "FrontAxle": "1.5",
+    "RearAxle": "-1.9",
+    "Track": "0.95",
+    "SpringTravel": "0.24",
+    "Official": "false",
+    "Reverse": "9",
+    "Coasting": "5.5",
+    "TurnResponse": "5"
+  }
+}

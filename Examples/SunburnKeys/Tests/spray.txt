@@ -1,0 +1,21 @@
+2.5 cmd cash 900
+2.6 cmd take Coupe
+2.8 cmd car.at 51.0 66.3 75.5
+4.0 cmd car.at 37.2 62.7 75.5
+5.2 cmd town.tell
+5.3 shot booth
+5.4 cmd use
+6.0 key Down
+6.2 key Down
+6.6 key Right
+6.8 key Enter
+7.2 shot chosen
+7.4 key Down
+7.6 key Down
+7.8 key Down
+8.0 key Down
+8.2 cmd town.tell
+8.4 shot ring
+8.6 key Enter
+9.8 shot sprayed
+9.9 cmd town.tell

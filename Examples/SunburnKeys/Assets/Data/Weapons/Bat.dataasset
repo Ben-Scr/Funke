@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "type": "WeaponData",
+  "fields": {
+    "Icon": "5611715057820302118",
+    "Title": "Baseball bat",
+    "Price": "40",
+    "RoundsPrice": "0",
+    "Kind": "0",
+    "Damage": "26",
+    "OnCars": "0.35",
+    "Range": "1.8",
+    "Every": "0.6",
+    "Push": "3",
+    "KnockDown": "0.45",
+    "Hold": "Guard",
+    "Attack": "Swing",
+    "LandsAt": "0.45",
+    "HitSound": "Thud",
+    "Volume": "0.8",
+    "Kick": "0.6",
+    "Held": "8057769358727440227",
+    "Lying": "768391422443385769"
+  }
+}

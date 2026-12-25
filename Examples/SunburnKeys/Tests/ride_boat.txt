@@ -1,0 +1,33 @@
+skip
+3 cmd travel MARINA
+5 cmd go 250 100
+6 cmd ride.tell
+6.1 shot jetty
+6.5 cmd take MotorBoat
+8 cmd ride.tell
+8.1 shot in
+8.2 cmd drive 1 0 0
+9.5 shot start
+11 cmd drive 1 0.7 0
+12.5 shot turn
+13 cmd ride.tell
+14 cmd drive 1 0 0
+16 shot full
+16.1 cmd ride.tell
+16.5 cmd drive 0 0 1
+20 cmd ride.tell
+20.1 cmd leave
+21 cmd ride.tell
+21.2 shot swim
+21.4 cmd walk 1 0 0
+23 shot swim2
+23.1 cmd ride.tell
+23.3 cmd take MotorBoat
+25 cmd ride.tell
+25.1 cmd ride.at 246 -0.35 125 0 14
+25.2 cmd drive 1 0 0
+28.5 cmd ride.tell
+28.6 shot beach
+29 cmd leave
+29.4 cmd ride.tell
+30 shot out

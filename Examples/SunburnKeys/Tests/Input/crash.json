@@ -1,0 +1,61 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "take Coupe"
+  },
+  {
+   "at": 3.6,
+   "command": "car.at -124.0 -50.5 -109"
+  },
+  {
+   "at": 3.8,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 5.0,
+   "screenshot": "before"
+  },
+  {
+   "at": 5.4,
+   "screenshot": "lamp"
+  },
+  {
+   "at": 5.7,
+   "screenshot": "lamp2"
+  },
+  {
+   "at": 6.4,
+   "screenshot": "lamp3"
+  },
+  {
+   "at": 6.5,
+   "command": "tell"
+  },
+  {
+   "at": 6.6,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 8.6,
+   "command": "tell"
+  },
+  {
+   "at": 8.7,
+   "command": "leave"
+  },
+  {
+   "at": 9.3,
+   "command": "tell"
+  },
+  {
+   "at": 9.4,
+   "screenshot": "out"
+  },
+  {
+   "at": 9.8,
+   "quit": true
+  }
+ ]
+}

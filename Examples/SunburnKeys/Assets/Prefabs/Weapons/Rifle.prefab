@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "type": "Prefab",
+  "Entities": [
+    {
+      "uuid": "1001",
+      "name": "Rifle",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "WeaponPickup",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "WeaponPickup": [
+          {
+            "name": "Weapon",
+            "type": "dataasset:WeaponData",
+            "value": "2661781980031636009"
+          },
+          {
+            "name": "Visual",
+            "type": "entity",
+            "value": "1002"
+          },
+          {
+            "name": "Marker",
+            "type": "entity",
+            "value": "1003"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1002",
+      "name": "Visual",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 0.6,
+        "posZ": 0,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 2.0,
+        "scaleY": 2.0,
+        "scaleZ": 2.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3478166767220858485",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1003",
+      "name": "Marker",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 0.03,
+        "posZ": 0,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 1.5,
+        "scaleY": 1.0,
+        "scaleZ": 1.5
+      },
+      "MeshRenderer": {
+        "mesh": 2,
+        "material": "7782741355341211566",
+        "castShadows": false
+      }
+    }
+  ]
+}

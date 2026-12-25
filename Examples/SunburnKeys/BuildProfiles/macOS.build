@@ -1,0 +1,10 @@
+{
+  "name": "macOS",
+  "platform": "MacOS",
+  "renderBackend": "Metal",
+  "bundleDotNetRuntime": true,
+  "trimDotNetRuntime": true,
+  "bundleAssets": false,
+  "compressAssetBundles": false,
+  "assetBundleCompression": "LZ4"
+}

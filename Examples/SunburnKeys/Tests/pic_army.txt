@@ -1,0 +1,11 @@
+skip
+2.6 cmd travel JUNCTION
+3.0 cmd safe 1
+4.0 cmd arm 8
+4.2 cmd stars 6
+14.0 shot a1
+18.0 shot a2
+22.0 shot a3
+26.0 shot a4
+30.0 shot a5
+33.0 cmd police.tell

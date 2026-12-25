@@ -1,0 +1,5 @@
+2.5 cmd probe.start
+3.0 cmd crowd StreetPerson 10 -96 -60
+3.4 cmd crowd StreetPerson 10 -96 -50
+3.8 cmd crowd BeachPerson 10 -86 -56
+4.3 cmd probe.tell spawn

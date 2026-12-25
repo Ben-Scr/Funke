@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "name": "Piece_8_5",
+  "systems": [],
+  "entities": [
+    {
+      "uuid": "8240792584713207854",
+      "name": "Ground",
+      "Transform3D": {
+        "posX": 455.0,
+        "posY": 0,
+        "posZ": 260.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7366281897229439377",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": false,
+        "customMesh": "5162078440425541396",
+        "friction": 0.6
+      }
+    },
+    {
+      "uuid": "2303724106998479302",
+      "name": "Shore",
+      "Transform3D": {
+        "posX": 455.0,
+        "posY": 0,
+        "posZ": 260.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8287908152880445633",
+        "material": "364716419305121120",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "6744198887397358020",
+      "name": "Grass and wires",
+      "Transform3D": {
+        "posX": 455.0,
+        "posY": 0,
+        "posZ": 260.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7887262447560103095",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "2691781632515217303",
+      "name": "Buildings",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7963937326406079670",
+      "uuid": "5142815862644795843",
+      "name": "Crane",
+      "parentUuid": "2691781632515217303",
+      "Overrides": {
+        "Transform3D.posX": 446.0,
+        "Transform3D.posZ": 224.0
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.9176,
+          "MeshRenderer.color.g": 0.549,
+          "MeshRenderer.color.b": 0.2078
+        }
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7963937326406079670",
+      "uuid": "4882043510269520601",
+      "name": "Crane",
+      "parentUuid": "2691781632515217303",
+      "Overrides": {
+        "Transform3D.posX": 510.0,
+        "Transform3D.posZ": 224.0
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.9176,
+          "MeshRenderer.color.g": 0.549,
+          "MeshRenderer.color.b": 0.2078
+        }
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "4689860630835424025",
+      "uuid": "6451549193114856705",
+      "name": "Ship",
+      "parentUuid": "2691781632515217303",
+      "Overrides": {
+        "Transform3D.posX": 478.0,
+        "Transform3D.posZ": 246.6,
+        "Transform3D.posY": -1.5
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.6235,
+          "MeshRenderer.color.g": 0.2039,
+          "MeshRenderer.color.b": 0.2549
+        }
+      }
+    },
+    {
+      "uuid": "663475521029180050",
+      "name": "Street",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "727786404836816277",
+      "name": "Lamp",
+      "parentUuid": "663475521029180050",
+      "Overrides": {
+        "Transform3D.posX": 427.29,
+        "Transform3D.posZ": 195.42,
+        "Transform3D.rotY": 146.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "526801652552861488",
+      "name": "Lamp",
+      "parentUuid": "663475521029180050",
+      "Overrides": {
+        "Transform3D.posX": 453.12,
+        "Transform3D.posZ": 196.83,
+        "Transform3D.rotY": 342.9
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "6857356826888326587",
+      "uuid": "6567246133998087704",
+      "name": "Bin",
+      "parentUuid": "663475521029180050",
+      "Overrides": {
+        "Transform3D.posX": 459.14,
+        "Transform3D.posZ": 210.35,
+        "Transform3D.rotY": 169.3
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "2068557502741738116",
+      "name": "Lamp",
+      "parentUuid": "663475521029180050",
+      "Overrides": {
+        "Transform3D.posX": 475.27,
+        "Transform3D.posZ": 210.21,
+        "Transform3D.rotY": 179.7
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "722704938178788493",
+      "uuid": "1728977165608442303",
+      "name": "Bench",
+      "parentUuid": "663475521029180050",
+      "Overrides": {
+        "Transform3D.posX": 483.6,
+        "Transform3D.posZ": 198.11,
+        "Transform3D.rotY": 5.8
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "2199233867433608311",
+      "name": "Lamp",
+      "parentUuid": "663475521029180050",
+      "Overrides": {
+        "Transform3D.posX": 497.63,
+        "Transform3D.posZ": 197.16,
+        "Transform3D.rotY": 15.8
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3343551007139715236",
+      "uuid": "120830185363947385",
+      "name": "Hydrant",
+      "parentUuid": "663475521029180050",
+      "Overrides": {
+        "Transform3D.posX": 509.35,
+        "Transform3D.posZ": 203.59,
+        "Transform3D.rotY": 202.1
+      }
+    }
+  ]
+}

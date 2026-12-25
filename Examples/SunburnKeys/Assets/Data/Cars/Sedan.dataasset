@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Mercer 88",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "false",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.8",
+    "Half": "2.45",
+    "TopSpeed": "29",
+    "Acceleration": "9.5",
+    "Braking": "23",
+    "TurnRate": "130",
+    "Grip": "34",
+    "DriftGrip": "10.2",
+    "WheelRadius": "0.36",
+    "FrontAxle": "1.5",
+    "RearAxle": "-1.46",
+    "Track": "0.86",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

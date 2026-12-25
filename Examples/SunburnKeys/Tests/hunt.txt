@@ -1,0 +1,16 @@
+3 cmd mood wild
+3 cmd take Coupe
+3.6 cmd car.at -124.0 -50.5 -109
+skip
+9 cmd highway 17 1
+12 cmd event hunt
+14 shot
+14.1 cmd fight.tell
+17 shot
+17.1 cmd fight.tell
+20 shot
+20.1 cmd fight.tell
+23 shot
+23.1 cmd fight.tell
+26 shot
+26.1 cmd fight.tell

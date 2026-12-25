@@ -1,0 +1,41 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "take Coupe"
+  },
+  {
+   "at": 3.2,
+   "command": "safe 1"
+  },
+  {
+   "at": 3.4,
+   "command": "stars 3"
+  },
+  {
+   "at": 3.6,
+   "command": "highway 17 east"
+  },
+  {
+   "at": 7.0,
+   "command": "police.block"
+  },
+  {
+   "at": 11.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 14.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 18.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 18.4,
+   "quit": true
+  }
+ ]
+}

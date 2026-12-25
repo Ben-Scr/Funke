@@ -1,0 +1,16 @@
+2.6 cmd travel POLICE
+4.0 cmd arm 4
+4.4 cmd arm 8
+5.0 cmd police.tell
+5.2 cmd police.arrest
+11.0 cmd police.tell
+11.1 cmd tell
+11.2 cmd save
+11.6 cmd load
+12.6 cmd police.tell
+13.0 cmd go 260 -88
+15.5 cmd police.tell
+16.0 cmd go 244.8 -89.4
+16.6 cmd use
+17.0 cmd police.tell
+22.0 cmd police.tell

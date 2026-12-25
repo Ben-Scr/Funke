@@ -1,0 +1,31 @@
+skip
+2.8 cmd travel PIER
+3.8 cmd bring MotorBoat
+4.8 cmd ride.at -64 -0.35 230 0 14
+4.9 cmd drive 1 0 0
+6.5 cmd ride.tell
+7 cmd ride.tell
+7.5 cmd ride.tell
+8 cmd ride.tell
+8.2 shot boat
+8.5 cmd drive -1 0 0
+11 cmd ride.tell
+11.2 cmd drive 0 0 1
+13 cmd leave
+13.5 cmd bring Seaplane
+14.5 cmd ride.at -64 -0.35 240 0 16
+14.6 cmd drive 0.6 0 0
+14.7 cmd lift -1
+17 cmd ride.tell
+17.5 cmd ride.tell
+18 cmd ride.tell
+18.5 cmd ride.tell
+18.6 shot plane
+19 cmd ride.at -64 5 250 0 25
+19.1 cmd drive 0 0 0
+21 cmd ride.tell
+22 cmd ride.tell
+23 cmd ride.tell
+23.1 shot sand
+23.2 cmd leave
+24 cmd ride.tell

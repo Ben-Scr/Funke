@@ -1,0 +1,177 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "travel DINER"
+  },
+  {
+   "at": 3.2,
+   "command": "mood wild"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 6.0,
+   "command": "fight.tell"
+  },
+  {
+   "at": 6.1,
+   "command": "event mob"
+  },
+  {
+   "at": 7.2,
+   "screenshot": "t7_2"
+  },
+  {
+   "at": 8.0,
+   "command": "aim.at person 1"
+  },
+  {
+   "at": 8.6,
+   "screenshot": "t8_6"
+  },
+  {
+   "at": 9.2,
+   "command": "aim.at person 1"
+  },
+  {
+   "at": 9.8,
+   "command": "fight.tell"
+  },
+  {
+   "at": 10.0,
+   "screenshot": "t10"
+  },
+  {
+   "at": 10.4,
+   "command": "arm 1"
+  },
+  {
+   "at": 10.8,
+   "command": "aim.at person 1"
+  },
+  {
+   "at": 11.6,
+   "screenshot": "t11_6"
+  },
+  {
+   "at": 12.2,
+   "command": "aim.at person 1"
+  },
+  {
+   "at": 13.0,
+   "command": "fight.tell"
+  },
+  {
+   "at": 13.2,
+   "screenshot": "t13_2"
+  },
+  {
+   "at": 14.0,
+   "command": "aim.off"
+  },
+  {
+   "at": 16.0,
+   "command": "fight.tell"
+  },
+  {
+   "at": 16.1,
+   "screenshot": "t16_1"
+  },
+  {
+   "at": 20.0,
+   "command": "fight.tell"
+  },
+  {
+   "at": 20.1,
+   "screenshot": "t20_1"
+  },
+  {
+   "at": 24.0,
+   "command": "fight.tell"
+  },
+  {
+   "at": 24.1,
+   "screenshot": "t24_1"
+  },
+  {
+   "at": 26.0,
+   "command": "fight.tell"
+  },
+  {
+   "at": 26.4,
+   "quit": true
+  }
+ ]
+}

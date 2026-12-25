@@ -1,0 +1,225 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.8,
+   "command": "travel POLICE"
+  },
+  {
+   "at": 3.6,
+   "command": "go 275.4 -95.6"
+  },
+  {
+   "at": 4.2,
+   "command": "ride.tell"
+  },
+  {
+   "at": 4.3,
+   "screenshot": "foot"
+  },
+  {
+   "at": 4.5,
+   "command": "use"
+  },
+  {
+   "at": 6.8,
+   "command": "ride.tell"
+  },
+  {
+   "at": 6.9,
+   "screenshot": "roof"
+  },
+  {
+   "at": 7.2,
+   "command": "go 252.5 -84.5"
+  },
+  {
+   "at": 7.3,
+   "command": "take Helicopter"
+  },
+  {
+   "at": 9.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 9.1,
+   "screenshot": "in"
+  },
+  {
+   "at": 9.2,
+   "command": "drive 0 0 0"
+  },
+  {
+   "at": 10.8,
+   "command": "lift 1"
+  },
+  {
+   "at": 12.6,
+   "command": "ride.tell"
+  },
+  {
+   "at": 12.7,
+   "screenshot": "up"
+  },
+  {
+   "at": 13.2,
+   "command": "lift 0"
+  },
+  {
+   "at": 13.3,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 15.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 15.6,
+   "screenshot": "fly"
+  },
+  {
+   "at": 16.0,
+   "command": "drive 1 0.6 0"
+  },
+  {
+   "at": 17.5,
+   "screenshot": "turn"
+  },
+  {
+   "at": 18.0,
+   "command": "drive 0 0 0"
+  },
+  {
+   "at": 19.5,
+   "command": "ride.at 262 14 -120 0 0"
+  },
+  {
+   "at": 19.6,
+   "command": "lift -1"
+  },
+  {
+   "at": 23.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 23.6,
+   "screenshot": "land"
+  },
+  {
+   "at": 24.0,
+   "command": "leave"
+  },
+  {
+   "at": 24.6,
+   "command": "ride.tell"
+  },
+  {
+   "at": 24.7,
+   "screenshot": "out"
+  },
+  {
+   "at": 25.0,
+   "command": "take Helicopter"
+  },
+  {
+   "at": 26.2,
+   "command": "ride.at 240 6 -150 0 10"
+  },
+  {
+   "at": 26.3,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 28.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 28.1,
+   "screenshot": "wall"
+  },
+  {
+   "at": 30.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 30.1,
+   "screenshot": "wall2"
+  },
+  {
+   "at": 30.5,
+   "quit": true
+  }
+ ]
+}

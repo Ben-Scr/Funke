@@ -1,0 +1,429 @@
+{
+  "version": 1,
+  "type": "Prefab",
+  "Entities": [
+    {
+      "uuid": "1001",
+      "name": "Police",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": false,
+        "customMesh": "1425290920283875304",
+        "friction": 0.6
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      },
+      "Scripts": [
+        {
+          "className": "Room",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Room": [
+          {
+            "name": "Shell",
+            "type": "entity",
+            "value": "1002"
+          },
+          {
+            "name": "Inside",
+            "type": "entity",
+            "value": "1003"
+          },
+          {
+            "name": "Walls",
+            "type": "list",
+            "value": "\n1004\n1005\n1006\n1007",
+            "itemType": "entity"
+          },
+          {
+            "name": "Size",
+            "type": "vector2",
+            "value": "34,20"
+          },
+          {
+            "name": "Doors",
+            "type": "list",
+            "value": "\n0,10,3.6\n2,-10,1.6"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1002",
+      "name": "Visual",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7170670992926611281",
+        "material": "8261256283183048530",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1003",
+      "name": "Inside",
+      "parentUuid": "1001",
+      "disabled": true,
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7478090383165721221",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1004",
+      "name": "Wall front",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "2293586217998115703",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1005",
+      "name": "Wall right",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "5010778257457448013",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1006",
+      "name": "Wall back",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "1543601679474088368",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1007",
+      "name": "Wall left",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "2622435610523422144",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1955347493860815037",
+      "uuid": "1008",
+      "name": "Police",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": 0,
+        "Transform3D.posZ": -1.2,
+        "Transform3D.rotY": 180
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1955347493860815037",
+      "uuid": "1009",
+      "name": "Police",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": -9.5,
+        "Transform3D.posZ": 3.4,
+        "Transform3D.rotY": 90
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1955347493860815037",
+      "uuid": "1010",
+      "name": "Police",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": 5.6,
+        "Transform3D.posZ": -5.0,
+        "Transform3D.rotY": -90
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1184684667691152206",
+      "uuid": "1011",
+      "name": "Street",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": 14.2,
+        "Transform3D.posZ": -5.4,
+        "Transform3D.rotY": 180
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1184684667691152206",
+      "uuid": "1012",
+      "name": "Street",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": -4.6,
+        "Transform3D.posZ": 7.2,
+        "Transform3D.rotY": -90
+      }
+    },
+    {
+      "uuid": "1013",
+      "name": "Evidence",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": -15.2,
+        "posY": 0,
+        "posZ": -7.4,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3311786470581327151",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      },
+      "Scripts": [
+        {
+          "className": "EvidenceLocker",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "EvidenceLocker": []
+      }
+    },
+    {
+      "uuid": "1014",
+      "name": "Roof",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "BoxCollider3D": {
+        "size": {
+          "x": 34,
+          "y": 5.019999999999999,
+          "z": 20
+        },
+        "center": {
+          "x": 0,
+          "y": 5.809999999999999,
+          "z": 0
+        }
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      }
+    },
+    {
+      "uuid": "1015",
+      "name": "Landing place",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": -9.5,
+        "posY": 0,
+        "posZ": -1,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "BoxCollider3D": {
+        "size": {
+          "x": 9.0,
+          "y": 0.5,
+          "z": 9.0
+        },
+        "center": {
+          "x": 0,
+          "y": 8.37,
+          "z": 0
+        }
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3737972941279429557",
+      "uuid": "1016",
+      "name": "Rifle",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": -13.6,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": -6.6
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "4521289716885815442",
+      "uuid": "1017",
+      "name": "Shotgun",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": -11.2,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": -6.6
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7481181089014946423",
+      "uuid": "1018",
+      "name": "Smg",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": -8.8,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": -6.6
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+3 cmd mood wild
+3 cmd go -8 17.5
+skip
+14 cmd steal.halt 9
+18 cmd steal.at 1
+18.3 cmd steal
+18.9 shot
+19.6 shot
+21 shot
+21.1 cmd fight.tell
+23 shot
+23.1 cmd fight.tell
+25 shot
+26 cmd fight.tell
+28 shot
+28.1 cmd fight.tell

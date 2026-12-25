@@ -1,0 +1,185 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "travel GARAGE"
+  },
+  {
+   "at": 3.0,
+   "command": "safe 1"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 6.2,
+   "command": "arm 3"
+  },
+  {
+   "at": 6.5,
+   "command": "aim.at 9,5 0"
+  },
+  {
+   "at": 6.9,
+   "command": "aim.at 9,5 1"
+  },
+  {
+   "at": 6.95,
+   "screenshot": "pistol1"
+  },
+  {
+   "at": 6.99,
+   "screenshot": "pistol2"
+  },
+  {
+   "at": 7.1,
+   "command": "aim.at 9,5 0"
+  },
+  {
+   "at": 7.4,
+   "command": "arm 4"
+  },
+  {
+   "at": 7.7,
+   "command": "aim.at 9,5 0"
+  },
+  {
+   "at": 8.1,
+   "command": "aim.at 9,5 1"
+  },
+  {
+   "at": 8.15,
+   "screenshot": "revolver1"
+  },
+  {
+   "at": 8.19,
+   "screenshot": "revolver2"
+  },
+  {
+   "at": 8.3,
+   "command": "aim.at 9,5 0"
+  },
+  {
+   "at": 8.6,
+   "command": "arm 6"
+  },
+  {
+   "at": 8.9,
+   "command": "aim.at 9,5 0"
+  },
+  {
+   "at": 9.3,
+   "command": "aim.at 9,5 1"
+  },
+  {
+   "at": 9.35,
+   "screenshot": "shotgun1"
+  },
+  {
+   "at": 9.39,
+   "screenshot": "shotgun2"
+  },
+  {
+   "at": 9.5,
+   "command": "aim.at 9,5 0"
+  },
+  {
+   "at": 9.8,
+   "command": "arm 7"
+  },
+  {
+   "at": 10.1,
+   "command": "aim.at 9,5 0"
+  },
+  {
+   "at": 10.5,
+   "command": "aim.at 9,5 1"
+  },
+  {
+   "at": 10.55,
+   "screenshot": "rifle1"
+  },
+  {
+   "at": 10.59,
+   "screenshot": "rifle2"
+  },
+  {
+   "at": 10.7,
+   "command": "aim.at 9,5 0"
+  },
+  {
+   "at": 11.1,
+   "quit": true
+  }
+ ]
+}

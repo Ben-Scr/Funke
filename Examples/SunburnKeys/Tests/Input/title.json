@@ -1,0 +1,73 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "cash 1234"
+  },
+  {
+   "at": 2.6,
+   "command": "go -97 200"
+  },
+  {
+   "at": 4.4,
+   "command": "save"
+  },
+  {
+   "at": 4.6,
+   "command": "go 331 -52"
+  },
+  {
+   "at": 6.4,
+   "command": "title"
+  },
+  {
+   "at": 7.0,
+   "screenshot": "saved"
+  },
+  {
+   "at": 7.1,
+   "key": "Down"
+  },
+  {
+   "at": 7.3,
+   "key": "Enter"
+  },
+  {
+   "at": 11.0,
+   "command": "town.tell"
+  },
+  {
+   "at": 11.1,
+   "screenshot": "continued"
+  },
+  {
+   "at": 11.2,
+   "command": "title"
+  },
+  {
+   "at": 11.7,
+   "key": "Down"
+  },
+  {
+   "at": 11.8,
+   "key": "Down"
+  },
+  {
+   "at": 12.0,
+   "key": "Enter"
+  },
+  {
+   "at": 12.7,
+   "screenshot": "fresh"
+  },
+  {
+   "at": 12.8,
+   "command": "town.tell"
+  },
+  {
+   "at": 13.200000000000001,
+   "quit": true
+  }
+ ]
+}

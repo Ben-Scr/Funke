@@ -1,0 +1,41 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "go -101 -84"
+  },
+  {
+   "at": 3.2,
+   "screenshot": "behind"
+  },
+  {
+   "at": 3.3,
+   "command": "go -78 -83"
+  },
+  {
+   "at": 4.0,
+   "screenshot": "behind2"
+  },
+  {
+   "at": 4.1,
+   "command": "take Coupe"
+  },
+  {
+   "at": 5.2,
+   "command": "car.at -140 -62 -120"
+  },
+  {
+   "at": 5.4,
+   "command": "drive 0.6 0 0"
+  },
+  {
+   "at": 6.6,
+   "screenshot": "junction"
+  },
+  {
+   "at": 7.0,
+   "quit": true
+  }
+ ]
+}

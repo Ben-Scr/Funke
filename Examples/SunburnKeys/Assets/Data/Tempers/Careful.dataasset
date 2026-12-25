@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "type": "TemperData",
+  "fields": {
+    "Title": "Careful",
+    "Weight": "20",
+    "LeastNerve": "0.25",
+    "MostNerve": "0.55",
+    "Robbed": "0",
+    "Attacked": "0",
+    "Bumped": "0",
+    "Crashed": "0",
+    "Fuse": "5",
+    "Angry": "\nHEY!\nWATCH IT!",
+    "Health": "60"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "type": "EffectData",
+  "fields": {
+    "Title": "Flash",
+    "Shape": "2",
+    "Life": "0.1",
+    "Size": "0.46",
+    "Speed": "4",
+    "Colors": "\n1,0.9764705882352941,0.8627450980392157,1\n1,0.8431372549019608,0.4,1\n1,0.6039215686274509,0.23529411764705882,1",
+    "Cone": "16",
+    "Radius": "0.02",
+    "Drag": "2",
+    "SizeAtStart": "1",
+    "SizeAtMiddle": "0.8",
+    "SizeAtEnd": "0.35",
+    "FadesFrom": "1"
+  }
+}

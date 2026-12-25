@@ -1,0 +1,153 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.6,
+   "command": "take Coupe"
+  },
+  {
+   "at": 3.0,
+   "command": "stars 3"
+  },
+  {
+   "at": 9.0,
+   "screenshot": "lamp"
+  },
+  {
+   "at": 10.0,
+   "command": "go 40 40"
+  },
+  {
+   "at": 10.2,
+   "command": "police.view 1"
+  },
+  {
+   "at": 14.0,
+   "command": "police.lose"
+  },
+  {
+   "at": 18.0,
+   "screenshot": "known"
+  },
+  {
+   "at": 19.0,
+   "command": "police.hot"
+  },
+  {
+   "at": 20.0,
+   "command": "map 0"
+  },
+  {
+   "at": 20.6,
+   "screenshot": "map"
+  },
+  {
+   "at": 21.0,
+   "command": "close"
+  },
+  {
+   "at": 21.4,
+   "command": "mods 3"
+  },
+  {
+   "at": 22.0,
+   "screenshot": "mods"
+  },
+  {
+   "at": 23.0,
+   "command": "close"
+  },
+  {
+   "at": 23.4,
+   "command": "stars 1"
+  },
+  {
+   "at": 23.5,
+   "command": "police.arrest"
+  },
+  {
+   "at": 25.6,
+   "screenshot": "locked"
+  },
+  {
+   "at": 30.0,
+   "screenshot": "station"
+  },
+  {
+   "at": 30.4,
+   "quit": true
+  }
+ ]
+}

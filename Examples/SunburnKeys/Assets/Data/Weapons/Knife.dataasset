@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "type": "WeaponData",
+  "fields": {
+    "Icon": "5995431773645414281",
+    "Title": "Knife",
+    "Price": "60",
+    "RoundsPrice": "0",
+    "Kind": "0",
+    "Damage": "32",
+    "OnCars": "0.08",
+    "Range": "1.45",
+    "Every": "0.42",
+    "Push": "0.6",
+    "KnockDown": "0",
+    "Hold": "Guard",
+    "Attack": "Stab",
+    "LandsAt": "0.45",
+    "HitSound": "Blade",
+    "Volume": "0.6",
+    "Kick": "0.25",
+    "Held": "1285158382410529397",
+    "Lying": "3892857527831992552"
+  }
+}

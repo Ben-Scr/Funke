@@ -1,0 +1,81 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "town.all 1"
+  },
+  {
+   "at": 4.5,
+   "command": "go -57 146"
+  },
+  {
+   "at": 5.0,
+   "screenshot": "beach"
+  },
+  {
+   "at": 5.1,
+   "command": "go 46 60"
+  },
+  {
+   "at": 5.6,
+   "screenshot": "garage"
+  },
+  {
+   "at": 5.7,
+   "command": "go 100 72"
+  },
+  {
+   "at": 6.2,
+   "screenshot": "bait"
+  },
+  {
+   "at": 6.3,
+   "command": "go -9 -30"
+  },
+  {
+   "at": 6.8,
+   "screenshot": "motel"
+  },
+  {
+   "at": 6.9,
+   "command": "go 40 -110"
+  },
+  {
+   "at": 7.4,
+   "screenshot": "houses"
+  },
+  {
+   "at": 7.5,
+   "command": "go 150 100"
+  },
+  {
+   "at": 8.0,
+   "screenshot": "east"
+  },
+  {
+   "at": 8.1,
+   "command": "go -180 40"
+  },
+  {
+   "at": 8.6,
+   "screenshot": "west"
+  },
+  {
+   "at": 8.7,
+   "command": "go 10 28"
+  },
+  {
+   "at": 9.2,
+   "screenshot": "junction"
+  },
+  {
+   "at": 9.3,
+   "command": "tell"
+  },
+  {
+   "at": 9.700000000000001,
+   "quit": true
+  }
+ ]
+}

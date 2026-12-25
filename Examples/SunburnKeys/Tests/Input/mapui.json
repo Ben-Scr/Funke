@@ -1,0 +1,101 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "cash 640"
+  },
+  {
+   "at": 2.6,
+   "command": "go -9 -30"
+  },
+  {
+   "at": 4.0,
+   "screenshot": "hud"
+  },
+  {
+   "at": 4.1,
+   "command": "mark CLINIC"
+  },
+  {
+   "at": 4.6,
+   "screenshot": "way"
+  },
+  {
+   "at": 4.7,
+   "command": "map 0"
+  },
+  {
+   "at": 5.5,
+   "screenshot": "map"
+  },
+  {
+   "at": 5.6,
+   "command": "close"
+  },
+  {
+   "at": 5.7,
+   "command": "phone 1"
+  },
+  {
+   "at": 6.3,
+   "screenshot": "phone"
+  },
+  {
+   "at": 6.4,
+   "command": "map 1"
+  },
+  {
+   "at": 7.1,
+   "screenshot": "taxi"
+  },
+  {
+   "at": 7.2,
+   "command": "close"
+  },
+  {
+   "at": 7.3,
+   "command": "options"
+  },
+  {
+   "at": 7.9,
+   "screenshot": "options"
+  },
+  {
+   "at": 8.0,
+   "command": "close"
+  },
+  {
+   "at": 8.1,
+   "command": "title"
+  },
+  {
+   "at": 8.8,
+   "screenshot": "title"
+  },
+  {
+   "at": 8.9,
+   "command": "close"
+  },
+  {
+   "at": 9.0,
+   "command": "pause 1"
+  },
+  {
+   "at": 9.6,
+   "screenshot": "pause"
+  },
+  {
+   "at": 9.7,
+   "command": "pause 0"
+  },
+  {
+   "at": 9.8,
+   "command": "town.tell"
+  },
+  {
+   "at": 10.200000000000001,
+   "quit": true
+  }
+ ]
+}

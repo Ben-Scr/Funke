@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "type": "TemperData",
+  "fields": {
+    "Title": "Hothead",
+    "Weight": "20",
+    "LeastNerve": "0.65",
+    "MostNerve": "0.95",
+    "Robbed": "2",
+    "Attacked": "2",
+    "Bumped": "2",
+    "Crashed": "3",
+    "Fuse": "3",
+    "Angry": "\nYOU'RE DEAD!\nCOME HERE!\nTHAT'S IT!",
+    "Health": "75",
+    "RunSpeed": "5.7",
+    "Strength": "0.75",
+    "FightSeconds": "18",
+    "Resists": "0.45"
+  }
+}

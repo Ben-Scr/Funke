@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "type": "ShopData",
+  "fields": {
+    "Title": "THREADS",
+    "Kind": "2",
+    "Hello": "THAT SHIRT? BRAVE.",
+    "Goods": "",
+    "TillLeast": "120",
+    "TillMost": "300",
+    "Wardrobes": "\n1156756352988914143\n3306324388934542074\n864862704544761122"
+  }
+}

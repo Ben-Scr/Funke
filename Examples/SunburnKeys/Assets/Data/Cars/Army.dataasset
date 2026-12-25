@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Army truck",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "true",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.8",
+    "Half": "2.45",
+    "TopSpeed": "26",
+    "Acceleration": "8",
+    "Braking": "21",
+    "TurnRate": "105",
+    "Grip": "29",
+    "DriftGrip": "8.7",
+    "WheelRadius": "0.52",
+    "FrontAxle": "2.44",
+    "RearAxle": "-1.5",
+    "Track": "1.12",
+    "SpringTravel": "0.24",
+    "Official": "true"
+  }
+}

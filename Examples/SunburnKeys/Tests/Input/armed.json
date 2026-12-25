@@ -1,0 +1,117 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "mood wild"
+  },
+  {
+   "at": 3.0,
+   "command": "travel BEACH"
+  },
+  {
+   "at": 3.0,
+   "command": "safe 1"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 7.0,
+   "command": "event armed"
+  },
+  {
+   "at": 8.5,
+   "screenshot": "a"
+  },
+  {
+   "at": 9.5,
+   "screenshot": "b"
+  },
+  {
+   "at": 10.5,
+   "screenshot": "c"
+  },
+  {
+   "at": 11.5,
+   "screenshot": "d"
+  },
+  {
+   "at": 11.6,
+   "command": "fight.tell"
+  },
+  {
+   "at": 12.0,
+   "quit": true
+  }
+ ]
+}

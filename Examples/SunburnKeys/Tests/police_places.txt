@@ -1,0 +1,16 @@
+2.6 cmd travel POLICE
+4.0 cmd go 252 -124
+4.6 cmd take Patrol
+6.5 cmd police.tell
+9.0 cmd police.tell
+9.1 cmd leave
+9.2 cmd stars 0
+9.4 cmd go -520 -130
+14.0 cmd police.tell
+19.0 cmd police.tell
+24.0 cmd police.tell
+24.1 cmd stars 0
+24.2 cmd police.off 1
+24.4 cmd travel OCEAN WALK
+26.0 cmd crime Killing
+31.0 cmd police.tell

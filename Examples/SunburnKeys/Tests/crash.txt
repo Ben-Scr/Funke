@@ -1,0 +1,13 @@
+2.5 cmd take Coupe
+3.6 cmd car.at -124.0 -50.5 -109
+3.8 cmd drive 1 0 0
+5.0 shot before
+5.4 shot lamp
+5.7 shot lamp2
+6.4 shot lamp3
+6.5 cmd tell
+6.6 cmd drive 0 0 1
+8.6 cmd tell
+8.7 cmd leave
+9.3 cmd tell
+9.4 shot out

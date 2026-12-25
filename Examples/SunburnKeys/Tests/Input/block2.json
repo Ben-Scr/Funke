@@ -1,0 +1,157 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go -8 17.5"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 6.0,
+   "command": "take Coupe"
+  },
+  {
+   "at": 6.2,
+   "command": "car.at -20 14 180"
+  },
+  {
+   "at": 14.0,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 14.1,
+   "command": "block 40 0"
+  },
+  {
+   "at": 17.0,
+   "command": "watched"
+  },
+  {
+   "at": 20.0,
+   "command": "watched"
+  },
+  {
+   "at": 23.0,
+   "command": "watched"
+  },
+  {
+   "at": 26.0,
+   "command": "watched"
+  },
+  {
+   "at": 26.5,
+   "screenshot": "b1"
+  },
+  {
+   "at": 29.0,
+   "command": "watched"
+  },
+  {
+   "at": 32.0,
+   "command": "watched"
+  },
+  {
+   "at": 32.0,
+   "screenshot": "b2"
+  },
+  {
+   "at": 34.0,
+   "screenshot": "b3"
+  },
+  {
+   "at": 35.0,
+   "command": "watched"
+  },
+  {
+   "at": 36.5,
+   "screenshot": "b4"
+  },
+  {
+   "at": 38.0,
+   "command": "watched"
+  },
+  {
+   "at": 41.0,
+   "command": "watched"
+  },
+  {
+   "at": 44.0,
+   "command": "watched"
+  },
+  {
+   "at": 44.4,
+   "quit": true
+  }
+ ]
+}

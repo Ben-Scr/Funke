@@ -1,0 +1,129 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 6.0,
+   "command": "mods 0"
+  },
+  {
+   "at": 6.3,
+   "screenshot": "tabs"
+  },
+  {
+   "at": 6.4,
+   "command": "mods -1"
+  },
+  {
+   "at": 7.0,
+   "key": "Escape"
+  },
+  {
+   "at": 7.3,
+   "key": "Down"
+  },
+  {
+   "at": 7.6,
+   "key": "Down"
+  },
+  {
+   "at": 7.9,
+   "key": "Enter"
+  },
+  {
+   "at": 8.3,
+   "screenshot": "controls"
+  },
+  {
+   "at": 8.5,
+   "key": "Escape"
+  },
+  {
+   "at": 8.8,
+   "key": "Down"
+  },
+  {
+   "at": 9.1,
+   "key": "Enter"
+  },
+  {
+   "at": 9.5,
+   "screenshot": "options"
+  },
+  {
+   "at": 9.9,
+   "quit": true
+  }
+ ]
+}

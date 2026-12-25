@@ -1,0 +1,61 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "travel OCEAN WALK"
+  },
+  {
+   "at": 3.6,
+   "command": "arm 4"
+  },
+  {
+   "at": 4.4,
+   "command": "aim.at person 1"
+  },
+  {
+   "at": 6.4,
+   "command": "aim.off"
+  },
+  {
+   "at": 6.6,
+   "command": "police.tell"
+  },
+  {
+   "at": 11.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 11.4,
+   "command": "stars 2"
+  },
+  {
+   "at": 11.6,
+   "command": "police.lose"
+  },
+  {
+   "at": 12.4,
+   "command": "police.tell"
+  },
+  {
+   "at": 12.5,
+   "command": "take Sedan"
+  },
+  {
+   "at": 13.5,
+   "command": "police.tell"
+  },
+  {
+   "at": 20.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 26.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 26.4,
+   "quit": true
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+2.6 cmd travel BANK
+9.0 cmd travel POLICE
+12.0 cmd go 252 -122
+12.6 cmd take Patrol
+14.0 cmd tell
+18.0 cmd police.tell

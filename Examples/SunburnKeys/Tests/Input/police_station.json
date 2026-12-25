@@ -1,0 +1,73 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "travel POLICE"
+  },
+  {
+   "at": 4.0,
+   "command": "arm 4"
+  },
+  {
+   "at": 4.4,
+   "command": "arm 8"
+  },
+  {
+   "at": 5.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 5.2,
+   "command": "police.arrest"
+  },
+  {
+   "at": 11.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 11.1,
+   "command": "tell"
+  },
+  {
+   "at": 11.2,
+   "command": "save"
+  },
+  {
+   "at": 11.6,
+   "command": "load"
+  },
+  {
+   "at": 12.6,
+   "command": "police.tell"
+  },
+  {
+   "at": 13.0,
+   "command": "go 260 -88"
+  },
+  {
+   "at": 15.5,
+   "command": "police.tell"
+  },
+  {
+   "at": 16.0,
+   "command": "go 244.8 -89.4"
+  },
+  {
+   "at": 16.6,
+   "command": "use"
+  },
+  {
+   "at": 17.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 22.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 22.4,
+   "quit": true
+  }
+ ]
+}

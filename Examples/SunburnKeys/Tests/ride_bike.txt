@@ -1,0 +1,30 @@
+skip
+2.8 cmd travel BANK
+3.6 cmd bring Motorbike
+4.2 cmd take Motorbike
+5.4 cmd ride.at 330 0.1 -56 0 19
+5.5 cmd drive 1 0 0
+5.9 cmd ride.tell
+6.5 shot crash1
+6.8 shot crash2
+7.1 shot crash3
+7.6 cmd ride.last
+7.7 cmd ride.tell
+8 shot lie
+10.5 cmd ride.tell
+10.6 shot up
+11 cmd take Motorbike
+12.5 cmd ride.at 326 0.1 -56 0 5
+12.6 cmd drive 1 0 0
+14 cmd ride.tell
+14.1 shot soft
+14.2 cmd travel MOTEL
+15 cmd ride.at 12 0.1 -2 -100 5
+15.1 cmd highway 34 east
+16.5 shot lean
+17.5 cmd ride.tell
+17.6 cmd highway 0 east
+17.7 cmd drive 0 1 1
+18.2 shot skid
+18.8 shot skid2
+19 cmd ride.tell

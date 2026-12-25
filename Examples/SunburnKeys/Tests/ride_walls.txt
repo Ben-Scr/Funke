@@ -1,0 +1,36 @@
+skip
+2.8 cmd travel CLINIC
+3.6 cmd bring Helicopter
+4.4 cmd take Helicopter
+6 cmd drive 0 0 0
+6.1 cmd lift 0
+7.6 cmd ride.at 245 4 -146 0 0
+7.8 cmd drive 0.3 0 0
+9.5 cmd ride.tell
+9.6 shot blades
+10.5 cmd ride.tell
+10.6 cmd drive 0 0 0
+11 cmd ride.at 245 5 -110 0 18
+11.1 cmd drive 1 0 0
+13 cmd ride.tell
+13.1 shot crash
+13.5 shot crash2
+18.5 cmd travel PIER
+19.5 cmd bring Seaplane
+20.5 cmd ride.tell
+20.6 cmd ride.at -64 4 175 0 22
+20.7 cmd drive 0 0 0
+20.8 cmd lift -1
+22 shot beach
+23 cmd ride.tell
+23.1 shot slide
+25 cmd ride.tell
+25.1 cmd leave
+25.6 cmd ride.tell
+25.7 shot out
+26 cmd take Seaplane
+27 cmd ride.at 331 6 10 0 30
+27.1 cmd drive 1 0 0
+28 shot house
+28.4 shot house2
+28.6 cmd ride.tell

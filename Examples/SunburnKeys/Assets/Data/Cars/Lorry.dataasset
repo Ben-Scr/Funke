@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Lorry",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "false",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "1.35",
+    "Half": "3.85",
+    "TopSpeed": "22",
+    "Acceleration": "6",
+    "Braking": "17",
+    "TurnRate": "86",
+    "Grip": "27",
+    "DriftGrip": "8.1",
+    "WheelRadius": "0.46",
+    "FrontAxle": "2.72",
+    "RearAxle": "-2.3",
+    "Track": "1.12",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

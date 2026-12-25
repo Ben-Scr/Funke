@@ -1,0 +1,117 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.6,
+   "command": "travel OCEAN WALK"
+  },
+  {
+   "at": 4.0,
+   "command": "crime Theft"
+  },
+  {
+   "at": 6.2,
+   "screenshot": "calls"
+  },
+  {
+   "at": 8.6,
+   "screenshot": "star"
+  },
+  {
+   "at": 11.0,
+   "screenshot": "near"
+  },
+  {
+   "at": 13.0,
+   "screenshot": "officers"
+  },
+  {
+   "at": 15.0,
+   "screenshot": "cuffs"
+  },
+  {
+   "at": 17.5,
+   "screenshot": "locked"
+  },
+  {
+   "at": 21.5,
+   "screenshot": "station"
+  },
+  {
+   "at": 21.9,
+   "quit": true
+  }
+ ]
+}

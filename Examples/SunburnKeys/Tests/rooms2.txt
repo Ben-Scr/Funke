@@ -1,0 +1,14 @@
+2.5 cmd talk next
+2.6 cmd go 260.0 -83.5
+4.4 shot Police
+4.6 cmd go 248.2 -3.8
+6.4 shot GunShop
+6.6 cmd go 322.6 -9.5
+8.4 shot Boutique
+8.6 cmd go 236.0 -255.0
+10.4 shot Townhouse
+10.6 cmd go 452.0 95.5
+12.4 shot Warehouse
+12.6 cmd go -443.8 12.9
+14.4 shot Trailer
+14.6 cmd tell

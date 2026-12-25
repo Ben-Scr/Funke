@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "type": "Prefab",
+  "Entities": [
+    {
+      "uuid": "1001",
+      "name": "StandingPolice",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "StandingPlace",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "StandingPlace": [
+          {
+            "name": "Wardrobe",
+            "type": "dataasset:WardrobeData",
+            "value": "4914510117848778648"
+          },
+          {
+            "name": "Unit",
+            "type": "dataasset:UnitData",
+            "value": "4859095134549940212"
+          }
+        ]
+      }
+    }
+  ]
+}

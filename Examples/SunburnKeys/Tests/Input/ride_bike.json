@@ -1,0 +1,197 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.8,
+   "command": "travel BANK"
+  },
+  {
+   "at": 3.6,
+   "command": "bring Motorbike"
+  },
+  {
+   "at": 4.2,
+   "command": "take Motorbike"
+  },
+  {
+   "at": 5.4,
+   "command": "ride.at 330 0.1 -56 0 19"
+  },
+  {
+   "at": 5.5,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 5.9,
+   "command": "ride.tell"
+  },
+  {
+   "at": 6.5,
+   "screenshot": "crash1"
+  },
+  {
+   "at": 6.8,
+   "screenshot": "crash2"
+  },
+  {
+   "at": 7.1,
+   "screenshot": "crash3"
+  },
+  {
+   "at": 7.6,
+   "command": "ride.last"
+  },
+  {
+   "at": 7.7,
+   "command": "ride.tell"
+  },
+  {
+   "at": 8.0,
+   "screenshot": "lie"
+  },
+  {
+   "at": 10.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 10.6,
+   "screenshot": "up"
+  },
+  {
+   "at": 11.0,
+   "command": "take Motorbike"
+  },
+  {
+   "at": 12.5,
+   "command": "ride.at 326 0.1 -56 0 5"
+  },
+  {
+   "at": 12.6,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 14.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 14.1,
+   "screenshot": "soft"
+  },
+  {
+   "at": 14.2,
+   "command": "travel MOTEL"
+  },
+  {
+   "at": 15.0,
+   "command": "ride.at 12 0.1 -2 -100 5"
+  },
+  {
+   "at": 15.1,
+   "command": "highway 34 east"
+  },
+  {
+   "at": 16.5,
+   "screenshot": "lean"
+  },
+  {
+   "at": 17.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 17.6,
+   "command": "highway 0 east"
+  },
+  {
+   "at": 17.7,
+   "command": "drive 0 1 1"
+  },
+  {
+   "at": 18.2,
+   "screenshot": "skid"
+  },
+  {
+   "at": 18.8,
+   "screenshot": "skid2"
+  },
+  {
+   "at": 19.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 19.4,
+   "quit": true
+  }
+ ]
+}

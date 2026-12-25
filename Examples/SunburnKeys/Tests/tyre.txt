@@ -1,0 +1,8 @@
+3 cmd take Coupe
+3.6 cmd car.at -124.0 -50.5 -109
+4 cmd event mytyre
+4 cmd drive 0.5 0 0
+5 shot a
+6.5 shot b
+8 shot c
+8.1 cmd fight.tell

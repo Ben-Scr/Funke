@@ -1,0 +1,116 @@
+{
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 3.0,
+   "command": "safe 1"
+  },
+  {
+   "at": 3.1,
+   "command": "travel PIER"
+  },
+  {
+   "at": 4.5,
+   "command": "bring Seaplane"
+  },
+  {
+   "at": 5.0,
+   "command": "ride.at -330 11 -40 -90 34"
+  },
+  {
+   "at": 5.1,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 5.2,
+   "command": "lift 0"
+  },
+  {
+   "at": 7.0,
+   "command": "probe.start"
+  },
+  {
+   "at": 17.0,
+   "command": "probe.tell plane"
+  },
+  {
+   "at": 17.1,
+   "command": "ride.tell"
+  },
+  {
+   "at": 17.5,
+   "quit": true
+  }
+ ]
+}

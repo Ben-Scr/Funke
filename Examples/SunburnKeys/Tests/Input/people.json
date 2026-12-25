@@ -1,0 +1,49 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "tell"
+  },
+  {
+   "at": 2.6,
+   "command": "crowd 0 16 -96 -60"
+  },
+  {
+   "at": 2.8,
+   "command": "go -88 -58"
+  },
+  {
+   "at": 3.6,
+   "screenshot": "crowd"
+  },
+  {
+   "at": 3.7,
+   "command": "go -80 -66"
+  },
+  {
+   "at": 4.2,
+   "screenshot": "diner"
+  },
+  {
+   "at": 4.3,
+   "command": "town.all 1"
+  },
+  {
+   "at": 6.0,
+   "command": "go -57 146"
+  },
+  {
+   "at": 6.8,
+   "screenshot": "beach"
+  },
+  {
+   "at": 6.9,
+   "command": "tell"
+  },
+  {
+   "at": 7.300000000000001,
+   "quit": true
+  }
+ ]
+}

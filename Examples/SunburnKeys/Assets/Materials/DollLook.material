@@ -1,0 +1,8 @@
+{
+  "type": "Material",
+  "version": 1,
+  "shader": "6347545698581014725",
+  "properties": {
+    "depthRange": 19.0
+  }
+}

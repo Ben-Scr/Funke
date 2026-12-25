@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "type": "ShopData",
+  "fields": {
+    "Title": "FRESH KEY",
+    "Kind": "0",
+    "Hello": "FISH IS ON SALE!",
+    "Goods": "\n\\nORANGES\\n5\\n15\n\\nBREAD\\n4\\n12\n\\nFISH\\n14\\n45\n\\nFIRST AID\\n40\\n100",
+    "TillLeast": "150",
+    "TillMost": "380"
+  }
+}

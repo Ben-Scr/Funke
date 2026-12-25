@@ -1,0 +1,25 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go -400 -210"
+  },
+  {
+   "at": 3.2,
+   "command": "traffic.probe"
+  },
+  {
+   "at": 50.0,
+   "command": "traffic.tell"
+  },
+  {
+   "at": 110.0,
+   "command": "traffic.tell"
+  },
+  {
+   "at": 110.4,
+   "quit": true
+  }
+ ]
+}

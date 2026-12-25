@@ -1,0 +1,37 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "load"
+  },
+  {
+   "at": 5.5,
+   "screenshot": "loaded"
+  },
+  {
+   "at": 5.6,
+   "command": "town.tell"
+  },
+  {
+   "at": 5.8,
+   "command": "go 100 40"
+  },
+  {
+   "at": 9.0,
+   "command": "service"
+  },
+  {
+   "at": 9.6,
+   "screenshot": "service"
+  },
+  {
+   "at": 9.8,
+   "command": "town.tell"
+  },
+  {
+   "at": 10.200000000000001,
+   "quit": true
+  }
+ ]
+}

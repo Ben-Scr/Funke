@@ -1,0 +1,12 @@
+3 cmd travel GARAGE
+4 cmd fx Smoke -8 0.5 0 14
+4 cmd fx Fireball 6 1 0 14
+4 cmd fx Spark -3 1 3 14
+4 cmd fx Glass 0 1 4 14
+4 cmd fx Debris 3 1 4 10
+4.1 cmd fx Tyre -4 0.3 -3 6
+4.1 cmd fx Sand 0 0.3 -4 6
+4.1 cmd fx Flames 4 0.3 -4 10
+4.2 shot
+4.4 shot
+4.7 shot

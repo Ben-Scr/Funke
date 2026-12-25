@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "type": "TalkData",
+  "fields": {
+    "Id": "Theft",
+    "Speaker": "7135784889868227311",
+    "Lines": "\n\\n3\\nDid you just pull somebody out of their own car?!\\n0\\n0\\n0\\n7\n\\n2\\nPeople remember a face. And a car. Next time make sure nobody is looking.\\n0\\n0\\n0\\n7"
+  }
+}

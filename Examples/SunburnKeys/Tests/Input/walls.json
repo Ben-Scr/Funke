@@ -1,0 +1,77 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "go -76 -68"
+  },
+  {
+   "at": 2.6,
+   "command": "walk 0 1 1"
+  },
+  {
+   "at": 4.6,
+   "command": "tell"
+  },
+  {
+   "at": 4.7,
+   "screenshot": "wall"
+  },
+  {
+   "at": 4.8,
+   "command": "go -90 -68"
+  },
+  {
+   "at": 4.9,
+   "command": "walk 1 0 0"
+  },
+  {
+   "at": 5.9,
+   "command": "tell"
+  },
+  {
+   "at": 6.0,
+   "command": "go -57 160"
+  },
+  {
+   "at": 6.1,
+   "command": "walk -1 -1 1"
+  },
+  {
+   "at": 7.6,
+   "command": "tell"
+  },
+  {
+   "at": 7.7,
+   "screenshot": "sea"
+  },
+  {
+   "at": 9.0,
+   "command": "tell"
+  },
+  {
+   "at": 9.1,
+   "command": "keys"
+  },
+  {
+   "at": 9.2,
+   "command": "go -60 -47"
+  },
+  {
+   "at": 9.5,
+   "command": "walk 0 1 0"
+  },
+  {
+   "at": 10.5,
+   "command": "tell"
+  },
+  {
+   "at": 10.6,
+   "screenshot": "bench"
+  },
+  {
+   "at": 11.0,
+   "quit": true
+  }
+ ]
+}

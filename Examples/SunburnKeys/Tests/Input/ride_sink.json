@@ -1,0 +1,205 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.8,
+   "command": "travel PIER"
+  },
+  {
+   "at": 3.6,
+   "command": "bring Sedan"
+  },
+  {
+   "at": 4.4,
+   "command": "take Sedan"
+  },
+  {
+   "at": 5.6,
+   "command": "ride.at -60 0.1 165 180 15"
+  },
+  {
+   "at": 5.7,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 6.6,
+   "screenshot": "splash"
+  },
+  {
+   "at": 7.4,
+   "screenshot": "float"
+  },
+  {
+   "at": 7.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 9.0,
+   "screenshot": "sink"
+  },
+  {
+   "at": 10.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 10.6,
+   "screenshot": "sink2"
+  },
+  {
+   "at": 11.5,
+   "command": "ride.last"
+  },
+  {
+   "at": 11.6,
+   "command": "ride.tell"
+  },
+  {
+   "at": 12.0,
+   "screenshot": "swim"
+  },
+  {
+   "at": 12.2,
+   "command": "walk 0.6 1 1"
+  },
+  {
+   "at": 14.0,
+   "screenshot": "swim2"
+  },
+  {
+   "at": 14.1,
+   "command": "ride.tell"
+  },
+  {
+   "at": 18.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 18.1,
+   "screenshot": "land"
+  },
+  {
+   "at": 18.2,
+   "command": "walk 0 0 0"
+  },
+  {
+   "at": 18.5,
+   "command": "bring MotorBoat"
+  },
+  {
+   "at": 19.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 19.6,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 22.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 22.6,
+   "screenshot": "boat"
+  },
+  {
+   "at": 22.8,
+   "command": "drive 1 1 0"
+  },
+  {
+   "at": 24.0,
+   "screenshot": "boat2"
+  },
+  {
+   "at": 24.5,
+   "command": "ride.hurt 500"
+  },
+  {
+   "at": 25.2,
+   "screenshot": "bang"
+  },
+  {
+   "at": 26.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 27.5,
+   "screenshot": "bang2"
+  },
+  {
+   "at": 27.9,
+   "quit": true
+  }
+ ]
+}

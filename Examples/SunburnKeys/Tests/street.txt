@@ -1,0 +1,24 @@
+3 cmd go -4.6 21.5
+5.0 cmd talk next
+5.05 cmd talk next
+5.1 cmd talk next
+5.15 cmd talk next
+5.2 cmd talk next
+5.25 cmd talk next
+5.3 cmd talk next
+5.35 cmd talk next
+5.4 cmd talk next
+5.45 cmd talk next
+5.5 cmd talk next
+5.55 cmd talk next
+5.6 cmd talk next
+5.65 cmd talk next
+5.7 cmd talk next
+5.75 cmd talk next
+5.8 cmd talk next
+5.85 cmd talk next
+18 shot j1a
+22 shot j1b
+22.1 cmd go 124 66
+34 shot j2a
+38 shot j2b

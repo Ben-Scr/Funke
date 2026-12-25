@@ -1,0 +1,10 @@
+3 cmd go -78.4 -59.5
+3.2 cmd traffic.probe
+8 shot a
+14 shot b
+20 shot c
+26 shot d
+32 shot e
+38 shot f
+38.2 cmd traffic.tell
+38.3 cmd people.tell

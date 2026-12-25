@@ -1,0 +1,25 @@
+skip
+2.8 cmd travel MOTEL
+3.5 cmd bring Motorbike
+4 cmd take Motorbike
+5 cmd ride.at 34.5 0.1 31.8 -120 14
+5.1 cmd drive 1 0 0
+6 cmd ride.tell
+6.1 cmd drive 1 0.7 0
+6.6 shot lean
+6.7 cmd ride.at 34.5 0.1 31.8 -120 20
+6.8 cmd drive 0 0.7 1
+7.2 shot skid
+7.6 shot skid2
+7.7 cmd drive 0 0 1
+9.5 cmd ride.tell
+9.6 cmd leave
+10 cmd bring Scooter
+10.6 cmd take Scooter
+11.6 cmd ride.at 34.5 0.1 31.8 -120 8
+11.7 cmd drive 1 -0.4 0
+12.4 shot scooter
+13 cmd drive 0 0 1
+14.5 cmd leave
+15 cmd mods 2
+15.4 shot page

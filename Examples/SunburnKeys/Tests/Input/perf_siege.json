@@ -1,0 +1,28 @@
+{
+ "steps": [
+  {
+   "at": 2.8,
+   "command": "safe 1"
+  },
+  {
+   "at": 2.9,
+   "command": "travel CLINIC"
+  },
+  {
+   "at": 4.0,
+   "command": "stars 5"
+  },
+  {
+   "at": 9.0,
+   "command": "probe.start"
+  },
+  {
+   "at": 19.0,
+   "command": "probe.tell siege"
+  },
+  {
+   "at": 19.4,
+   "quit": true
+  }
+ ]
+}

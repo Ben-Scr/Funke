@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "type": "UnitData",
+  "fields": {
+    "Title": "SWAT",
+    "Car": "prefab:4113882247001179536",
+    "Ready": "2",
+    "Crew": "4",
+    "Wardrobe": "916474719045526560",
+    "Temper": "7591040310172793196",
+    "Vest": "60",
+    "Range": "16",
+    "Burst": "4",
+    "Pause": "1.3",
+    "Unsteady": "6",
+    "Hurry": "24",
+    "Calm": "9",
+    "Stop": "\nGO! GO! GO!\nTARGET AHEAD!\nDROP IT!",
+    "Search": "\nCLEAR!\nMOVE UP!\nCHECK LEFT!"
+  }
+}

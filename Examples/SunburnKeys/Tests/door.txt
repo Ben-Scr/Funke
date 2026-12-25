@@ -1,0 +1,17 @@
+2.5 cmd cash 700
+2.6 cmd go 246.2 7.4
+4.4 shot sign
+4.5 cmd walk 0.643 0.766 0
+9.0 cmd keys
+9.2 cmd town.tell
+9.3 shot inside
+9.5 cmd go 248.2 -3.8
+10.1 cmd use
+10.5 key Down
+10.7 key Down
+10.9 key Down
+11.2 shot chosen
+11.3 key Enter
+11.7 shot bought
+11.8 key Escape
+12.1 cmd town.tell

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "City cab",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "true",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "1.04",
+    "Half": "2.52",
+    "TopSpeed": "30",
+    "Acceleration": "10.5",
+    "Braking": "24",
+    "TurnRate": "134",
+    "Grip": "35",
+    "DriftGrip": "10.5",
+    "WheelRadius": "0.36",
+    "FrontAxle": "1.5",
+    "RearAxle": "-1.46",
+    "Track": "0.86",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

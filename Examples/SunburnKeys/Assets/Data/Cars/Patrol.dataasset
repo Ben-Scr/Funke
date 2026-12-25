@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Patrol car",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "false",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.8",
+    "Half": "2.45",
+    "TopSpeed": "33",
+    "Acceleration": "11.5",
+    "Braking": "26",
+    "TurnRate": "138",
+    "Grip": "37",
+    "DriftGrip": "11.1",
+    "WheelRadius": "0.36",
+    "FrontAxle": "1.5",
+    "RearAxle": "-1.46",
+    "Track": "0.86",
+    "SpringTravel": "0.24",
+    "Official": "true"
+  }
+}

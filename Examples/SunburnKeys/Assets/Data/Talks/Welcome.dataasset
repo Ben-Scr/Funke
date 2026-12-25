@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "type": "TalkData",
+  "fields": {
+    "Id": "Welcome",
+    "Speaker": "7135784889868227311",
+    "Lines": "\n\\n1\\nMorning! Nell here, from the garage. So you're the new one in town.\\n0\\n0\\n0\\n7\n\\n0\\nLet's see if you can stand up straight. Walk a bit with W A S D.\\n1\\n0\\n0\\n7\n\\n0\\nIn a hurry? Hold SHIFT and run.\\n2\\n0\\n0\\n7\n\\n1\\nGood. Now find yourself a car. Go up to a door and press E.\\n3\\n0\\n0\\n7\n\\n0\\nW is gas, S is brake, A and D steer. Get it rolling.\\n4\\n0\\n0\\n7\n\\n1\\nSPACE pulls the handbrake. Try it in a corner!\\n5\\n0\\n0\\n7\n\\n0\\nBring it over to my garage, south of the highway. Just follow the pink arrow.\\n6\\n63.6\\n64\\n9\n\\n1\\nThere you are! Nice car. I won't ask where you got it.\\n0\\n0\\n0\\n7\n\\n0\\nCome back when you need work. Until then: the Keys are all yours.\\n0\\n0\\n0\\n7"
+  }
+}

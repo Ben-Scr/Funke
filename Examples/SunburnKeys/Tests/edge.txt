@@ -1,0 +1,17 @@
+2.5 cmd take Coupe
+3.5 cmd car.at 170 36 -90
+5.5 cmd highway 36 east
+7.6 cmd tell
+7.7 shot stop
+7.8 cmd highway 36 west
+8.2 cmd tell
+8.6 cmd tell
+9.0 cmd tell
+9.1 shot turn
+9.4 cmd tell
+9.8 cmd tell
+10.2 cmd tell
+10.6 cmd tell
+11.0 cmd tell
+11.5 cmd tell
+11.6 shot later

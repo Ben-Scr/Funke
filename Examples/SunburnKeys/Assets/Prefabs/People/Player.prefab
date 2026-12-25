@@ -1,0 +1,345 @@
+{
+  "version": 1,
+  "type": "Prefab",
+  "Entities": [
+    {
+      "uuid": "1001",
+      "name": "Player",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "PhysicsLayer": {
+        "mask": 64
+      },
+      "CharacterController3D": {
+        "radius": 0.3,
+        "height": 1.8,
+        "center": {
+          "x": 0,
+          "y": 0.9,
+          "z": 0
+        },
+        "maxSlope": 45,
+        "stepHeight": 0.3,
+        "pushStrength": 260,
+        "hasBody": true
+      },
+      "Scripts": [
+        {
+          "className": "Walker",
+          "type": "Managed"
+        },
+        {
+          "className": "PersonLook",
+          "type": "Managed"
+        },
+        {
+          "className": "PersonFall",
+          "type": "Managed"
+        },
+        {
+          "className": "PersonHealth",
+          "type": "Managed"
+        },
+        {
+          "className": "Arms",
+          "type": "Managed"
+        },
+        {
+          "className": "Outfit",
+          "type": "Managed"
+        },
+        {
+          "className": "Swimmer",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Walker": [
+          {
+            "name": "Body",
+            "type": "component:CharacterController3D",
+            "value": "1001:CharacterController3D"
+          }
+        ],
+        "PersonLook": [
+          {
+            "name": "Walker",
+            "type": "component:Walker",
+            "value": "1001:Walker"
+          },
+          {
+            "name": "Visual",
+            "type": "entity",
+            "value": "1002"
+          },
+          {
+            "name": "Parts",
+            "type": "list",
+            "value": "\n1003:SkinnedMeshRenderer\n1004:SkinnedMeshRenderer\n1005:SkinnedMeshRenderer\n1006:SkinnedMeshRenderer\n1007:SkinnedMeshRenderer",
+            "itemType": "component:SkinnedMeshRenderer"
+          },
+          {
+            "name": "Steps",
+            "type": "bool",
+            "value": "true"
+          }
+        ],
+        "PersonFall": [
+          {
+            "name": "Walker",
+            "type": "component:Walker",
+            "value": "1001:Walker"
+          },
+          {
+            "name": "Look",
+            "type": "component:PersonLook",
+            "value": "1001:PersonLook"
+          },
+          {
+            "name": "Health",
+            "type": "component:PersonHealth",
+            "value": "1001:PersonHealth"
+          }
+        ],
+        "PersonHealth": [
+          {
+            "name": "Walker",
+            "type": "component:Walker",
+            "value": "1001:Walker"
+          },
+          {
+            "name": "Look",
+            "type": "component:PersonLook",
+            "value": "1001:PersonLook"
+          },
+          {
+            "name": "Fall",
+            "type": "component:PersonFall",
+            "value": "1001:PersonFall"
+          },
+          {
+            "name": "Max",
+            "type": "float",
+            "value": "100"
+          },
+          {
+            "name": "Recovery",
+            "type": "float",
+            "value": "4"
+          },
+          {
+            "name": "Bullets",
+            "type": "float",
+            "value": "0.42"
+          }
+        ],
+        "Arms": [
+          {
+            "name": "Walker",
+            "type": "component:Walker",
+            "value": "1001:Walker"
+          },
+          {
+            "name": "Look",
+            "type": "component:PersonLook",
+            "value": "1001:PersonLook"
+          },
+          {
+            "name": "Health",
+            "type": "component:PersonHealth",
+            "value": "1001:PersonHealth"
+          },
+          {
+            "name": "Hand",
+            "type": "component:SkinnedMeshRenderer",
+            "value": "1007:SkinnedMeshRenderer"
+          }
+        ],
+        "Outfit": [
+          {
+            "name": "Head",
+            "type": "component:SkinnedMeshRenderer",
+            "value": "1003:SkinnedMeshRenderer"
+          },
+          {
+            "name": "Top",
+            "type": "component:SkinnedMeshRenderer",
+            "value": "1004:SkinnedMeshRenderer"
+          },
+          {
+            "name": "Legs",
+            "type": "component:SkinnedMeshRenderer",
+            "value": "1005:SkinnedMeshRenderer"
+          },
+          {
+            "name": "Feet",
+            "type": "component:SkinnedMeshRenderer",
+            "value": "1006:SkinnedMeshRenderer"
+          },
+          {
+            "name": "Data",
+            "type": "dataasset:OutfitData",
+            "value": "2517092842242393648"
+          }
+        ],
+        "Swimmer": [
+          {
+            "name": "Walker",
+            "type": "component:Walker",
+            "value": "1001:Walker"
+          },
+          {
+            "name": "Look",
+            "type": "component:PersonLook",
+            "value": "1001:PersonLook"
+          },
+          {
+            "name": "Arms",
+            "type": "component:Arms",
+            "value": "1001:Arms"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1002",
+      "name": "Visual",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "1003",
+      "name": "Head",
+      "parentUuid": "1002",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "SkinnedMeshRenderer": {
+        "model": "6803028855600296876",
+        "material": "6711864830143102349",
+        "clip": "Idle",
+        "speed": 0.0,
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1004",
+      "name": "Top",
+      "parentUuid": "1002",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "SkinnedMeshRenderer": {
+        "model": "2212742047676439620",
+        "material": "6711864830143102349",
+        "clip": "Idle",
+        "speed": 0.0,
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1005",
+      "name": "Legs",
+      "parentUuid": "1002",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "SkinnedMeshRenderer": {
+        "model": "6237028726279402815",
+        "material": "6711864830143102349",
+        "clip": "Idle",
+        "speed": 0.0,
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1006",
+      "name": "Feet",
+      "parentUuid": "1002",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "SkinnedMeshRenderer": {
+        "model": "1042459275384782868",
+        "material": "6711864830143102349",
+        "clip": "Idle",
+        "speed": 0.0,
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1007",
+      "name": "Hand",
+      "parentUuid": "1002",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "SkinnedMeshRenderer": {
+        "model": "8293571752710602271",
+        "material": "6711864830143102349",
+        "clip": "Idle",
+        "speed": 0.0,
+        "castShadows": true
+      }
+    }
+  ]
+}

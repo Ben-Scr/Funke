@@ -1,0 +1,237 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go -8 17.5"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 6.0,
+   "command": "take Coupe"
+  },
+  {
+   "at": 6.2,
+   "command": "car.at -20 14 180"
+  },
+  {
+   "at": 12.0,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 12.1,
+   "command": "ram 9 19"
+  },
+  {
+   "at": 12.9,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 14.5,
+   "command": "watched"
+  },
+  {
+   "at": 16.5,
+   "command": "watched"
+  },
+  {
+   "at": 16.6,
+   "screenshot": "r0"
+  },
+  {
+   "at": 19.0,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 19.1,
+   "command": "ram 9 19"
+  },
+  {
+   "at": 19.9,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 21.5,
+   "command": "watched"
+  },
+  {
+   "at": 23.5,
+   "command": "watched"
+  },
+  {
+   "at": 23.6,
+   "screenshot": "r1"
+  },
+  {
+   "at": 26.0,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 26.1,
+   "command": "ram 9 19"
+  },
+  {
+   "at": 26.9,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 28.5,
+   "command": "watched"
+  },
+  {
+   "at": 30.5,
+   "command": "watched"
+  },
+  {
+   "at": 30.6,
+   "screenshot": "r2"
+  },
+  {
+   "at": 33.0,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 33.1,
+   "command": "ram 9 19"
+  },
+  {
+   "at": 33.9,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 35.5,
+   "command": "watched"
+  },
+  {
+   "at": 37.5,
+   "command": "watched"
+  },
+  {
+   "at": 37.6,
+   "screenshot": "r3"
+  },
+  {
+   "at": 40.0,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 40.1,
+   "command": "ram 9 19"
+  },
+  {
+   "at": 40.9,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 42.5,
+   "command": "watched"
+  },
+  {
+   "at": 44.5,
+   "command": "watched"
+  },
+  {
+   "at": 44.6,
+   "screenshot": "r4"
+  },
+  {
+   "at": 47.0,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 47.1,
+   "command": "ram 9 19"
+  },
+  {
+   "at": 47.9,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 49.5,
+   "command": "watched"
+  },
+  {
+   "at": 51.5,
+   "command": "watched"
+  },
+  {
+   "at": 51.6,
+   "screenshot": "r5"
+  },
+  {
+   "at": 52.0,
+   "quit": true
+  }
+ ]
+}

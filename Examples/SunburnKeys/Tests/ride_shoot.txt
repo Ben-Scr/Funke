@@ -1,0 +1,50 @@
+skip
+2.8 cmd safe 1
+2.9 cmd travel OCEAN WALK
+3.2 cmd arm 5
+3.5 cmd stars 3
+16 cmd sky.tell
+16.1 shot see
+16.50 cmd aim.at sky 1
+16.80 cmd aim.at sky 1
+17.10 cmd aim.at sky 1
+17.40 cmd aim.at sky 1
+17.70 cmd aim.at sky 1
+18.00 cmd aim.at sky 1
+18.30 cmd aim.at sky 1
+18.60 cmd aim.at sky 1
+18.90 cmd aim.at sky 1
+19 shot fire1
+19.20 cmd aim.at sky 1
+19.50 cmd aim.at sky 1
+19.80 cmd aim.at sky 1
+20.10 cmd aim.at sky 1
+20.40 cmd aim.at sky 1
+20.70 cmd aim.at sky 1
+21.00 cmd aim.at sky 1
+21.30 cmd aim.at sky 1
+21.60 cmd aim.at sky 1
+21.90 cmd aim.at sky 1
+22 shot fire2
+22.1 cmd sky.tell
+22.20 cmd aim.at sky 1
+22.50 cmd aim.at sky 1
+22.80 cmd aim.at sky 1
+23.10 cmd aim.at sky 1
+23.40 cmd aim.at sky 1
+23.70 cmd aim.at sky 1
+24.00 cmd aim.at sky 1
+24.30 cmd aim.at sky 1
+24.60 cmd aim.at sky 1
+24.90 cmd aim.at sky 1
+25 shot fire3
+25.1 cmd sky.tell
+25.20 cmd aim.at sky 1
+25.50 cmd aim.at sky 1
+25.80 cmd aim.at sky 1
+26.10 cmd aim.at sky 1
+26.40 cmd aim.at sky 1
+26.70 cmd aim.at sky 1
+27.2 cmd aim.off
+27.3 cmd sky.tell
+27.4 shot end

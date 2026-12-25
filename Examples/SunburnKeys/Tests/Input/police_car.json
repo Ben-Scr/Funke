@@ -1,0 +1,65 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "take Sedan"
+  },
+  {
+   "at": 3.6,
+   "command": "police.tell"
+  },
+  {
+   "at": 4.0,
+   "command": "stars 3"
+  },
+  {
+   "at": 4.2,
+   "command": "highway 22 west"
+  },
+  {
+   "at": 6.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 10.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 14.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 18.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 22.0,
+   "command": "police.lose"
+  },
+  {
+   "at": 24.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 28.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 34.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 44.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 56.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 56.4,
+   "quit": true
+  }
+ ]
+}

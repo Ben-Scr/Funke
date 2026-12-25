@@ -1,0 +1,53 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "travel OCEAN WALK"
+  },
+  {
+   "at": 3.6,
+   "command": "cash 100"
+  },
+  {
+   "at": 4.0,
+   "command": "stars 1"
+  },
+  {
+   "at": 6.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 9.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 12.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 15.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 18.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 21.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 25.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 30.0,
+   "command": "tell"
+  },
+  {
+   "at": 30.4,
+   "quit": true
+  }
+ ]
+}

@@ -1,0 +1,145 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.8,
+   "command": "travel PIER"
+  },
+  {
+   "at": 3.8,
+   "command": "bring MotorBoat"
+  },
+  {
+   "at": 4.8,
+   "command": "drive 0.5 0 0"
+  },
+  {
+   "at": 7.0,
+   "command": "save"
+  },
+  {
+   "at": 7.2,
+   "command": "ride.tell"
+  },
+  {
+   "at": 9.0,
+   "command": "load"
+  },
+  {
+   "at": 12.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 12.1,
+   "command": "tell"
+  },
+  {
+   "at": 12.2,
+   "screenshot": "loaded"
+  },
+  {
+   "at": 13.0,
+   "command": "go -94 205"
+  },
+  {
+   "at": 14.0,
+   "command": "take Seaplane"
+  },
+  {
+   "at": 15.0,
+   "command": "save"
+  },
+  {
+   "at": 17.0,
+   "command": "load"
+  },
+  {
+   "at": 20.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 20.1,
+   "command": "tell"
+  },
+  {
+   "at": 20.2,
+   "screenshot": "loaded2"
+  },
+  {
+   "at": 20.599999999999998,
+   "quit": true
+  }
+ ]
+}

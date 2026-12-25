@@ -1,0 +1,8 @@
+skip
+6 cmd go 262 -62
+8.5 shot police
+8.6 cmd map 0
+9.3 shot map
+9.4 cmd close
+9.5 cmd go 260 -78
+11.5 shot station

@@ -1,0 +1,17 @@
+skip
+2.8 cmd travel PIER
+3.8 cmd bring MotorBoat
+4.8 cmd drive 0.5 0 0
+7 cmd save
+7.2 cmd ride.tell
+9 cmd load
+12 cmd ride.tell
+12.1 cmd tell
+12.2 shot loaded
+13 cmd go -94 205
+14 cmd take Seaplane
+15 cmd save
+17 cmd load
+20 cmd ride.tell
+20.1 cmd tell
+20.2 shot loaded2

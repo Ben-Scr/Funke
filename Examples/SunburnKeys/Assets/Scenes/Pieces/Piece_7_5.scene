@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "name": "Piece_7_5",
+  "systems": [],
+  "entities": [
+    {
+      "uuid": "3368526509518591658",
+      "name": "Ground",
+      "Transform3D": {
+        "posX": 325.0,
+        "posY": 0,
+        "posZ": 260.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7419001346157611713",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": false,
+        "customMesh": "595553568056959663",
+        "friction": 0.6
+      }
+    },
+    {
+      "uuid": "5719951642888890532",
+      "name": "Shore",
+      "Transform3D": {
+        "posX": 325.0,
+        "posY": 0,
+        "posZ": 260.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3556752404445267847",
+        "material": "364716419305121120",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "155909222312985412",
+      "name": "Grass and wires",
+      "Transform3D": {
+        "posX": 325.0,
+        "posY": 0,
+        "posZ": 260.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "1396095403048253772",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "1699170994570650883",
+      "name": "Buildings",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7032300929215591033",
+      "uuid": "8875444542935527678",
+      "name": "Bait",
+      "parentUuid": "1699170994570650883",
+      "Overrides": {
+        "Transform3D.posX": 372.0,
+        "Transform3D.posZ": 206.0,
+        "Transform3D.rotY": 40.0
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.498,
+          "MeshRenderer.color.g": 0.5608,
+          "MeshRenderer.color.b": 0.4157
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+3.0 cmd go -266 -62
+5.0 shot strip
+5.2 cmd go 251 2
+7.2 shot gun
+7.4 cmd go 327 0
+9.4 shot clothes
+9.6 cmd go 260 -66
+11.6 shot police
+11.8 cmd go 245 -157
+13.8 shot clinic
+14.0 cmd go 331 -66
+16.0 shot bank
+16.2 cmd go 350 -181
+18.2 shot park
+18.4 cmd go -97 150
+20.4 shot pier
+20.6 cmd tell

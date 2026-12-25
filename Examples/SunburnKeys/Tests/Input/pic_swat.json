@@ -1,0 +1,125 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.6,
+   "command": "travel CITY PARK"
+  },
+  {
+   "at": 3.0,
+   "command": "safe 1"
+  },
+  {
+   "at": 4.0,
+   "command": "arm 8"
+  },
+  {
+   "at": 4.2,
+   "command": "stars 4"
+  },
+  {
+   "at": 14.0,
+   "screenshot": "four"
+  },
+  {
+   "at": 18.0,
+   "screenshot": "four2"
+  },
+  {
+   "at": 20.0,
+   "command": "stars 6"
+  },
+  {
+   "at": 29.0,
+   "screenshot": "six"
+  },
+  {
+   "at": 33.0,
+   "screenshot": "six2"
+  },
+  {
+   "at": 38.0,
+   "screenshot": "six3"
+  },
+  {
+   "at": 41.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 41.4,
+   "quit": true
+  }
+ ]
+}

@@ -1,0 +1,5 @@
+2.5 cmd go -100 -72
+3.0 shot diner
+3.1 cmd town.all 1
+4.6 cmd go -50 138
+5.2 shot beach

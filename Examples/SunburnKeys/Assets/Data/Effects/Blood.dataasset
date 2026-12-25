@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "type": "EffectData",
+  "fields": {
+    "Title": "Blood",
+    "Shape": "0",
+    "Life": "0.5",
+    "Size": "0.1",
+    "Speed": "3.4",
+    "Colors": "\n0.7529411764705882,0.14901960784313725,0.22745098039215686,1\n0.5568627450980392,0.10196078431372549,0.16862745098039217,1",
+    "Cone": "34",
+    "SizeAtStart": "1",
+    "SizeAtMiddle": "1",
+    "SizeAtEnd": "0.6",
+    "FadesFrom": "1",
+    "Lift": "-14",
+    "Bounces": "true",
+    "Drag": "0.8"
+  }
+}

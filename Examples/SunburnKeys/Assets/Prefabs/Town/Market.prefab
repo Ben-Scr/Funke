@@ -1,0 +1,373 @@
+{
+  "version": 1,
+  "type": "Prefab",
+  "Entities": [
+    {
+      "uuid": "1001",
+      "name": "Market",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": false,
+        "customMesh": "3435162921764031310",
+        "friction": 0.6
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      },
+      "Scripts": [
+        {
+          "className": "Room",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Room": [
+          {
+            "name": "Shell",
+            "type": "entity",
+            "value": "1002"
+          },
+          {
+            "name": "Inside",
+            "type": "entity",
+            "value": "1003"
+          },
+          {
+            "name": "Walls",
+            "type": "list",
+            "value": "\n1004\n1005\n1006\n1007",
+            "itemType": "entity"
+          },
+          {
+            "name": "Size",
+            "type": "vector2",
+            "value": "24,16"
+          },
+          {
+            "name": "Doors",
+            "type": "list",
+            "value": "\n0,8,4.2"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1002",
+      "name": "Visual",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "142450179117367866",
+        "material": "8261256283183048530",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1003",
+      "name": "Inside",
+      "parentUuid": "1001",
+      "disabled": true,
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "4272272699927676334",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1004",
+      "name": "Wall front",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8653961672379689159",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1005",
+      "name": "Wall right",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7724976837833492393",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1006",
+      "name": "Wall back",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "2161749891177292835",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1007",
+      "name": "Wall left",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8168717297429598028",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1184684667691152206",
+      "uuid": "1008",
+      "name": "Street",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": -6,
+        "Transform3D.posZ": -1.2,
+        "Transform3D.rotY": 0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7782884593452732595",
+      "uuid": "1009",
+      "name": "Beach",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": -2.4,
+        "Transform3D.posZ": -5.2,
+        "Transform3D.rotY": 0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "298901056723839122",
+      "uuid": "1010",
+      "name": "Office",
+      "parentUuid": "1003",
+      "Overrides": {
+        "Transform3D.posX": 6.4,
+        "Transform3D.posZ": -4.2,
+        "Transform3D.rotY": 180
+      }
+    },
+    {
+      "uuid": "1011",
+      "name": "Keeper",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 5.2,
+        "posY": 0,
+        "posZ": 4.4,
+        "rotX": 0,
+        "rotY": 90,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "StandingPlace",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "StandingPlace": [
+          {
+            "name": "Wardrobe",
+            "type": "dataasset:WardrobeData",
+            "value": "1156756352988914143"
+          },
+          {
+            "name": "Works",
+            "type": "bool",
+            "value": "true"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1012",
+      "name": "Counter",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 3.2,
+        "posY": 0,
+        "posZ": 4.4,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "Counter",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Counter": [
+          {
+            "name": "Shop",
+            "type": "dataasset:ShopData",
+            "value": "6465824634643433673"
+          },
+          {
+            "name": "Keeper",
+            "type": "component:StandingPlace",
+            "value": "1011:StandingPlace"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1013",
+      "name": "Roof",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "BoxCollider3D": {
+        "size": {
+          "x": 24,
+          "y": 1.8200000000000003,
+          "z": 16
+        },
+        "center": {
+          "x": 0,
+          "y": 4.21,
+          "z": 0
+        }
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      }
+    }
+  ]
+}

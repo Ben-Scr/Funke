@@ -1,0 +1,149 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.8,
+   "command": "go 330 180"
+  },
+  {
+   "at": 4.5,
+   "screenshot": "docks"
+  },
+  {
+   "at": 4.6,
+   "command": "ride.tell"
+  },
+  {
+   "at": 4.7,
+   "command": "walk 1 1 1"
+  },
+  {
+   "at": 6.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 6.6,
+   "command": "walk 0 0 0"
+  },
+  {
+   "at": 6.7,
+   "command": "go -252 235"
+  },
+  {
+   "at": 8.0,
+   "screenshot": "smugglers"
+  },
+  {
+   "at": 8.1,
+   "command": "ride.tell"
+  },
+  {
+   "at": 8.2,
+   "command": "go 118 220"
+  },
+  {
+   "at": 9.5,
+   "screenshot": "lighthouse"
+  },
+  {
+   "at": 9.6,
+   "command": "ride.tell"
+  },
+  {
+   "at": 9.7,
+   "command": "go 319 180"
+  },
+  {
+   "at": 10.5,
+   "command": "take Seaplane"
+  },
+  {
+   "at": 12.0,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 15.0,
+   "screenshot": "takeoff"
+  },
+  {
+   "at": 15.1,
+   "command": "ride.tell"
+  },
+  {
+   "at": 15.5,
+   "quit": true
+  }
+ ]
+}

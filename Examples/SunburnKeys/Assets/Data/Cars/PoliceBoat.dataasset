@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Harbor patrol",
+    "Kind": "2",
+    "Doors": "false",
+    "OwnColor": "true",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.8",
+    "Half": "4.1",
+    "TopSpeed": "23.5",
+    "Acceleration": "10",
+    "Braking": "9",
+    "TurnRate": "84",
+    "Grip": "12",
+    "DriftGrip": "3.5999999999999996",
+    "WheelRadius": "0.4",
+    "FrontAxle": "3.2",
+    "RearAxle": "-3.3",
+    "Track": "1.25",
+    "SpringTravel": "0.24",
+    "Official": "true",
+    "Reverse": "5",
+    "Coasting": "2.6",
+    "TurnResponse": "4"
+  }
+}

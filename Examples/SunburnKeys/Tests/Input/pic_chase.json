@@ -1,0 +1,137 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.6,
+   "command": "take Coupe"
+  },
+  {
+   "at": 3.4,
+   "command": "safe 1"
+  },
+  {
+   "at": 4.0,
+   "command": "stars 3"
+  },
+  {
+   "at": 4.2,
+   "command": "highway 20 west"
+  },
+  {
+   "at": 9.0,
+   "screenshot": "chase1"
+  },
+  {
+   "at": 12.0,
+   "command": "police.block"
+  },
+  {
+   "at": 14.0,
+   "screenshot": "block1"
+  },
+  {
+   "at": 16.0,
+   "screenshot": "block2"
+  },
+  {
+   "at": 17.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 18.0,
+   "screenshot": "block3"
+  },
+  {
+   "at": 22.0,
+   "command": "police.lose"
+  },
+  {
+   "at": 26.0,
+   "screenshot": "lost"
+  },
+  {
+   "at": 28.0,
+   "command": "map 1"
+  },
+  {
+   "at": 28.6,
+   "screenshot": "map"
+  },
+  {
+   "at": 29.0,
+   "quit": true
+  }
+ ]
+}

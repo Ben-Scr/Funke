@@ -1,0 +1,73 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "travel POLICE"
+  },
+  {
+   "at": 4.0,
+   "command": "go 252 -124"
+  },
+  {
+   "at": 4.6,
+   "command": "take Patrol"
+  },
+  {
+   "at": 6.5,
+   "command": "police.tell"
+  },
+  {
+   "at": 9.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 9.1,
+   "command": "leave"
+  },
+  {
+   "at": 9.2,
+   "command": "stars 0"
+  },
+  {
+   "at": 9.4,
+   "command": "go -520 -130"
+  },
+  {
+   "at": 14.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 19.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 24.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 24.1,
+   "command": "stars 0"
+  },
+  {
+   "at": 24.2,
+   "command": "police.off 1"
+  },
+  {
+   "at": 24.4,
+   "command": "travel OCEAN WALK"
+  },
+  {
+   "at": 26.0,
+   "command": "crime Killing"
+  },
+  {
+   "at": 31.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 31.4,
+   "quit": true
+  }
+ ]
+}

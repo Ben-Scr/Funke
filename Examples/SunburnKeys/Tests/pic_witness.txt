@@ -1,0 +1,10 @@
+skip
+2.6 cmd travel OCEAN WALK
+4.0 cmd crime Theft
+6.2 shot calls
+8.6 shot star
+11.0 shot near
+13.0 shot officers
+15.0 shot cuffs
+17.5 shot locked
+21.5 shot station

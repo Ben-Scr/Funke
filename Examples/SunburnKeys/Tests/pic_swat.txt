@@ -1,0 +1,12 @@
+skip
+2.6 cmd travel CITY PARK
+3.0 cmd safe 1
+4.0 cmd arm 8
+4.2 cmd stars 4
+14.0 shot four
+18.0 shot four2
+20.0 cmd stars 6
+29.0 shot six
+33.0 shot six2
+38.0 shot six3
+41.0 cmd police.tell

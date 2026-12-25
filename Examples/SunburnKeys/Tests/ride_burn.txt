@@ -1,0 +1,17 @@
+skip
+2.8 cmd travel OCEAN WALK
+3.8 cmd bring Helicopter
+4.6 cmd take Helicopter
+6 cmd drive 0 0 0
+6.1 cmd ride.at -60 26 130 0 0
+6.2 cmd ride.hurt 150
+7.5 shot burn1
+7.6 cmd ride.tell
+9 cmd ride.tell
+9.1 shot burn2
+11 cmd ride.tell
+11.1 shot burn3
+12.5 cmd ride.tell
+12.6 shot burn4
+15 cmd ride.tell
+15.1 shot burn5

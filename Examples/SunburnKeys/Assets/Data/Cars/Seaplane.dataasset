@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Heron",
+    "Kind": "4",
+    "Doors": "true",
+    "OwnColor": "false",
+    "Starts": "EngineStart",
+    "Hint": "HOLD W TO TAKE OFF. SPACE CLIMBS, CTRL SINKS",
+    "Overhang": "0.8",
+    "Half": "3.9",
+    "TopSpeed": "34",
+    "Acceleration": "8",
+    "Braking": "7",
+    "TurnRate": "70",
+    "Grip": "9",
+    "DriftGrip": "2.6999999999999997",
+    "WheelRadius": "0.4",
+    "FrontAxle": "2.35",
+    "RearAxle": "-3.85",
+    "Track": "1.4",
+    "SpringTravel": "0.24",
+    "Official": "false",
+    "Reverse": "3",
+    "Coasting": "2.2",
+    "TurnResponse": "3"
+  }
+}

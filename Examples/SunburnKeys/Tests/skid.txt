@@ -1,0 +1,14 @@
+3 cmd take Coupe
+3.6 cmd car.at -124.0 -50.5 -109
+4 cmd drive 1 0 0
+4.35 shot burnout
+4.36 cmd sound.tell
+8 cmd drive 0.6 1 1
+8.6 shot slide
+8.65 cmd sound.tell
+9.2 shot marks
+9.6 cmd drive 1 0 0
+11.5 shot grass
+11.55 cmd sound.tell
+12 cmd drive 0 0 1
+14 shot after

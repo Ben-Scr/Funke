@@ -1,0 +1,1714 @@
+{
+  "version": 1,
+  "name": "Town",
+  "systems": [],
+  "entities": [
+    {
+      "uuid": "808658156497168314",
+      "name": "Sea",
+      "Transform3D": {
+        "posX": 0,
+        "posY": -0.37,
+        "posZ": -65.0,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 1700,
+        "scaleY": 1,
+        "scaleZ": 1200
+      },
+      "MeshRenderer": {
+        "mesh": 2,
+        "material": "3459920494717221213",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "7364830436335968165",
+      "name": "Floor for swimmers",
+      "Transform3D": {
+        "posX": 0,
+        "posY": -1.1,
+        "posZ": -65.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "BoxCollider3D": {
+        "size": {
+          "x": 1700,
+          "y": 1,
+          "z": 1200
+        },
+        "center": {
+          "x": 0,
+          "y": -0.5,
+          "z": 0
+        }
+      },
+      "PhysicsLayer": {
+        "mask": 128
+      }
+    },
+    {
+      "uuid": "3966681983824004877",
+      "name": "Sun",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 40,
+        "posZ": 0,
+        "rotX": -42,
+        "rotY": -23.7,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "DirectionalLight": {
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 0.6118,
+          "a": 1.0
+        },
+        "intensity": 1.0,
+        "ambient": {
+          "r": 0.5843,
+          "g": 0.5765,
+          "b": 0.8941,
+          "a": 1.0
+        },
+        "castShadows": true,
+        "angularSize": 0.0
+      }
+    },
+    {
+      "uuid": "900549105190008429",
+      "name": "Picture",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0.5,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0.5,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "posX": 0,
+        "posY": 0,
+        "sizeX": 1920,
+        "sizeY": 1080
+      },
+      "Image": {
+        "r": 1.0,
+        "g": 1.0,
+        "b": 1.0,
+        "a": 1.0,
+        "sortOrder": -100,
+        "materialAsset": "3442058781897714301"
+      }
+    },
+    {
+      "uuid": "6751290967954726069",
+      "name": "Camera",
+      "Transform3D": {
+        "posX": -20,
+        "posY": 40,
+        "posZ": 100,
+        "rotX": -30,
+        "rotY": 45,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Camera3D": {
+        "projection": 1,
+        "orthoSize": 20,
+        "near": 1,
+        "far": 150,
+        "background": 1,
+        "clearColor": {
+          "r": 0.1686,
+          "g": 0.6235,
+          "b": 0.6275,
+          "a": 1.0
+        },
+        "skyAmbient": 0.0
+      },
+      "PostProcessing2D": {
+        "customEffects": [
+          "8022515108000575351"
+        ]
+      },
+      "Scripts": [
+        {
+          "className": "PixelCamera",
+          "type": "Managed"
+        },
+        {
+          "className": "CameraFollow",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "PixelCamera": [
+          {
+            "name": "View",
+            "type": "component:Camera3D",
+            "value": "6751290967954726069:Camera3D"
+          },
+          {
+            "name": "Picture",
+            "type": "entity",
+            "value": "900549105190008429"
+          },
+          {
+            "name": "Look",
+            "type": "material",
+            "value": "8022515108000575351"
+          },
+          {
+            "name": "Solid",
+            "type": "material",
+            "value": "8261256283183048530"
+          },
+          {
+            "name": "Patterns",
+            "type": "list",
+            "value": "\n3459920494717221213\n364716419305121120\n8183636467562617680"
+          }
+        ],
+        "CameraFollow": [
+          {
+            "name": "View",
+            "type": "component:PixelCamera",
+            "value": "6751290967954726069:PixelCamera"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "870267028178508956",
+      "name": "Tyre marks",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "6155171516593763198",
+        "material": "8689251143421508262",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      },
+      "Scripts": [
+        {
+          "className": "TyreMarks",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "TyreMarks": []
+      }
+    },
+    {
+      "uuid": "6156950465568448595",
+      "name": "Soot",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "6155171516593763198",
+        "material": "458984171084500342",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      },
+      "Scripts": [
+        {
+          "className": "Stains",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Stains": [
+          {
+            "name": "Height",
+            "type": "float",
+            "value": "0.034"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "5324395269724709408",
+      "name": "Blood",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "6155171516593763198",
+        "material": "760240246105976758",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      },
+      "Scripts": [
+        {
+          "className": "Stains",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Stains": [
+          {
+            "name": "Height",
+            "type": "float",
+            "value": "0.042"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "8465742086597599548",
+      "name": "Tracers",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "6155171516593763198",
+        "material": "8753003877106899110",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      },
+      "Scripts": [
+        {
+          "className": "Tracers",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Tracers": []
+      }
+    },
+    {
+      "uuid": "802205990164736415",
+      "name": "Effects",
+      "Scripts": [
+        {
+          "className": "Effects",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Effects": [
+          {
+            "name": "List",
+            "type": "list",
+            "value": "\n3876410885622644785\n2903159700262524257\n3040826184763031422\n2661801930717576568\n8832036858607765760\n2268380350888382853\n2734357282281475098\n6703674727908564075\n1581973843388610343\n6122934423768469322\n8021478652007626796\n8739644404089087122\n8193969693406818078\n8963250768204067978\n3331239307055987935\n1355849390414856877\n761691027292534924\n8116340907375856885"
+          },
+          {
+            "name": "Soot",
+            "type": "component:Stains",
+            "value": "6156950465568448595:Stains"
+          },
+          {
+            "name": "Blood",
+            "type": "component:Stains",
+            "value": "5324395269724709408:Stains"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "4807577998015471362",
+      "name": "Puffs",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "6155171516593763198",
+        "material": "8183636467562617680",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      },
+      "Scripts": [
+        {
+          "className": "Puffs",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Puffs": []
+      }
+    },
+    {
+      "uuid": "598503538198548555",
+      "name": "Weapons",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "Armoury",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Armoury": [
+          {
+            "name": "Weapons",
+            "type": "list",
+            "value": "\n7594043606116773725\n6663288554383454979\n1244490140074055119\n3018817315234548601\n5773612569367892185\n2398663305435304364\n1139711438942704014\n2661781980031636009"
+          },
+          {
+            "name": "Pickup",
+            "type": "entity",
+            "value": "prefab:3839447612034390702"
+          }
+        ]
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5909217868632316227",
+      "uuid": "5034931633450063490",
+      "name": "Bat",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": 63.9,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": 54.18
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5909217868632316227",
+      "uuid": "639824288583448014",
+      "name": "Bat",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": -97.27,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": -85.36
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3839447612034390702",
+      "uuid": "7638142966428437481",
+      "name": "Pistol",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": -24.29,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": -53.5
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "539709858836238271",
+      "uuid": "6802877842797864896",
+      "name": "Knife",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": 105.82,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": 71.48
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "4521289716885815442",
+      "uuid": "2300137932718666301",
+      "name": "Shotgun",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": 7.5,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": -141.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7095431157871624509",
+      "uuid": "4907904174702952148",
+      "name": "Revolver",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": -30.0,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": 152.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7481181089014946423",
+      "uuid": "7166490113566277188",
+      "name": "Smg",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": 468.4,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": 60.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3737972941279429557",
+      "uuid": "4252426852088357910",
+      "name": "Rifle",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": -585.0,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": -296.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "4521289716885815442",
+      "uuid": "6908865336595677304",
+      "name": "Shotgun",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": -548.0,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": 72.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3839447612034390702",
+      "uuid": "1977112019581298348",
+      "name": "Pistol",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": -97.0,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": 259.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "539709858836238271",
+      "uuid": "1630286352329367973",
+      "name": "Knife",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": -262.0,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": -132.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7095431157871624509",
+      "uuid": "951762387473317465",
+      "name": "Revolver",
+      "parentUuid": "598503538198548555",
+      "Overrides": {
+        "Transform3D.posX": 236.0,
+        "Transform3D.posY": 0.03,
+        "Transform3D.posZ": -137.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1515531325715346099",
+      "uuid": "4193494459921068012",
+      "name": "Player's person",
+      "Overrides": {
+        "Transform3D.posX": -74.8,
+        "Transform3D.posY": 0.05,
+        "Transform3D.posZ": -67.38
+      }
+    },
+    {
+      "uuid": "6702637773313485063",
+      "name": "Player",
+      "Scripts": [
+        {
+          "className": "Player",
+          "type": "Managed"
+        },
+        {
+          "className": "PlayerEntry",
+          "type": "Managed"
+        },
+        {
+          "className": "PlayerOnFoot",
+          "type": "Managed"
+        },
+        {
+          "className": "PlayerDriver",
+          "type": "Managed"
+        },
+        {
+          "className": "PlayerArms",
+          "type": "Managed"
+        },
+        {
+          "className": "PlayerFate",
+          "type": "Managed"
+        },
+        {
+          "className": "PlayerTrail",
+          "type": "Managed"
+        },
+        {
+          "className": "Wallet",
+          "type": "Managed"
+        },
+        {
+          "className": "Holdup",
+          "type": "Managed"
+        },
+        {
+          "className": "Rest",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Player": [
+          {
+            "name": "Person",
+            "type": "component:Walker",
+            "value": "4193494459921068012:Walker"
+          },
+          {
+            "name": "Look",
+            "type": "component:PersonLook",
+            "value": "4193494459921068012:PersonLook"
+          },
+          {
+            "name": "Fall",
+            "type": "component:PersonFall",
+            "value": "4193494459921068012:PersonFall"
+          },
+          {
+            "name": "Health",
+            "type": "component:PersonHealth",
+            "value": "4193494459921068012:PersonHealth"
+          },
+          {
+            "name": "Arms",
+            "type": "component:Arms",
+            "value": "4193494459921068012:Arms"
+          },
+          {
+            "name": "Entry",
+            "type": "component:PlayerEntry",
+            "value": "6702637773313485063:PlayerEntry"
+          },
+          {
+            "name": "View",
+            "type": "component:CameraFollow",
+            "value": "6751290967954726069:CameraFollow"
+          },
+          {
+            "name": "Clothes",
+            "type": "component:Outfit",
+            "value": "4193494459921068012:Outfit"
+          }
+        ],
+        "PlayerEntry": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ],
+        "PlayerOnFoot": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ],
+        "PlayerDriver": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ],
+        "PlayerArms": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          },
+          {
+            "name": "Crosshairs",
+            "type": "list",
+            "value": "\n3097413877194149105\n1971377136776745676\n7189142164780251749\n8682237561849335096"
+          }
+        ],
+        "PlayerFate": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ],
+        "PlayerTrail": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ],
+        "Wallet": [],
+        "Holdup": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ],
+        "Rest": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "7040011529024762673",
+      "name": "Cash",
+      "Scripts": [
+        {
+          "className": "CashDrops",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "CashDrops": [
+          {
+            "name": "Notes",
+            "type": "entity",
+            "value": "prefab:3003190917042189839"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "8312081974845068468",
+      "name": "Saved game",
+      "Scripts": [
+        {
+          "className": "SaveGame",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "SaveGame": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "3597482204096386657",
+      "name": "Town loader",
+      "Scripts": [
+        {
+          "className": "TownLoader",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "TownLoader": [
+          {
+            "name": "Town",
+            "type": "dataasset:TownData",
+            "value": "7312576926826145214"
+          },
+          {
+            "name": "View",
+            "type": "component:CameraFollow",
+            "value": "6751290967954726069:CameraFollow"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "957668286292792878",
+      "name": "Parked cars",
+      "Scripts": [
+        {
+          "className": "ParkedCars",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "ParkedCars": [
+          {
+            "name": "Data",
+            "type": "dataasset:ParkedData",
+            "value": "591042409808355968"
+          },
+          {
+            "name": "Kinds",
+            "type": "list",
+            "value": "\nprefab:3664201093914303804\nprefab:375922067177166424\nprefab:9061321549121020960\nprefab:1540919787590323838\nprefab:3569049348516771272\nprefab:7730574295099383032\nprefab:7673869747877798693\nprefab:671008427711938126\nprefab:73096705300563283\nprefab:6313755882020208013\nprefab:4638400889186950489\nprefab:6923390312248919322\nprefab:8495302298484018907\nprefab:3914668344050940588\nprefab:5969215922165949941\nprefab:3153411748881568846\nprefab:8993334106936535707\nprefab:4113882247001179536\nprefab:3713782695967574252\nprefab:6505999333460370387",
+            "itemType": "entity"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "3707533419307440929",
+      "name": "Traffic",
+      "Scripts": [
+        {
+          "className": "RoadMap",
+          "type": "Managed"
+        },
+        {
+          "className": "Signals",
+          "type": "Managed"
+        },
+        {
+          "className": "Traffic",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "RoadMap": [
+          {
+            "name": "Net",
+            "type": "dataasset:RoadNet",
+            "value": "2680487121563887493"
+          }
+        ],
+        "Signals": [],
+        "Traffic": [
+          {
+            "name": "Kinds",
+            "type": "list",
+            "value": "\nprefab:375922067177166424\nprefab:3664201093914303804\nprefab:3569049348516771272\nprefab:9061321549121020960\nprefab:375922067177166424\nprefab:6313755882020208013\nprefab:3664201093914303804\nprefab:375922067177166424\nprefab:4638400889186950489\nprefab:9061321549121020960\nprefab:3664201093914303804\nprefab:7673869747877798693\nprefab:375922067177166424\nprefab:3569049348516771272\nprefab:3664201093914303804\nprefab:671008427711938126\nprefab:6313755882020208013\nprefab:9061321549121020960",
+            "itemType": "entity"
+          },
+          {
+            "name": "Paints",
+            "type": "list",
+            "value": "\n0.9529,0.9333,0.8784,1\n0.9098,0.3333,0.2471,1\n0.2471,0.4549,0.7686,1\n0.1843,0.6118,0.5922,1\n0.9294,0.7098,0.2392,1\n0.6039,0.5804,0.6,1\n0.2314,0.2353,0.3412,1\n0.898,0.5608,0.6078,1\n0.4784,0.3529,0.549,1\n0.3059,0.6039,0.3216,1\n0.7882,0.4353,0.1451,1"
+          },
+          {
+            "name": "Patrol",
+            "type": "entity",
+            "value": "prefab:1540919787590323838"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "4365898692170558355",
+      "name": "Town people",
+      "Scripts": [
+        {
+          "className": "PathMap",
+          "type": "Managed"
+        },
+        {
+          "className": "TownPeople",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "PathMap": [
+          {
+            "name": "Net",
+            "type": "dataasset:PathNet",
+            "value": "7152415347261642356"
+          }
+        ],
+        "TownPeople": [
+          {
+            "name": "Person",
+            "type": "entity",
+            "value": "prefab:4837924435284206392"
+          },
+          {
+            "name": "Wardrobes",
+            "type": "list",
+            "value": "\n1156756352988914143\n3306324388934542074\n864862704544761122"
+          },
+          {
+            "name": "Tempers",
+            "type": "list",
+            "value": "\n5086165034784532018\n6726124047451410424\n3028263113203025031\n2898318512500886408\n5823422644414611776"
+          },
+          {
+            "name": "Uniforms",
+            "type": "list",
+            "value": "\n4914510117848778648\n916474719045526560\n4979062474909619796"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "4558710262013782176",
+      "name": "Sounds",
+      "Scripts": [
+        {
+          "className": "Sfx",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Sfx": [
+          {
+            "name": "Clips",
+            "type": "list",
+            "value": "\n800809196663121673\n834394564324887208\n7240268101996233951\n2048900030386981496\n863842155777550873\n1121751482063345990\n6500729922018980834\n7042209556491776225\n3652937705011298005\n8240862674259288566\n3205766200762622204\n112687117573460828\n8013372437721508289\n4341774652355885707\n8927558091891807408\n7930027891467954046\n4857085884431668963\n7846635241230471459\n6592473260027690743\n3907988991721718045\n3846944103349450070\n4548797858604080229\n4719048741827924818\n3680259508152879683\n2273972992391053540\n1654617971013525812\n8200097468875474840\n7722254799651635304\n7943952696385123215\n3125415629414000836\n555009257904185521\n4129417862945402811\n796421453607480509\n30028119296631602\n2426186965709581552\n6875819944478920178\n6329971227632149427\n1096830590407182310\n3185313177049842537\n6279343402874127225\n323991411580431033\n4152251788020425201\n4130811326854678356\n7299243321110439597\n474054641991668452\n9090725055013268876\n701801532071363273\n3200138564753497047\n8389956173918450649\n7448632445305094325\n7649737768148359045\n8816790751678064347\n6033269761056871080\n1844488647238606380\n6839705876881886682\n8403803721065245646\n2630810602525286537\n3284556584437908255\n3766831118244332463\n5664911588482789650\n4226986500480052620\n5597165563696434158\n5749225059350422701\n6389824369186660411\n53208466917929974\n2214709326793684977\n6122043042772291799\n7538216413165176519\n282302727891052438\n6673453668799818594\n7953886462379160964\n4045517175281619923\n4330279882900575005\n121683947231459025\n5040442830895915544\n9018528369441792047\n7125643861094385278\n6381734643970971929\n6616244222633539070\n5870736585350336857\n4273756765728540592\n5514379603646633095\n2854658767807658463\n8317470099873586492\n585315748881393089\n7738147078254152453\n1943333925565469202\n4055620645155087198\n1883625538529060766\n765551521117785408\n3455988524407397334\n7807570877034429284\n7300346634296864711\n4613909263402433697\n5070697188680310577\n7340460507329815000\n8302456549987181398\n6264233676397071271\n6274050181028365748\n5412218559444955673\n4770309764961613523\n8417932432133723843\n6669459497683419289\n1188980494166406578\n4258473140284979043\n1983187758826202280\n4599906697627845108\n354763605506381948\n8263911221874974232\n5650729273021587272\n477202809340336394\n3304535412573759365\n4390688807148956808\n5309954516356785370\n3042811627696312209\n305218792417603666\n7674955363961327254\n9205957215335297795\n6441400942442489477",
+            "itemType": "audio"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "6065593376067165642",
+      "name": "Police",
+      "Scripts": [
+        {
+          "className": "Wanted",
+          "type": "Managed"
+        },
+        {
+          "className": "Dispatch",
+          "type": "Managed"
+        },
+        {
+          "className": "Handcuffs",
+          "type": "Managed"
+        },
+        {
+          "className": "RoadBlocks",
+          "type": "Managed"
+        },
+        {
+          "className": "PoliceBoats",
+          "type": "Managed"
+        },
+        {
+          "className": "Sirens",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Wanted": [
+          {
+            "name": "Rules",
+            "type": "dataasset:PoliceData",
+            "value": "4877130984980525624"
+          }
+        ],
+        "Dispatch": [
+          {
+            "name": "Units",
+            "type": "list",
+            "value": "\n4859095134549940212\n5912491546394490316\n830101806249353571\n1233494400259187637"
+          }
+        ],
+        "Handcuffs": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ],
+        "RoadBlocks": [
+          {
+            "name": "Spikes",
+            "type": "entity",
+            "value": "prefab:5676313054496525818"
+          }
+        ],
+        "PoliceBoats": [
+          {
+            "name": "Boat",
+            "type": "entity",
+            "value": "prefab:8993334106936535707"
+          },
+          {
+            "name": "Gun",
+            "type": "dataasset:WeaponData",
+            "value": "2398663305435304364"
+          }
+        ],
+        "Sirens": [
+          {
+            "name": "Voices",
+            "type": "list",
+            "value": "\n7612484445244939545:AudioSource\n2060456536928117900:AudioSource",
+            "itemType": "component:AudioSource"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "7612484445244939545",
+      "name": "Siren 1",
+      "parentUuid": "6065593376067165642",
+      "AudioSource": {
+        "clipAsset": "7012982125488945326",
+        "loop": true,
+        "volume": 0.0
+      }
+    },
+    {
+      "uuid": "2060456536928117900",
+      "name": "Siren 2",
+      "parentUuid": "6065593376067165642",
+      "AudioSource": {
+        "clipAsset": "7012982125488945326",
+        "loop": true,
+        "volume": 0.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1125870462879469900",
+      "uuid": "7682040218955492059",
+      "name": "Helicopter",
+      "parentUuid": "6065593376067165642"
+    },
+    {
+      "uuid": "6059404157003128910",
+      "name": "Roof of the station",
+      "parentUuid": "6065593376067165642",
+      "Transform3D": {
+        "posX": 260.0,
+        "posY": 8.3,
+        "posZ": -83.5,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "ForbiddenPlace",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "ForbiddenPlace": [
+          {
+            "name": "Size",
+            "type": "vector2",
+            "value": "34,20"
+          },
+          {
+            "name": "Stars",
+            "type": "int",
+            "value": "2"
+          },
+          {
+            "name": "After",
+            "type": "float",
+            "value": "4"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1386519530883165002",
+      "name": "Behind the desk",
+      "parentUuid": "6065593376067165642",
+      "Transform3D": {
+        "posX": 260.0,
+        "posY": 0,
+        "posZ": -88.7,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "ForbiddenPlace",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "ForbiddenPlace": [
+          {
+            "name": "Size",
+            "type": "vector2",
+            "value": "33.6,9.2"
+          },
+          {
+            "name": "Stars",
+            "type": "int",
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "2922347459547179289",
+      "name": "Lockers",
+      "parentUuid": "6065593376067165642",
+      "Transform3D": {
+        "posX": 247.95,
+        "posY": 0,
+        "posZ": -78.95,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "ForbiddenPlace",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "ForbiddenPlace": [
+          {
+            "name": "Size",
+            "type": "vector2",
+            "value": "9.7,10.3"
+          },
+          {
+            "name": "Stars",
+            "type": "int",
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "3845372117749092831",
+      "name": "Meeting room",
+      "parentUuid": "6065593376067165642",
+      "Transform3D": {
+        "posX": 272.05,
+        "posY": 0,
+        "posZ": -78.95,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "ForbiddenPlace",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "ForbiddenPlace": [
+          {
+            "name": "Size",
+            "type": "vector2",
+            "value": "9.7,10.3"
+          },
+          {
+            "name": "Stars",
+            "type": "int",
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "9175218462002748549",
+      "name": "Yard of the station",
+      "parentUuid": "6065593376067165642",
+      "Transform3D": {
+        "posX": 260.0,
+        "posY": 0,
+        "posZ": -118.5,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "ForbiddenPlace",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "ForbiddenPlace": [
+          {
+            "name": "Size",
+            "type": "vector2",
+            "value": "68,41"
+          },
+          {
+            "name": "Stars",
+            "type": "int",
+            "value": "2"
+          },
+          {
+            "name": "OnlyCars",
+            "type": "bool",
+            "value": "true"
+          },
+          {
+            "name": "After",
+            "type": "float",
+            "value": "0.6"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "4699479502757918729",
+      "name": "Army base",
+      "parentUuid": "6065593376067165642",
+      "Transform3D": {
+        "posX": -523.0,
+        "posY": 0,
+        "posZ": -210.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "ForbiddenPlace",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "ForbiddenPlace": [
+          {
+            "name": "Size",
+            "type": "vector2",
+            "value": "150,252"
+          },
+          {
+            "name": "Stars",
+            "type": "int",
+            "value": "4"
+          },
+          {
+            "name": "After",
+            "type": "float",
+            "value": "3"
+          },
+          {
+            "name": "Name",
+            "type": "string",
+            "value": "THE ARMY BASE"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1675822289698522671",
+      "name": "Coast",
+      "Scripts": [
+        {
+          "className": "Ambience",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Ambience": [
+          {
+            "name": "Loops",
+            "type": "list",
+            "value": "\n9173378556923822515:AudioSource\n5427967800034949740:AudioSource",
+            "itemType": "component:AudioSource"
+          },
+          {
+            "name": "Volumes",
+            "type": "list",
+            "value": "\n0.16\n0.1"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "9173378556923822515",
+      "name": "Sea",
+      "parentUuid": "1675822289698522671",
+      "AudioSource": {
+        "clipAsset": "8124619483393025478",
+        "loop": true,
+        "volume": 0.0
+      }
+    },
+    {
+      "uuid": "5427967800034949740",
+      "name": "Birds",
+      "parentUuid": "1675822289698522671",
+      "AudioSource": {
+        "clipAsset": "5316714903830205200",
+        "loop": true,
+        "volume": 0.0
+      }
+    },
+    {
+      "uuid": "6659610528960975886",
+      "name": "Music",
+      "Scripts": [
+        {
+          "className": "Mix",
+          "type": "Managed"
+        },
+        {
+          "className": "Music",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Mix": [],
+        "Music": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          },
+          {
+            "name": "Songs",
+            "type": "list",
+            "value": "\n124749261124076820\n6527360332728694466\n4603209420050548481\n8156533983738582515"
+          },
+          {
+            "name": "Players",
+            "type": "list",
+            "value": "\n7695366481940734200:AudioSource\n543267785813380236:AudioSource\n7704932419967830193:AudioSource",
+            "itemType": "component:AudioSource"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "7695366481940734200",
+      "name": "On foot",
+      "parentUuid": "6659610528960975886",
+      "AudioSource": {
+        "loop": true,
+        "volume": 0.0
+      }
+    },
+    {
+      "uuid": "543267785813380236",
+      "name": "Radio",
+      "parentUuid": "6659610528960975886",
+      "AudioSource": {
+        "loop": true,
+        "volume": 0.0
+      }
+    },
+    {
+      "uuid": "7704932419967830193",
+      "name": "Trouble",
+      "parentUuid": "6659610528960975886",
+      "AudioSource": {
+        "loop": true,
+        "volume": 0.0
+      }
+    },
+    {
+      "uuid": "3974871493835763504",
+      "name": "Story",
+      "Scripts": [
+        {
+          "className": "Talks",
+          "type": "Managed"
+        },
+        {
+          "className": "FirstSteps",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Talks": [
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          }
+        ],
+        "FirstSteps": [
+          {
+            "name": "Talks",
+            "type": "component:Talks",
+            "value": "3974871493835763504:Talks"
+          },
+          {
+            "name": "Entry",
+            "type": "component:PlayerEntry",
+            "value": "6702637773313485063:PlayerEntry"
+          },
+          {
+            "name": "Welcome",
+            "type": "dataasset:TalkData",
+            "value": "5613537762283517645"
+          },
+          {
+            "name": "Theft",
+            "type": "dataasset:TalkData",
+            "value": "2233233897245351440"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "6035175419701606896",
+      "name": "Changing room",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 400,
+        "posZ": 0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "Outfit",
+          "type": "Managed"
+        },
+        {
+          "className": "ChangingRoom",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Outfit": [
+          {
+            "name": "Head",
+            "type": "component:SkinnedMeshRenderer",
+            "value": "6676144054871394102:SkinnedMeshRenderer"
+          },
+          {
+            "name": "Top",
+            "type": "component:SkinnedMeshRenderer",
+            "value": "3145371389308680978:SkinnedMeshRenderer"
+          },
+          {
+            "name": "Legs",
+            "type": "component:SkinnedMeshRenderer",
+            "value": "781948825699742531:SkinnedMeshRenderer"
+          },
+          {
+            "name": "Feet",
+            "type": "component:SkinnedMeshRenderer",
+            "value": "969329650947367388:SkinnedMeshRenderer"
+          }
+        ],
+        "ChangingRoom": [
+          {
+            "name": "Stage",
+            "type": "entity",
+            "value": "4517401205221005481"
+          },
+          {
+            "name": "Doll",
+            "type": "entity",
+            "value": "4365528226758497054"
+          },
+          {
+            "name": "Clothes",
+            "type": "component:Outfit",
+            "value": "6035175419701606896:Outfit"
+          },
+          {
+            "name": "View",
+            "type": "component:Camera3D",
+            "value": "3870788023925134593:Camera3D"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "4517401205221005481",
+      "name": "Stage",
+      "parentUuid": "6035175419701606896",
+      "disabled": true,
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "4365528226758497054",
+      "name": "Doll",
+      "parentUuid": "4517401205221005481",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "6676144054871394102",
+      "name": "Head",
+      "parentUuid": "4365528226758497054",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "SkinnedMeshRenderer": {
+        "model": "6803028855600296876",
+        "material": "6711864830143102349",
+        "clip": "Idle",
+        "speed": 1.0,
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "3145371389308680978",
+      "name": "Top",
+      "parentUuid": "4365528226758497054",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "SkinnedMeshRenderer": {
+        "model": "2212742047676439620",
+        "material": "6711864830143102349",
+        "clip": "Idle",
+        "speed": 1.0,
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "781948825699742531",
+      "name": "Legs",
+      "parentUuid": "4365528226758497054",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "SkinnedMeshRenderer": {
+        "model": "6237028726279402815",
+        "material": "6711864830143102349",
+        "clip": "Idle",
+        "speed": 1.0,
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "969329650947367388",
+      "name": "Feet",
+      "parentUuid": "4365528226758497054",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "SkinnedMeshRenderer": {
+        "model": "1042459275384782868",
+        "material": "6711864830143102349",
+        "clip": "Idle",
+        "speed": 1.0,
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "3870788023925134593",
+      "name": "Mirror",
+      "parentUuid": "4517401205221005481",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 3.72,
+        "posZ": 7.6,
+        "rotX": -20,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Camera3D": {
+        "projection": 1,
+        "orthoSize": 1.12,
+        "near": 1,
+        "far": 20,
+        "background": 1,
+        "clearColor": {
+          "r": 0.2314,
+          "g": 0.2118,
+          "b": 0.4392,
+          "a": 1.0
+        },
+        "skyAmbient": 0.0
+      },
+      "PostProcessing2D": {
+        "customEffects": [
+          "2415219637340912820"
+        ]
+      }
+    },
+    {
+      "uuid": "5327038484385105789",
+      "name": "Interface",
+      "Scripts": [
+        {
+          "className": "Screens",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Screens": [
+          {
+            "name": "Hints",
+            "type": "dataasset:TalkData",
+            "value": "2885885398873075290"
+          },
+          {
+            "name": "Player",
+            "type": "component:Player",
+            "value": "6702637773313485063:Player"
+          },
+          {
+            "name": "Art",
+            "type": "dataasset:UiArt",
+            "value": "2562427774921436506"
+          }
+        ]
+      }
+    }
+  ]
+}

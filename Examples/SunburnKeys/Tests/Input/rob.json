@@ -1,0 +1,141 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "mood wild"
+  },
+  {
+   "at": 3.0,
+   "command": "go -8 17.5"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 14.0,
+   "command": "steal.halt 9"
+  },
+  {
+   "at": 18.0,
+   "command": "steal.at 1"
+  },
+  {
+   "at": 18.3,
+   "command": "steal"
+  },
+  {
+   "at": 18.9,
+   "screenshot": "t18_9"
+  },
+  {
+   "at": 19.6,
+   "screenshot": "t19_6"
+  },
+  {
+   "at": 21.0,
+   "screenshot": "t21"
+  },
+  {
+   "at": 21.1,
+   "command": "fight.tell"
+  },
+  {
+   "at": 23.0,
+   "screenshot": "t23"
+  },
+  {
+   "at": 23.1,
+   "command": "fight.tell"
+  },
+  {
+   "at": 25.0,
+   "screenshot": "t25"
+  },
+  {
+   "at": 26.0,
+   "command": "fight.tell"
+  },
+  {
+   "at": 28.0,
+   "screenshot": "t28"
+  },
+  {
+   "at": 28.1,
+   "command": "fight.tell"
+  },
+  {
+   "at": 28.5,
+   "quit": true
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+3 cmd go -8 17.5
+14 cmd steal.halt 9
+18 cmd steal.at 1
+18.2 shot a
+18.3 cmd steal
+18.6 shot b
+18.9 shot c
+19.4 cmd steal.tell
+19.6 shot d
+21 shot e
+21.1 cmd people.tell
+21.2 cmd drive 1 0 0
+22.5 shot f
+23 cmd drive -1 0 0
+24.2 cmd drive 0 0 0
+25 cmd leave
+25.5 cmd steal.at 0
+25.8 cmd steal
+27 shot g
+27.4 cmd steal.tell
+29 cmd steal.tell
+29.1 shot h

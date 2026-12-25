@@ -1,0 +1,45 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "ride 331 -52"
+  },
+  {
+   "at": 6.0,
+   "command": "town.tell"
+  },
+  {
+   "at": 6.1,
+   "screenshot": "downtown"
+  },
+  {
+   "at": 14.0,
+   "screenshot": "later"
+  },
+  {
+   "at": 14.1,
+   "command": "ride -372.5 -70"
+  },
+  {
+   "at": 17.5,
+   "command": "town.tell"
+  },
+  {
+   "at": 17.6,
+   "screenshot": "strip"
+  },
+  {
+   "at": 26.0,
+   "command": "town.tell"
+  },
+  {
+   "at": 26.1,
+   "screenshot": "strip2"
+  },
+  {
+   "at": 26.5,
+   "quit": true
+  }
+ ]
+}

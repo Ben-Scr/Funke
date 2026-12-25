@@ -1,0 +1,12 @@
+2.6 cmd travel OCEAN WALK
+4.0 cmd police.tell
+4.2 cmd crime Theft
+4.4 cmd police.tell
+6.0 cmd police.call
+7.0 cmd police.tell
+11.0 cmd police.tell
+14.0 cmd police.tell
+18.0 cmd police.tell
+22.0 cmd police.tell
+26.0 cmd police.tell
+30.0 cmd police.tell

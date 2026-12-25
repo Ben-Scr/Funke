@@ -1,0 +1,20 @@
+2.5 cmd cash 500
+2.6 cmd go -9.9 -45.4
+4.2 cmd town.tell
+4.3 cmd take Coupe
+4.4 cmd car.at -20 -34 0
+4.8 cmd leave
+5.6 cmd go -24.8 -47.4
+5.8 cmd arm 3
+6.0 cmd save
+6.5 cmd cash 3
+6.6 cmd ride 236 -248
+9.5 cmd town.tell
+9.6 cmd load
+11.5 cmd town.tell
+11.6 shot loaded
+11.7 cmd go -76.6 -78.4
+13.5 cmd aim.at person
+17.5 cmd town.tell
+17.6 cmd aim.off
+18.0 shot robbed

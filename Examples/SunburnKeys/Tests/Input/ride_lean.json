@@ -1,0 +1,177 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.8,
+   "command": "travel MOTEL"
+  },
+  {
+   "at": 3.5,
+   "command": "bring Motorbike"
+  },
+  {
+   "at": 4.0,
+   "command": "take Motorbike"
+  },
+  {
+   "at": 5.0,
+   "command": "ride.at 34.5 0.1 31.8 -120 14"
+  },
+  {
+   "at": 5.1,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 6.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 6.1,
+   "command": "drive 1 0.7 0"
+  },
+  {
+   "at": 6.6,
+   "screenshot": "lean"
+  },
+  {
+   "at": 6.7,
+   "command": "ride.at 34.5 0.1 31.8 -120 20"
+  },
+  {
+   "at": 6.8,
+   "command": "drive 0 0.7 1"
+  },
+  {
+   "at": 7.2,
+   "screenshot": "skid"
+  },
+  {
+   "at": 7.6,
+   "screenshot": "skid2"
+  },
+  {
+   "at": 7.7,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 9.5,
+   "command": "ride.tell"
+  },
+  {
+   "at": 9.6,
+   "command": "leave"
+  },
+  {
+   "at": 10.0,
+   "command": "bring Scooter"
+  },
+  {
+   "at": 10.6,
+   "command": "take Scooter"
+  },
+  {
+   "at": 11.6,
+   "command": "ride.at 34.5 0.1 31.8 -120 8"
+  },
+  {
+   "at": 11.7,
+   "command": "drive 1 -0.4 0"
+  },
+  {
+   "at": 12.4,
+   "screenshot": "scooter"
+  },
+  {
+   "at": 13.0,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 14.5,
+   "command": "leave"
+  },
+  {
+   "at": 15.0,
+   "command": "mods 2"
+  },
+  {
+   "at": 15.4,
+   "screenshot": "page"
+  },
+  {
+   "at": 15.8,
+   "quit": true
+  }
+ ]
+}

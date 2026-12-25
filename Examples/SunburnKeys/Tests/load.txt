@@ -1,0 +1,6 @@
+2.5 cmd take Coupe
+3.5 cmd car.at -600 -19 -90
+6.0 cmd probe.start
+6.1 cmd highway 32 east
+40 cmd probe.tell east
+40.1 cmd town.tell

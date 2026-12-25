@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "name": "Piece_9_5",
+  "systems": [],
+  "entities": [
+    {
+      "uuid": "8693666066371398850",
+      "name": "Ground",
+      "Transform3D": {
+        "posX": 585.0,
+        "posY": 0,
+        "posZ": 260.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "356557754477098677",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": false,
+        "customMesh": "5917232435510216605",
+        "friction": 0.6
+      }
+    },
+    {
+      "uuid": "6847343034876083626",
+      "name": "Shore",
+      "Transform3D": {
+        "posX": 585.0,
+        "posY": 0,
+        "posZ": 260.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8250696714877618761",
+        "material": "364716419305121120",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "315666086881778246",
+      "name": "Grass and wires",
+      "Transform3D": {
+        "posX": 585.0,
+        "posY": 0,
+        "posZ": 260.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8320610405187219844",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "5601482256961455304",
+      "name": "Street",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "5775986711048269223",
+      "name": "Lamp",
+      "parentUuid": "5601482256961455304",
+      "Overrides": {
+        "Transform3D.posX": 523.54,
+        "Transform3D.posZ": 196.22,
+        "Transform3D.rotY": 213.9
+      }
+    }
+  ]
+}

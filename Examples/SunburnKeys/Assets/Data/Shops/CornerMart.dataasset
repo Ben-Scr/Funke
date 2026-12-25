@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "type": "ShopData",
+  "fields": {
+    "Title": "CORNER MART",
+    "Kind": "0",
+    "Hello": "OPEN ALL NIGHT.",
+    "Goods": "\n\\nCHIPS\\n3\\n8\n\\nSODA\\n4\\n10\n\\nSANDWICH\\n9\\n30\n\\nFIRST AID\\n45\\n100",
+    "TillLeast": "60",
+    "TillMost": "190"
+  }
+}

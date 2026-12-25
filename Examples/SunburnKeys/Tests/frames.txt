@@ -1,0 +1,7 @@
+3 cmd go -8 17.5
+7 cmd probe.start
+16 cmd probe.tell junction
+16.1 cmd go -78.4 -59.5
+20 cmd probe.start
+26 cmd probe.tell diner
+26.1 cmd people.tell

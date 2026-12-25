@@ -1,0 +1,33 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "travel BANK"
+  },
+  {
+   "at": 9.0,
+   "command": "travel POLICE"
+  },
+  {
+   "at": 12.0,
+   "command": "go 252 -122"
+  },
+  {
+   "at": 12.6,
+   "command": "take Patrol"
+  },
+  {
+   "at": 14.0,
+   "command": "tell"
+  },
+  {
+   "at": 18.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 18.4,
+   "quit": true
+  }
+ ]
+}

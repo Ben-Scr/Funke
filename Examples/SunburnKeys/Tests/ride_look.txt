@@ -1,0 +1,18 @@
+skip
+2.8 cmd go 330 180
+4.5 shot docks
+4.6 cmd ride.tell
+4.7 cmd walk 1 1 1
+6.5 cmd ride.tell
+6.6 cmd walk 0 0 0
+6.7 cmd go -252 235
+8 shot smugglers
+8.1 cmd ride.tell
+8.2 cmd go 118 220
+9.5 shot lighthouse
+9.6 cmd ride.tell
+9.7 cmd go 319 180
+10.5 cmd take Seaplane
+12 cmd drive 1 0 0
+15 shot takeoff
+15.1 cmd ride.tell

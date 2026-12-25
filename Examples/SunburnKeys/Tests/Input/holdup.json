@@ -1,0 +1,93 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "cash 0"
+  },
+  {
+   "at": 2.6,
+   "command": "go 248.2 -3.8"
+  },
+  {
+   "at": 3.4,
+   "command": "arm 3"
+  },
+  {
+   "at": 4.4,
+   "command": "aim.at person 0"
+  },
+  {
+   "at": 5.4,
+   "screenshot": "aim"
+  },
+  {
+   "at": 7.0,
+   "command": "town.tell"
+  },
+  {
+   "at": 7.2,
+   "screenshot": "paid"
+  },
+  {
+   "at": 7.3,
+   "command": "aim.off"
+  },
+  {
+   "at": 7.4,
+   "command": "town.tell"
+  },
+  {
+   "at": 7.6,
+   "command": "go -372.5 -82"
+  },
+  {
+   "at": 9.4,
+   "command": "arm 3"
+  },
+  {
+   "at": 9.6,
+   "command": "aim.at person 0"
+  },
+  {
+   "at": 10.2,
+   "screenshot": "street"
+  },
+  {
+   "at": 11.5,
+   "command": "town.tell"
+  },
+  {
+   "at": 11.6,
+   "screenshot": "street2"
+  },
+  {
+   "at": 11.7,
+   "command": "aim.off"
+  },
+  {
+   "at": 11.8,
+   "command": "event knockout"
+  },
+  {
+   "at": 12.5,
+   "screenshot": "out"
+  },
+  {
+   "at": 15.5,
+   "screenshot": "dark"
+  },
+  {
+   "at": 17.5,
+   "command": "town.tell"
+  },
+  {
+   "at": 17.6,
+   "screenshot": "clinic"
+  },
+  {
+   "at": 18.0,
+   "quit": true
+  }
+ ]
+}

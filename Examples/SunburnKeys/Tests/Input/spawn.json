@@ -1,0 +1,29 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "probe.start"
+  },
+  {
+   "at": 3.0,
+   "command": "crowd StreetPerson 10 -96 -60"
+  },
+  {
+   "at": 3.4,
+   "command": "crowd StreetPerson 10 -96 -50"
+  },
+  {
+   "at": 3.8,
+   "command": "crowd BeachPerson 10 -86 -56"
+  },
+  {
+   "at": 4.3,
+   "command": "probe.tell spawn"
+  },
+  {
+   "at": 4.7,
+   "quit": true
+  }
+ ]
+}

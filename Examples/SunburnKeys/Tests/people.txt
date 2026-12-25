@@ -1,0 +1,10 @@
+2.5 cmd tell
+2.6 cmd crowd 0 16 -96 -60
+2.8 cmd go -88 -58
+3.6 shot crowd
+3.7 cmd go -80 -66
+4.2 shot diner
+4.3 cmd town.all 1
+6.0 cmd go -57 146
+6.8 shot beach
+6.9 cmd tell

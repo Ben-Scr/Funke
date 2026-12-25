@@ -1,0 +1,22 @@
+skip
+6 cmd cash 2480
+6.2 cmd go -97 226
+10.7 shot pier
+10.9 cmd go 262 -62
+15.4 shot police
+15.6 cmd go -352 -62
+20.1 shot strip
+20.3 cmd go 330 -150
+24.8 shot park
+25.0 cmd go 470 150
+29.5 shot docks
+29.7 cmd go 205 62
+34.2 shot marina
+34.4 cmd go -60 -250
+38.9 shot palmrows
+39.1 cmd go -380 -330
+43.6 shot airfield
+43.8 cmd go -440 40
+48.3 shot flats
+48.5 cmd go -20 140
+53.0 shot beach

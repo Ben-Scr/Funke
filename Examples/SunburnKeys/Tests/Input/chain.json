@@ -1,0 +1,149 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "travel GARAGE"
+  },
+  {
+   "at": 3.0,
+   "command": "safe 1"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 6.0,
+   "command": "go 66 72"
+  },
+  {
+   "at": 6.4,
+   "command": "bring Sedan"
+  },
+  {
+   "at": 6.8,
+   "command": "bring Pickup"
+  },
+  {
+   "at": 7.2,
+   "command": "bring Coupe"
+  },
+  {
+   "at": 8.0,
+   "screenshot": "before"
+  },
+  {
+   "at": 8.1,
+   "command": "event fire"
+  },
+  {
+   "at": 9.0,
+   "command": "go 75 64"
+  },
+  {
+   "at": 12.0,
+   "screenshot": "burning"
+  },
+  {
+   "at": 13.4,
+   "screenshot": "t1"
+  },
+  {
+   "at": 14.0,
+   "screenshot": "t2"
+  },
+  {
+   "at": 15.0,
+   "screenshot": "t3"
+  },
+  {
+   "at": 18.0,
+   "screenshot": "t4"
+  },
+  {
+   "at": 21.0,
+   "screenshot": "t5"
+  },
+  {
+   "at": 24.0,
+   "screenshot": "t6"
+  },
+  {
+   "at": 24.1,
+   "command": "fight.tell"
+  },
+  {
+   "at": 24.5,
+   "quit": true
+  }
+ ]
+}

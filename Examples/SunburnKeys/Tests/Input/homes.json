@@ -1,0 +1,57 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "cash 9000"
+  },
+  {
+   "at": 2.6,
+   "command": "go 238.2 -256.7"
+  },
+  {
+   "at": 4.6,
+   "command": "town.tell"
+  },
+  {
+   "at": 4.7,
+   "screenshot": "forsale"
+  },
+  {
+   "at": 4.8,
+   "command": "use"
+  },
+  {
+   "at": 5.4,
+   "command": "town.tell"
+  },
+  {
+   "at": 5.6,
+   "command": "use"
+  },
+  {
+   "at": 7.5,
+   "screenshot": "asleep"
+  },
+  {
+   "at": 9.5,
+   "command": "town.tell"
+  },
+  {
+   "at": 9.6,
+   "command": "go -288.8 23.9"
+  },
+  {
+   "at": 11.6,
+   "screenshot": "trailer"
+  },
+  {
+   "at": 11.7,
+   "command": "town.tell"
+  },
+  {
+   "at": 12.1,
+   "quit": true
+  }
+ ]
+}

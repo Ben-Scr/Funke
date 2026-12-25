@@ -1,0 +1,32 @@
+{
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "take Coupe"
+  },
+  {
+   "at": 3.5,
+   "command": "car.at -600 -19 -90"
+  },
+  {
+   "at": 6.0,
+   "command": "probe.start"
+  },
+  {
+   "at": 6.1,
+   "command": "highway 32 east"
+  },
+  {
+   "at": 40.0,
+   "command": "probe.tell east"
+  },
+  {
+   "at": 40.1,
+   "command": "town.tell"
+  },
+  {
+   "at": 40.5,
+   "quit": true
+  }
+ ]
+}

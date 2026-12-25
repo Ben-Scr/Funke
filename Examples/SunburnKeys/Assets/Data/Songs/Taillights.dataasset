@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "type": "SongData",
+  "fields": {
+    "Title": "Taillights",
+    "Clip": "4805060576230419579",
+    "Place": "1",
+    "Volume": "0.62"
+  }
+}

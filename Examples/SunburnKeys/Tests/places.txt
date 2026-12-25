@@ -1,0 +1,18 @@
+2.5 cmd town.all 1
+4.5 cmd go -57 146
+5.0 shot beach
+5.1 cmd go 46 60
+5.6 shot garage
+5.7 cmd go 100 72
+6.2 shot bait
+6.3 cmd go -9 -30
+6.8 shot motel
+6.9 cmd go 40 -110
+7.4 shot houses
+7.5 cmd go 150 100
+8.0 shot east
+8.1 cmd go -180 40
+8.6 shot west
+8.7 cmd go 10 28
+9.2 shot junction
+9.3 cmd tell

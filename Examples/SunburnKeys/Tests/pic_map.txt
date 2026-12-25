@@ -1,0 +1,19 @@
+skip
+2.6 cmd take Coupe
+3.0 cmd stars 3
+9.0 shot lamp
+10.0 cmd go 40 40
+10.2 cmd police.view 1
+14.0 cmd police.lose
+18.0 shot known
+19.0 cmd police.hot
+20.0 cmd map 0
+20.6 shot map
+21.0 cmd close
+21.4 cmd mods 3
+22.0 shot mods
+23.0 cmd close
+23.4 cmd stars 1
+23.5 cmd police.arrest
+25.6 shot locked
+30.0 shot station

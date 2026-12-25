@@ -1,0 +1,8 @@
+2.5 cmd go -101 -84
+3.2 shot behind
+3.3 cmd go -78 -83
+4.0 shot behind2
+4.1 cmd take Coupe
+5.2 cmd car.at -140 -62 -120
+5.4 cmd drive 0.6 0 0
+6.6 shot junction

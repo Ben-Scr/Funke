@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "type": "TemperData",
+  "fields": {
+    "Title": "Rager",
+    "Weight": "18",
+    "LeastNerve": "0.85",
+    "MostNerve": "1",
+    "Robbed": "2",
+    "Attacked": "2",
+    "Bumped": "2",
+    "Crashed": "4",
+    "Fuse": "3",
+    "Angry": "\nI'LL GET YOU!\nNOBODY HITS MY CAR!\nBIG MISTAKE!",
+    "Health": "85",
+    "RunSpeed": "6",
+    "Strength": "0.85",
+    "FightSeconds": "24",
+    "ChaseSeconds": "26",
+    "Rams": "3",
+    "Resists": "0.65",
+    "ArmedShare": "0.4",
+    "Weapons": "\n6663288554383454979\n6663288554383454979\n1244490140074055119\n3018817315234548601"
+  }
+}

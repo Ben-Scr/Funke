@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Hauler",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "false",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.8",
+    "Half": "2.45",
+    "TopSpeed": "27",
+    "Acceleration": "8.5",
+    "Braking": "21",
+    "TurnRate": "125",
+    "Grip": "31",
+    "DriftGrip": "9.299999999999999",
+    "WheelRadius": "0.42",
+    "FrontAxle": "1.64",
+    "RearAxle": "-1.66",
+    "Track": "0.92",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

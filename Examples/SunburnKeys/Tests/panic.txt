@@ -1,0 +1,12 @@
+3 cmd go -8 17.5
+10 shot a
+10.1 cmd fright 25
+10.6 shot b
+11.6 shot c
+11.7 cmd people.tell
+13.5 shot d
+13.6 cmd go -9.9 119.5
+20 shot e
+20.1 cmd fright 30
+21.2 shot f
+21.3 cmd people.tell

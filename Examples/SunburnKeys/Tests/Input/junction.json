@@ -1,0 +1,49 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go -8 17.5"
+  },
+  {
+   "at": 3.2,
+   "command": "traffic.probe"
+  },
+  {
+   "at": 12.0,
+   "screenshot": "a"
+  },
+  {
+   "at": 18.0,
+   "screenshot": "b"
+  },
+  {
+   "at": 24.0,
+   "screenshot": "c"
+  },
+  {
+   "at": 30.0,
+   "screenshot": "d"
+  },
+  {
+   "at": 36.0,
+   "screenshot": "e"
+  },
+  {
+   "at": 42.0,
+   "screenshot": "f"
+  },
+  {
+   "at": 42.2,
+   "command": "traffic.tell"
+  },
+  {
+   "at": 42.3,
+   "command": "people.tell"
+  },
+  {
+   "at": 42.699999999999996,
+   "quit": true
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+skip
+3 cmd travel PIER
+4 cmd go -94 205
+5.5 cmd ride.tell
+5.6 shot pier
+6 cmd take Seaplane
+7.5 shot in
+7.6 cmd drive 1 0 0
+10 shot run
+10.1 cmd ride.tell
+12.5 cmd ride.tell
+12.6 shot off
+13 cmd drive 1 -0.8 0
+15 shot curve
+15.5 cmd drive 1 0 0
+16 cmd lift 1
+18 cmd ride.tell
+18.1 shot high
+19.5 cmd lift 0
+20.5 shot higher
+20.6 cmd ride.tell
+21 cmd ride.at 40 6 215 -90 26
+21.1 cmd lift -1
+21.2 cmd drive 0 0 0
+23.5 cmd ride.tell
+23.6 shot landed
+24 cmd drive -1 0 0
+27 cmd ride.tell
+27.5 shot stop
+28 cmd leave
+28.6 cmd ride.tell
+29 shot swim

@@ -1,0 +1,79 @@
+{
+ "Coupe": {
+  "width": 1.96,
+  "length": 4.705,
+  "height": 1.31,
+  "middle": -0.003,
+  "track": 0.88,
+  "front": 1.42,
+  "rear": -1.42,
+  "wheel": 0.36,
+  "tyre": "Wheel"
+ },
+ "Sedan": {
+  "width": 1.92,
+  "length": 5.03,
+  "height": 1.49,
+  "middle": 0.005,
+  "track": 0.86,
+  "front": 1.5,
+  "rear": -1.46,
+  "wheel": 0.36,
+  "tyre": "Wheel"
+ },
+ "Pickup": {
+  "width": 2.04,
+  "length": 5.69,
+  "height": 1.75,
+  "middle": -0.015,
+  "track": 0.92,
+  "front": 1.64,
+  "rear": -1.66,
+  "wheel": 0.42,
+  "tyre": "WheelBig"
+ },
+ "Patrol": {
+  "width": 1.92,
+  "length": 5.11,
+  "height": 1.853,
+  "middle": 0.045,
+  "track": 0.86,
+  "front": 1.5,
+  "rear": -1.46,
+  "wheel": 0.36,
+  "tyre": "Wheel"
+ },
+ "Swat": {
+  "width": 2.34,
+  "length": 6.43,
+  "height": 2.71,
+  "middle": -0.055,
+  "track": 1.07,
+  "front": 1.86,
+  "rear": -1.9,
+  "wheel": 0.42,
+  "tyre": "WheelBig"
+ },
+ "Army": {
+  "width": 2.44,
+  "length": 7.68,
+  "height": 3.05,
+  "middle": -0.18,
+  "track": 1.12,
+  "front": 2.44,
+  "rear": -1.5,
+  "wheel": 0.52,
+  "tyre": "WheelHuge"
+ },
+ "Armour": {
+  "width": 2.7,
+  "length": 6.82,
+  "height": 2.01,
+  "middle": 0.04,
+  "track": 1.25,
+  "front": 2.3,
+  "rear": -0.9,
+  "wheel": 0.52,
+  "tyre": "WheelHuge"
+ }
+}

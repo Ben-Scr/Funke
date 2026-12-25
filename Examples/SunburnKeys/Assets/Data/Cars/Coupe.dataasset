@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Marlin GT",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "false",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.8",
+    "Half": "2.45",
+    "TopSpeed": "36",
+    "Acceleration": "14",
+    "Braking": "28",
+    "TurnRate": "150",
+    "Grip": "40",
+    "DriftGrip": "12",
+    "WheelRadius": "0.36",
+    "FrontAxle": "1.42",
+    "RearAxle": "-1.42",
+    "Track": "0.88",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

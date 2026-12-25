@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "type": "UnitData",
+  "fields": {
+    "Title": "PATROL",
+    "Car": "prefab:1540919787590323838",
+    "Ready": "6",
+    "Crew": "2",
+    "Wardrobe": "4914510117848778648",
+    "Temper": "8628174586980983492",
+    "Vest": "0",
+    "Range": "13",
+    "Burst": "1",
+    "Pause": "1.1",
+    "Unsteady": "7",
+    "Hurry": "25",
+    "Calm": "9",
+    "Stop": "\nSTOP! POLICE!\nHANDS UP!\nDON'T MOVE!\nFREEZE!",
+    "Search": "\nWHERE DID THEY GO?\nCHECK THE YARDS!\nSEEN ANYBODY?\nKEEP LOOKING!"
+  }
+}

@@ -1,0 +1,73 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "go -90.6 -67.4"
+  },
+  {
+   "at": 2.6,
+   "command": "walk 0 0 0"
+  },
+  {
+   "at": 3.0,
+   "command": "tell"
+  },
+  {
+   "at": 3.1,
+   "screenshot": "near"
+  },
+  {
+   "at": 3.2,
+   "command": "keys"
+  },
+  {
+   "at": 3.3,
+   "key": "E"
+  },
+  {
+   "at": 3.9,
+   "command": "tell"
+  },
+  {
+   "at": 4.0,
+   "screenshot": "sat"
+  },
+  {
+   "at": 4.1,
+   "command": "drive 1 0.3 0"
+  },
+  {
+   "at": 5.2,
+   "command": "tell"
+  },
+  {
+   "at": 5.3,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 6.6,
+   "key": "E"
+  },
+  {
+   "at": 7.2,
+   "command": "tell"
+  },
+  {
+   "at": 7.3,
+   "screenshot": "out"
+  },
+  {
+   "at": 7.5,
+   "key": "Escape"
+  },
+  {
+   "at": 8.0,
+   "screenshot": "pause"
+  },
+  {
+   "at": 8.4,
+   "quit": true
+  }
+ ]
+}

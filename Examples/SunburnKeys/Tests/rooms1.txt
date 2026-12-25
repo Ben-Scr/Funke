@@ -1,0 +1,14 @@
+2.5 cmd talk next
+2.6 cmd go -76.6 -78.4
+4.4 shot Diner
+4.6 cmd go -9.9 -45.4
+6.4 shot Motel
+6.6 cmd go 38.7 57.9
+8.4 shot Garage
+8.6 cmd go -383.7 -88.7
+10.4 shot MiniMart
+10.6 cmd go -348.0 -77.8
+12.4 shot Burger
+12.6 cmd go -222.5 -73.4
+14.4 shot Market
+14.6 cmd tell

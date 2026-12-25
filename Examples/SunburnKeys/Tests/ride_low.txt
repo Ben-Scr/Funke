@@ -1,0 +1,10 @@
+skip
+3 cmd safe 1
+3.1 cmd travel PIER
+4.5 cmd bring Seaplane
+5 cmd ride.at -330 11 -40 -90 34
+5.1 cmd drive 1 0 0
+5.2 cmd lift 0
+7 cmd probe.start
+17 cmd probe.tell plane
+17.1 cmd ride.tell

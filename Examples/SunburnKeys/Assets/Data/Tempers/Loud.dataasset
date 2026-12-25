@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "type": "TemperData",
+  "fields": {
+    "Title": "Loud",
+    "Weight": "18",
+    "LeastNerve": "0.5",
+    "MostNerve": "0.8",
+    "Robbed": "1",
+    "Attacked": "0",
+    "Bumped": "1",
+    "Crashed": "2",
+    "Fuse": "2",
+    "Angry": "\nARE YOU BLIND?\nMY CAR!\nI'LL CALL THE COPS!",
+    "Health": "65"
+  }
+}

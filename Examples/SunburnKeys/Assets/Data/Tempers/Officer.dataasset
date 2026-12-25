@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "type": "TemperData",
+  "fields": {
+    "Title": "Officer",
+    "Weight": "0",
+    "LeastNerve": "1",
+    "MostNerve": "1",
+    "Robbed": "2",
+    "Attacked": "2",
+    "Bumped": "1",
+    "Crashed": "0",
+    "Fuse": "99",
+    "Angry": "\nSTOP!",
+    "Health": "80",
+    "RunSpeed": "6.1",
+    "Strength": "0.8",
+    "FightSeconds": "999",
+    "Resists": "1",
+    "ArmedShare": "1",
+    "Weapons": "\n3018817315234548601"
+  }
+}

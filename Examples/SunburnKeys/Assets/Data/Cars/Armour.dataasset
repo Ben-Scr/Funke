@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Armour",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "true",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.8",
+    "Half": "2.45",
+    "TopSpeed": "23",
+    "Acceleration": "7.5",
+    "Braking": "19",
+    "TurnRate": "105",
+    "Grip": "31",
+    "DriftGrip": "9.299999999999999",
+    "WheelRadius": "0.52",
+    "FrontAxle": "2.3",
+    "RearAxle": "-0.9",
+    "Track": "1.25",
+    "SpringTravel": "0.24",
+    "Official": "true"
+  }
+}

@@ -1,0 +1,17 @@
+2.5 cmd go -76 -68
+2.6 cmd walk 0 1 1
+4.6 cmd tell
+4.7 shot wall
+4.8 cmd go -90 -68
+4.9 cmd walk 1 0 0
+5.9 cmd tell
+6.0 cmd go -57 160
+6.1 cmd walk -1 -1 1
+7.6 cmd tell
+7.7 shot sea
+9.0 cmd tell
+9.1 cmd keys
+9.2 cmd go -60 -47
+9.5 cmd walk 0 1 0
+10.5 cmd tell
+10.6 shot bench

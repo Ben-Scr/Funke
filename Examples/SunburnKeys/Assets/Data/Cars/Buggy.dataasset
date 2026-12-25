@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Dune buggy",
+    "Kind": "0",
+    "Doors": "false",
+    "OwnColor": "false",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.58",
+    "Half": "1.86",
+    "TopSpeed": "31",
+    "Acceleration": "14",
+    "Braking": "25",
+    "TurnRate": "155",
+    "Grip": "36",
+    "DriftGrip": "10.799999999999999",
+    "WheelRadius": "0.42",
+    "FrontAxle": "1.36",
+    "RearAxle": "-1.2",
+    "Track": "0.88",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

@@ -1,0 +1,77 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "cash 700"
+  },
+  {
+   "at": 2.6,
+   "command": "go 246.2 7.4"
+  },
+  {
+   "at": 4.4,
+   "screenshot": "sign"
+  },
+  {
+   "at": 4.5,
+   "command": "walk 0.643 0.766 0"
+  },
+  {
+   "at": 9.0,
+   "command": "keys"
+  },
+  {
+   "at": 9.2,
+   "command": "town.tell"
+  },
+  {
+   "at": 9.3,
+   "screenshot": "inside"
+  },
+  {
+   "at": 9.5,
+   "command": "go 248.2 -3.8"
+  },
+  {
+   "at": 10.1,
+   "command": "use"
+  },
+  {
+   "at": 10.5,
+   "key": "Down"
+  },
+  {
+   "at": 10.7,
+   "key": "Down"
+  },
+  {
+   "at": 10.9,
+   "key": "Down"
+  },
+  {
+   "at": 11.2,
+   "screenshot": "chosen"
+  },
+  {
+   "at": 11.3,
+   "key": "Enter"
+  },
+  {
+   "at": 11.7,
+   "screenshot": "bought"
+  },
+  {
+   "at": 11.8,
+   "key": "Escape"
+  },
+  {
+   "at": 12.1,
+   "command": "town.tell"
+  },
+  {
+   "at": 12.5,
+   "quit": true
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+2.5 cmd cash 9000
+2.6 cmd go 238.2 -256.7
+4.6 cmd town.tell
+4.7 shot forsale
+4.8 cmd use
+5.4 cmd town.tell
+5.6 cmd use
+7.5 shot asleep
+9.5 cmd town.tell
+9.6 cmd go -288.8 23.9
+11.6 shot trailer
+11.7 cmd town.tell

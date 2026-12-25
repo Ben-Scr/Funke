@@ -1,0 +1,13 @@
+skip
+2.6 cmd take Coupe
+3.0 cmd arm 4
+3.2 cmd stars 2
+9.0 cmd police.arrest
+10.6 shot cuffed
+12.7 shot fate
+14.5 shot awake
+16.0 cmd go 262 -122
+19.0 cmd take Patrol
+20.0 shot yard
+22.0 cmd police.tell
+22.4 shot alarm

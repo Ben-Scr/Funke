@@ -1,0 +1,77 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go 452 107"
+  },
+  {
+   "at": 5.0,
+   "screenshot": "docks"
+  },
+  {
+   "at": 5.2,
+   "command": "go 470 222"
+  },
+  {
+   "at": 7.2,
+   "screenshot": "ship"
+  },
+  {
+   "at": 7.4,
+   "command": "go 280 66"
+  },
+  {
+   "at": 9.4,
+   "screenshot": "marina"
+  },
+  {
+   "at": 9.6,
+   "command": "go -330 -262"
+  },
+  {
+   "at": 11.6,
+   "screenshot": "airfield"
+  },
+  {
+   "at": 11.8,
+   "command": "go -438 -122"
+  },
+  {
+   "at": 13.8,
+   "screenshot": "base"
+  },
+  {
+   "at": 14.0,
+   "command": "go -292 -130"
+  },
+  {
+   "at": 16.0,
+   "screenshot": "cinema"
+  },
+  {
+   "at": 16.2,
+   "command": "go -405 86"
+  },
+  {
+   "at": 18.2,
+   "screenshot": "flats"
+  },
+  {
+   "at": 18.4,
+   "command": "go -46 -258"
+  },
+  {
+   "at": 20.4,
+   "screenshot": "palms"
+  },
+  {
+   "at": 20.6,
+   "command": "tell"
+  },
+  {
+   "at": 21.0,
+   "quit": true
+  }
+ ]
+}

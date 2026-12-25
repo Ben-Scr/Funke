@@ -1,0 +1,149 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "travel BEACH"
+  },
+  {
+   "at": 3.0,
+   "command": "blood 1"
+  },
+  {
+   "at": 3.0,
+   "command": "safe 1"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 8.0,
+   "command": "arm 5"
+  },
+  {
+   "at": 8.2,
+   "command": "aim.at person 1"
+  },
+  {
+   "at": 8.9,
+   "screenshot": "smg"
+  },
+  {
+   "at": 9.6,
+   "screenshot": "smg2"
+  },
+  {
+   "at": 9.7,
+   "command": "arm 6"
+  },
+  {
+   "at": 9.8,
+   "command": "aim.at person 1"
+  },
+  {
+   "at": 10.6,
+   "screenshot": "shotgun"
+  },
+  {
+   "at": 12.0,
+   "command": "aim.at person 1"
+  },
+  {
+   "at": 12.4,
+   "screenshot": "more"
+  },
+  {
+   "at": 13.0,
+   "command": "aim.off"
+  },
+  {
+   "at": 13.2,
+   "command": "arm 2"
+  },
+  {
+   "at": 13.6,
+   "screenshot": "knife"
+  },
+  {
+   "at": 13.7,
+   "command": "blood 0"
+  },
+  {
+   "at": 13.8,
+   "command": "fight.tell"
+  },
+  {
+   "at": 14.200000000000001,
+   "quit": true
+  }
+ ]
+}

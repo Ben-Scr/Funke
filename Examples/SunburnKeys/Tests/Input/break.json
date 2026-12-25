@@ -1,0 +1,149 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go -78.4 -59.5"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 6.5,
+   "command": "talk.tell"
+  },
+  {
+   "at": 7.0,
+   "command": "steal.at 0"
+  },
+  {
+   "at": 7.3,
+   "screenshot": "a"
+  },
+  {
+   "at": 7.4,
+   "command": "steal"
+  },
+  {
+   "at": 8.6,
+   "screenshot": "b"
+  },
+  {
+   "at": 8.7,
+   "command": "steal.tell"
+  },
+  {
+   "at": 10.4,
+   "command": "steal.tell"
+  },
+  {
+   "at": 10.6,
+   "screenshot": "c"
+  },
+  {
+   "at": 11.0,
+   "command": "leave"
+  },
+  {
+   "at": 11.5,
+   "command": "go -8 17.5"
+  },
+  {
+   "at": 18.0,
+   "command": "steal.halt 6"
+  },
+  {
+   "at": 20.5,
+   "command": "steal.at 1"
+  },
+  {
+   "at": 20.7,
+   "command": "steal"
+  },
+  {
+   "at": 21.6,
+   "command": "steal.tell"
+  },
+  {
+   "at": 24.0,
+   "command": "talk.tell"
+  },
+  {
+   "at": 24.1,
+   "screenshot": "d"
+  },
+  {
+   "at": 24.5,
+   "quit": true
+  }
+ ]
+}

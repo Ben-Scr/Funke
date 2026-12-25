@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "SWAT van",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "true",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "0.8",
+    "Half": "2.45",
+    "TopSpeed": "30",
+    "Acceleration": "9.5",
+    "Braking": "23",
+    "TurnRate": "120",
+    "Grip": "33",
+    "DriftGrip": "9.9",
+    "WheelRadius": "0.42",
+    "FrontAxle": "1.86",
+    "RearAxle": "-1.9",
+    "Track": "1.07",
+    "SpringTravel": "0.24",
+    "Official": "true"
+  }
+}

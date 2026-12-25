@@ -1,0 +1,7 @@
+2.5 cmd take Coupe
+3.6 cmd car.at -74 -52 0
+4.0 cmd leave
+4.5 cmd tell
+4.6 shot out
+5.0 cmd take Coupe
+6.2 cmd tell

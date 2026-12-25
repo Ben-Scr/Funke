@@ -1,0 +1,15 @@
+skip
+2.6 cmd take Coupe
+3.4 cmd safe 1
+4.0 cmd stars 3
+4.2 cmd highway 20 west
+9.0 shot chase1
+12.0 cmd police.block
+14.0 shot block1
+16.0 shot block2
+17.0 cmd police.tell
+18.0 shot block3
+22.0 cmd police.lose
+26.0 shot lost
+28.0 cmd map 1
+28.6 shot map

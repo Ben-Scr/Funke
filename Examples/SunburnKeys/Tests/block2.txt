@@ -1,0 +1,37 @@
+3 cmd go -8 17.5
+5.0 cmd talk next
+5.05 cmd talk next
+5.1 cmd talk next
+5.15 cmd talk next
+5.2 cmd talk next
+5.25 cmd talk next
+5.3 cmd talk next
+5.35 cmd talk next
+5.4 cmd talk next
+5.45 cmd talk next
+5.5 cmd talk next
+5.55 cmd talk next
+5.6 cmd talk next
+5.65 cmd talk next
+5.7 cmd talk next
+5.75 cmd talk next
+5.8 cmd talk next
+5.85 cmd talk next
+6 cmd take Coupe
+6.2 cmd car.at -20 14 180
+14 cmd drive 0 0 1
+14.1 cmd block 40 0
+17 cmd watched
+20 cmd watched
+23 cmd watched
+26 cmd watched
+26.5 shot b1
+29 cmd watched
+32 cmd watched
+32 shot b2
+34 shot b3
+35 cmd watched
+36.5 shot b4
+38 cmd watched
+41 cmd watched
+44 cmd watched

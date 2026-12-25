@@ -1,0 +1,42 @@
+3 cmd travel DINER
+3.2 cmd mood wild
+5.00 cmd talk next
+5.05 cmd talk next
+5.10 cmd talk next
+5.15 cmd talk next
+5.20 cmd talk next
+5.25 cmd talk next
+5.30 cmd talk next
+5.35 cmd talk next
+5.40 cmd talk next
+5.45 cmd talk next
+5.50 cmd talk next
+5.55 cmd talk next
+5.60 cmd talk next
+5.65 cmd talk next
+5.70 cmd talk next
+5.75 cmd talk next
+5.80 cmd talk next
+5.85 cmd talk next
+6 cmd fight.tell
+6.1 cmd event mob
+7.2 shot
+8 cmd aim.at person 1
+8.6 shot
+9.2 cmd aim.at person 1
+9.8 cmd fight.tell
+10 shot
+10.4 cmd arm 1
+10.8 cmd aim.at person 1
+11.6 shot
+12.2 cmd aim.at person 1
+13 cmd fight.tell
+13.2 shot
+14 cmd aim.off
+16 cmd fight.tell
+16.1 shot
+20 cmd fight.tell
+20.1 shot
+24 cmd fight.tell
+24.1 shot
+26 cmd fight.tell

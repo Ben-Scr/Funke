@@ -1,0 +1,21 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 0.3,
+   "screenshot": "curtain"
+  },
+  {
+   "at": 0.9,
+   "screenshot": "curtain2"
+  },
+  {
+   "at": 2.2,
+   "screenshot": "start"
+  },
+  {
+   "at": 2.6,
+   "quit": true
+  }
+ ]
+}

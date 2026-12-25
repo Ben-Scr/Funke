@@ -1,0 +1,45 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "probe.start"
+  },
+  {
+   "at": 4.0,
+   "command": "probe.tell start-hint"
+  },
+  {
+   "at": 9.5,
+   "command": "probe.start"
+  },
+  {
+   "at": 10.5,
+   "command": "probe.tell no-hint"
+  },
+  {
+   "at": 10.6,
+   "command": "take Coupe"
+  },
+  {
+   "at": 12.0,
+   "command": "probe.start"
+  },
+  {
+   "at": 13.5,
+   "command": "probe.tell car-hint"
+  },
+  {
+   "at": 18.5,
+   "command": "probe.start"
+  },
+  {
+   "at": 19.5,
+   "command": "probe.tell car-no-hint"
+  },
+  {
+   "at": 19.9,
+   "quit": true
+  }
+ ]
+}

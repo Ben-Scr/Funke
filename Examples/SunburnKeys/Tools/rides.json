@@ -1,0 +1,106 @@
+{
+ "Taxi": {
+  "width": 1.92,
+  "length": 5.03,
+  "height": 1.72,
+  "middle": 0.005,
+  "track": 0.86,
+  "front": 1.5,
+  "rear": -1.46,
+  "wheel": 0.36,
+  "tyre": "Wheel"
+ },
+ "Ambulance": {
+  "width": 2.2,
+  "length": 5.93,
+  "height": 2.65,
+  "middle": -0.125,
+  "track": 1.0,
+  "front": 1.74,
+  "rear": -1.7,
+  "wheel": 0.42,
+  "tyre": "WheelBig"
+ },
+ "Bus": {
+  "width": 2.5,
+  "length": 7.94,
+  "height": 3.02,
+  "middle": -0.03,
+  "track": 1.15,
+  "front": 2.3,
+  "rear": -2.2,
+  "wheel": 0.46,
+  "tyre": "WheelBus"
+ },
+ "Lorry": {
+  "width": 2.44,
+  "length": 7.71,
+  "height": 2.95,
+  "middle": -0.095,
+  "track": 1.12,
+  "front": 2.72,
+  "rear": -2.3,
+  "wheel": 0.46,
+  "tyre": "WheelBus"
+ },
+ "Buggy": {
+  "width": 1.96,
+  "length": 3.73,
+  "height": 1.96,
+  "middle": -0.005,
+  "track": 0.88,
+  "front": 1.36,
+  "rear": -1.2,
+  "wheel": 0.42,
+  "tyre": "WheelBig"
+ },
+ "Motorbike": {
+  "width": 0.72,
+  "length": 2.025,
+  "height": 1.21,
+  "middle": -0.062,
+  "track": 0.16,
+  "front": 0.74,
+  "rear": -0.7,
+  "wheel": 0.33,
+  "tyre": "MotorbikeWheel"
+ },
+ "Scooter": {
+  "width": 0.66,
+  "length": 1.84,
+  "height": 1.16,
+  "middle": -0.08,
+  "track": 0.16,
+  "front": 0.62,
+  "rear": -0.56,
+  "wheel": 0.26,
+  "tyre": "ScooterWheel"
+ },
+ "MotorBoat": {
+  "width": 2.32,
+  "low": -0.4,
+  "length": 7.0,
+  "height": 1.44,
+  "middle": -0.1
+ },
+ "FishingBoat": {
+  "width": 3.08,
+  "low": -0.55,
+  "length": 8.3,
+  "height": 4.62,
+  "middle": 0.15
+ },
+ "PoliceBoat": {
+  "width": 2.72,
+  "low": -0.48,
+  "length": 8.24,
+  "height": 3.101,
+  "middle": -0.12
+ },
+ "Seaplane": {
+  "width": 10.6,
+  "length": 7.82,
+  "height": 3.3,
+  "middle": -0.75
+ }
+}

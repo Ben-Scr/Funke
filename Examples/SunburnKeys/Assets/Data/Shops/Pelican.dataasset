@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "type": "ShopData",
+  "fields": {
+    "Title": "PELICAN DINER",
+    "Kind": "0",
+    "Hello": "COFFEE'S FRESH, HON.",
+    "Goods": "\n\\nCOFFEE\\n3\\n8\n\\nKEY LIME PIE\\n7\\n22\n\\nPANCAKES\\n11\\n40\n\\nSHRIMP PLATE\\n22\\n100",
+    "TillLeast": "70",
+    "TillMost": "210"
+  }
+}

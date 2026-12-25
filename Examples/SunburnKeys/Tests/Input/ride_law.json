@@ -1,0 +1,205 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.8,
+   "command": "safe 1"
+  },
+  {
+   "at": 2.9,
+   "command": "travel PIER"
+  },
+  {
+   "at": 3.8,
+   "command": "bring MotorBoat"
+  },
+  {
+   "at": 4.6,
+   "command": "ride.at -20 -0.35 250 -90 0"
+  },
+  {
+   "at": 5.0,
+   "command": "stars 3"
+  },
+  {
+   "at": 5.2,
+   "command": "drive 0.5 0 0"
+  },
+  {
+   "at": 12.0,
+   "command": "boats.tell"
+  },
+  {
+   "at": 12.1,
+   "command": "police.tell"
+  },
+  {
+   "at": 12.2,
+   "screenshot": "a"
+  },
+  {
+   "at": 15.0,
+   "command": "boats.tell"
+  },
+  {
+   "at": 15.1,
+   "screenshot": "b"
+  },
+  {
+   "at": 18.0,
+   "command": "boats.tell"
+  },
+  {
+   "at": 18.1,
+   "command": "ride.tell"
+  },
+  {
+   "at": 18.2,
+   "screenshot": "c"
+  },
+  {
+   "at": 18.3,
+   "command": "drive 0 0 1"
+  },
+  {
+   "at": 21.0,
+   "command": "boats.tell"
+  },
+  {
+   "at": 21.1,
+   "command": "sky.tell"
+  },
+  {
+   "at": 21.2,
+   "screenshot": "d"
+  },
+  {
+   "at": 24.0,
+   "command": "boats.tell"
+  },
+  {
+   "at": 24.1,
+   "screenshot": "e"
+  },
+  {
+   "at": 24.4,
+   "command": "stars 4"
+  },
+  {
+   "at": 30.0,
+   "command": "sky.tell"
+  },
+  {
+   "at": 30.1,
+   "command": "sky.hit 200"
+  },
+  {
+   "at": 31.0,
+   "screenshot": "smoke"
+  },
+  {
+   "at": 31.1,
+   "command": "sky.hit 200"
+  },
+  {
+   "at": 31.6,
+   "screenshot": "fall1"
+  },
+  {
+   "at": 32.4,
+   "screenshot": "fall2"
+  },
+  {
+   "at": 33.2,
+   "screenshot": "fall3"
+  },
+  {
+   "at": 33.3,
+   "command": "sky.tell"
+  },
+  {
+   "at": 34.0,
+   "screenshot": "fall4"
+  },
+  {
+   "at": 34.1,
+   "command": "police.tell"
+  },
+  {
+   "at": 34.5,
+   "quit": true
+  }
+ ]
+}

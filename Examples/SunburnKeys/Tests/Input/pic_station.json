@@ -1,0 +1,129 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.6,
+   "command": "take Coupe"
+  },
+  {
+   "at": 3.0,
+   "command": "arm 4"
+  },
+  {
+   "at": 3.2,
+   "command": "stars 2"
+  },
+  {
+   "at": 9.0,
+   "command": "police.arrest"
+  },
+  {
+   "at": 10.6,
+   "screenshot": "cuffed"
+  },
+  {
+   "at": 12.7,
+   "screenshot": "fate"
+  },
+  {
+   "at": 14.5,
+   "screenshot": "awake"
+  },
+  {
+   "at": 16.0,
+   "command": "go 262 -122"
+  },
+  {
+   "at": 19.0,
+   "command": "take Patrol"
+  },
+  {
+   "at": 20.0,
+   "screenshot": "yard"
+  },
+  {
+   "at": 22.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 22.4,
+   "screenshot": "alarm"
+  },
+  {
+   "at": 22.799999999999997,
+   "quit": true
+  }
+ ]
+}

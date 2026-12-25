@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "City bus",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "false",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "1.72",
+    "Half": "3.97",
+    "TopSpeed": "21",
+    "Acceleration": "6",
+    "Braking": "17",
+    "TurnRate": "82",
+    "Grip": "27",
+    "DriftGrip": "8.1",
+    "WheelRadius": "0.46",
+    "FrontAxle": "2.3",
+    "RearAxle": "-2.2",
+    "Track": "1.15",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

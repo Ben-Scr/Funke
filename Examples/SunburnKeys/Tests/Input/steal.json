@@ -1,0 +1,97 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go -8 17.5"
+  },
+  {
+   "at": 14.0,
+   "command": "steal.halt 9"
+  },
+  {
+   "at": 18.0,
+   "command": "steal.at 1"
+  },
+  {
+   "at": 18.2,
+   "screenshot": "a"
+  },
+  {
+   "at": 18.3,
+   "command": "steal"
+  },
+  {
+   "at": 18.6,
+   "screenshot": "b"
+  },
+  {
+   "at": 18.9,
+   "screenshot": "c"
+  },
+  {
+   "at": 19.4,
+   "command": "steal.tell"
+  },
+  {
+   "at": 19.6,
+   "screenshot": "d"
+  },
+  {
+   "at": 21.0,
+   "screenshot": "e"
+  },
+  {
+   "at": 21.1,
+   "command": "people.tell"
+  },
+  {
+   "at": 21.2,
+   "command": "drive 1 0 0"
+  },
+  {
+   "at": 22.5,
+   "screenshot": "f"
+  },
+  {
+   "at": 23.0,
+   "command": "drive -1 0 0"
+  },
+  {
+   "at": 24.2,
+   "command": "drive 0 0 0"
+  },
+  {
+   "at": 25.0,
+   "command": "leave"
+  },
+  {
+   "at": 25.5,
+   "command": "steal.at 0"
+  },
+  {
+   "at": 25.8,
+   "command": "steal"
+  },
+  {
+   "at": 27.0,
+   "screenshot": "g"
+  },
+  {
+   "at": 27.4,
+   "command": "steal.tell"
+  },
+  {
+   "at": 29.0,
+   "command": "steal.tell"
+  },
+  {
+   "at": 29.1,
+   "screenshot": "h"
+  },
+  {
+   "at": 29.5,
+   "quit": true
+  }
+ ]
+}

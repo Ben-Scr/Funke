@@ -1,0 +1,18 @@
+3 cmd travel BEACH
+3 cmd blood 1
+3 cmd safe 1
+skip
+8 cmd arm 5
+8.2 cmd aim.at person 1
+8.9 shot smg
+9.6 shot smg2
+9.7 cmd arm 6
+9.8 cmd aim.at person 1
+10.6 shot shotgun
+12 cmd aim.at person 1
+12.4 shot more
+13 cmd aim.off
+13.2 cmd arm 2
+13.6 shot knife
+13.7 cmd blood 0
+13.8 cmd fight.tell

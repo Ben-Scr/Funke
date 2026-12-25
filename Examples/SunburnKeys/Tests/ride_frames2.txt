@@ -1,0 +1,11 @@
+skip
+3 cmd safe 1
+3.1 cmd travel PIER
+4.5 cmd bring MotorBoat
+5 cmd ride.at -20 -0.35 270 -90 0
+5.1 cmd stars 5
+5.2 cmd drive 0.6 0.5 0
+12 cmd probe.start
+22 cmd probe.tell chase
+22.1 cmd boats.tell
+22.2 cmd ride.tell

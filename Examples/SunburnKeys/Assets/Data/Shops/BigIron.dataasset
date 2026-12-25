@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "type": "ShopData",
+  "fields": {
+    "Title": "BIG IRON",
+    "Kind": "1",
+    "Hello": "NO REFUNDS. NO QUESTIONS.",
+    "Goods": "",
+    "TillLeast": "180",
+    "TillMost": "420",
+    "Weapons": "\n6663288554383454979\n1244490140074055119\n3018817315234548601\n5773612569367892185\n2398663305435304364\n1139711438942704014\n2661781980031636009",
+    "VestPrice": "300"
+  }
+}

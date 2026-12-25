@@ -1,0 +1,177 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.8,
+   "command": "safe 1"
+  },
+  {
+   "at": 2.9,
+   "command": "travel OCEAN WALK"
+  },
+  {
+   "at": 3.8,
+   "command": "bring Helicopter"
+  },
+  {
+   "at": 4.6,
+   "command": "take Helicopter"
+  },
+  {
+   "at": 6.0,
+   "command": "drive 0 0 0"
+  },
+  {
+   "at": 6.1,
+   "command": "lift 1"
+  },
+  {
+   "at": 7.0,
+   "command": "stars 3"
+  },
+  {
+   "at": 9.0,
+   "command": "lift 0"
+  },
+  {
+   "at": 9.1,
+   "command": "drive 0.4 0.4 0"
+  },
+  {
+   "at": 16.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 16.1,
+   "command": "sky.tell"
+  },
+  {
+   "at": 16.2,
+   "command": "police.tell"
+  },
+  {
+   "at": 16.3,
+   "screenshot": "a"
+  },
+  {
+   "at": 20.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 20.1,
+   "command": "sky.tell"
+  },
+  {
+   "at": 20.2,
+   "screenshot": "b"
+  },
+  {
+   "at": 26.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 26.1,
+   "command": "police.tell"
+  },
+  {
+   "at": 26.2,
+   "screenshot": "c"
+  },
+  {
+   "at": 26.3,
+   "command": "ride.hurt 150"
+  },
+  {
+   "at": 29.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 29.1,
+   "screenshot": "burn"
+  },
+  {
+   "at": 32.0,
+   "command": "ride.tell"
+  },
+  {
+   "at": 32.1,
+   "screenshot": "down"
+  },
+  {
+   "at": 32.5,
+   "quit": true
+  }
+ ]
+}

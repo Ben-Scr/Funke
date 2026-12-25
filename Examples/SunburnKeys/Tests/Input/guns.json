@@ -1,0 +1,187 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "travel GARAGE"
+  },
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 6.0,
+   "command": "fight.tell"
+  },
+  {
+   "at": 6.2,
+   "screenshot": "t6_2"
+  },
+  {
+   "at": 6.4,
+   "command": "arm 3"
+  },
+  {
+   "at": 6.8,
+   "command": "aim.at 0,-8 0"
+  },
+  {
+   "at": 7.3,
+   "screenshot": "t7_3"
+  },
+  {
+   "at": 7.5,
+   "command": "aim.at 0,-8 1"
+  },
+  {
+   "at": 7.52,
+   "screenshot": "t7_52"
+  },
+  {
+   "at": 7.56,
+   "screenshot": "t7_56"
+  },
+  {
+   "at": 7.8,
+   "command": "aim.off"
+  },
+  {
+   "at": 8.0,
+   "command": "arm 6"
+  },
+  {
+   "at": 8.3,
+   "command": "aim.at 8,-2 1"
+  },
+  {
+   "at": 8.4,
+   "screenshot": "t8_4"
+  },
+  {
+   "at": 8.6,
+   "command": "aim.off"
+  },
+  {
+   "at": 9.0,
+   "command": "arm 7"
+  },
+  {
+   "at": 9.4,
+   "command": "aim.at 8,-6 1"
+  },
+  {
+   "at": 9.55,
+   "screenshot": "t9_55"
+  },
+  {
+   "at": 9.9,
+   "command": "aim.off"
+  },
+  {
+   "at": 10.0,
+   "command": "arm 5"
+  },
+  {
+   "at": 10.3,
+   "command": "aim.at 6,6 1"
+  },
+  {
+   "at": 10.6,
+   "screenshot": "t10_6"
+  },
+  {
+   "at": 11.0,
+   "command": "aim.off"
+  },
+  {
+   "at": 11.2,
+   "key": "Tab",
+   "action": "down"
+  },
+  {
+   "at": 11.6,
+   "screenshot": "t11_6"
+  },
+  {
+   "at": 12.0,
+   "key": "Tab",
+   "action": "up"
+  },
+  {
+   "at": 12.5,
+   "command": "fight.tell"
+  },
+  {
+   "at": 12.9,
+   "quit": true
+  }
+ ]
+}

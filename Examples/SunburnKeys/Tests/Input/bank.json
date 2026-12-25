@@ -1,0 +1,89 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "cash 500"
+  },
+  {
+   "at": 2.6,
+   "command": "go -9.9 -45.4"
+  },
+  {
+   "at": 4.2,
+   "command": "town.tell"
+  },
+  {
+   "at": 4.3,
+   "command": "take Coupe"
+  },
+  {
+   "at": 4.4,
+   "command": "car.at -20 -34 0"
+  },
+  {
+   "at": 4.8,
+   "command": "leave"
+  },
+  {
+   "at": 5.6,
+   "command": "go -24.8 -47.4"
+  },
+  {
+   "at": 5.8,
+   "command": "arm 3"
+  },
+  {
+   "at": 6.0,
+   "command": "save"
+  },
+  {
+   "at": 6.5,
+   "command": "cash 3"
+  },
+  {
+   "at": 6.6,
+   "command": "ride 236 -248"
+  },
+  {
+   "at": 9.5,
+   "command": "town.tell"
+  },
+  {
+   "at": 9.6,
+   "command": "load"
+  },
+  {
+   "at": 11.5,
+   "command": "town.tell"
+  },
+  {
+   "at": 11.6,
+   "screenshot": "loaded"
+  },
+  {
+   "at": 11.7,
+   "command": "go -76.6 -78.4"
+  },
+  {
+   "at": 13.5,
+   "command": "aim.at person"
+  },
+  {
+   "at": 17.5,
+   "command": "town.tell"
+  },
+  {
+   "at": 17.6,
+   "command": "aim.off"
+  },
+  {
+   "at": 18.0,
+   "screenshot": "robbed"
+  },
+  {
+   "at": 18.4,
+   "quit": true
+  }
+ ]
+}

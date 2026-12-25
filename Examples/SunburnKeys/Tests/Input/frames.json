@@ -1,0 +1,36 @@
+{
+ "steps": [
+  {
+   "at": 3.0,
+   "command": "go -8 17.5"
+  },
+  {
+   "at": 7.0,
+   "command": "probe.start"
+  },
+  {
+   "at": 16.0,
+   "command": "probe.tell junction"
+  },
+  {
+   "at": 16.1,
+   "command": "go -78.4 -59.5"
+  },
+  {
+   "at": 20.0,
+   "command": "probe.start"
+  },
+  {
+   "at": 26.0,
+   "command": "probe.tell diner"
+  },
+  {
+   "at": 26.1,
+   "command": "people.tell"
+  },
+  {
+   "at": 26.5,
+   "quit": true
+  }
+ ]
+}

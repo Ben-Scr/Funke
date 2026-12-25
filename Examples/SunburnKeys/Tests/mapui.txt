@@ -1,0 +1,23 @@
+2.5 cmd cash 640
+2.6 cmd go -9 -30
+4.0 shot hud
+4.1 cmd mark CLINIC
+4.6 shot way
+4.7 cmd map 0
+5.5 shot map
+5.6 cmd close
+5.7 cmd phone 1
+6.3 shot phone
+6.4 cmd map 1
+7.1 shot taxi
+7.2 cmd close
+7.3 cmd options
+7.9 shot options
+8.0 cmd close
+8.1 cmd title
+8.8 shot title
+8.9 cmd close
+9.0 cmd pause 1
+9.6 shot pause
+9.7 cmd pause 0
+9.8 cmd town.tell

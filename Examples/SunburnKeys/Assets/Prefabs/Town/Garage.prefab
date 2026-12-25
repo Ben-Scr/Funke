@@ -1,0 +1,290 @@
+{
+  "version": 1,
+  "type": "Prefab",
+  "Entities": [
+    {
+      "uuid": "1001",
+      "name": "Garage",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": false,
+        "customMesh": "1722190970802078011",
+        "friction": 0.6
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      },
+      "Scripts": [
+        {
+          "className": "Room",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "Room": [
+          {
+            "name": "Shell",
+            "type": "entity",
+            "value": "1002"
+          },
+          {
+            "name": "Inside",
+            "type": "entity",
+            "value": "1003"
+          },
+          {
+            "name": "Walls",
+            "type": "list",
+            "value": "\n1004\n1005\n1006\n1007",
+            "itemType": "entity"
+          },
+          {
+            "name": "Size",
+            "type": "vector2",
+            "value": "15,10"
+          },
+          {
+            "name": "Doors",
+            "type": "list",
+            "value": "\n-5,5,3.9\n0,5,3.9\n3.7,5,1.5"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1002",
+      "name": "Visual",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3676193637140967570",
+        "material": "8261256283183048530",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1003",
+      "name": "Inside",
+      "parentUuid": "1001",
+      "disabled": true,
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "1970772711435226110",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1004",
+      "name": "Wall front",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "4148220383244580165",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1005",
+      "name": "Wall right",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "9115005121716977758",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1006",
+      "name": "Wall back",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "6814943887329217710",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1007",
+      "name": "Wall left",
+      "parentUuid": "1003",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "1348380745134872907",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1008",
+      "name": "Spray booth",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": -5,
+        "posY": 0,
+        "posZ": -0.3,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "SprayBooth",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "SprayBooth": []
+      }
+    },
+    {
+      "uuid": "1009",
+      "name": "Roof",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "BoxCollider3D": {
+        "size": {
+          "x": 15,
+          "y": 1.2200000000000006,
+          "z": 10
+        },
+        "center": {
+          "x": 0,
+          "y": 3.91,
+          "z": 0
+        }
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      }
+    }
+  ]
+}

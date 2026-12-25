@@ -1,0 +1,10 @@
+3 cmd mood wild
+3 cmd travel BEACH
+3 cmd safe 1
+skip
+7 cmd event armed
+8.5 shot a
+9.5 shot b
+10.5 shot c
+11.5 shot d
+11.6 cmd fight.tell

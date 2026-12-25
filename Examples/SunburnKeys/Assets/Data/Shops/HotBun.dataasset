@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "type": "ShopData",
+  "fields": {
+    "Title": "HOT BUN",
+    "Kind": "0",
+    "Hello": "WELCOME TO HOT BUN!",
+    "Goods": "\n\\nFRIES\\n4\\n12\n\\nSHAKE\\n5\\n15\n\\nHOT BUN\\n9\\n35\n\\nDOUBLE BUN\\n15\\n65",
+    "TillLeast": "60",
+    "TillMost": "170"
+  }
+}

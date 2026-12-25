@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Comet 600",
+    "Kind": "1",
+    "Doors": "false",
+    "OwnColor": "false",
+    "Starts": "BikeStart",
+    "Hint": "A HARD CRASH THROWS YOU OFF",
+    "Overhang": "0.29",
+    "Half": "1.01",
+    "TopSpeed": "41",
+    "Acceleration": "19",
+    "Braking": "29",
+    "TurnRate": "172",
+    "Grip": "44",
+    "DriftGrip": "13.2",
+    "WheelRadius": "0.33",
+    "FrontAxle": "0.74",
+    "RearAxle": "-0.7",
+    "Track": "0.3",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

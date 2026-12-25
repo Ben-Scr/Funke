@@ -1,0 +1,17 @@
+3.0 cmd go 452 107
+5.0 shot docks
+5.2 cmd go 470 222
+7.2 shot ship
+7.4 cmd go 280 66
+9.4 shot marina
+9.6 cmd go -330 -262
+11.6 shot airfield
+11.8 cmd go -438 -122
+13.8 shot base
+14.0 cmd go -292 -130
+16.0 shot cinema
+16.2 cmd go -405 86
+18.2 shot flats
+18.4 cmd go -46 -258
+20.4 shot palms
+20.6 cmd tell

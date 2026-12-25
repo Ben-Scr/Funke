@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "type": "TemperData",
+  "fields": {
+    "Title": "Timid",
+    "Weight": "24",
+    "LeastNerve": "0",
+    "MostNerve": "0.28",
+    "Robbed": "0",
+    "Attacked": "0",
+    "Bumped": "0",
+    "Crashed": "1",
+    "Fuse": "0",
+    "Angry": "\nPLEASE DON'T!\nHELP!",
+    "Health": "50"
+  }
+}

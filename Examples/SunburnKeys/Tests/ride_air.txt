@@ -1,0 +1,25 @@
+skip
+2.8 cmd safe 1
+2.9 cmd travel OCEAN WALK
+3.8 cmd bring Helicopter
+4.6 cmd take Helicopter
+6 cmd drive 0 0 0
+6.1 cmd lift 1
+7 cmd stars 3
+9 cmd lift 0
+9.1 cmd drive 0.4 0.4 0
+16 cmd ride.tell
+16.1 cmd sky.tell
+16.2 cmd police.tell
+16.3 shot a
+20 cmd ride.tell
+20.1 cmd sky.tell
+20.2 shot b
+26 cmd ride.tell
+26.1 cmd police.tell
+26.2 shot c
+26.3 cmd ride.hurt 150
+29 cmd ride.tell
+29.1 shot burn
+32 cmd ride.tell
+32.1 shot down

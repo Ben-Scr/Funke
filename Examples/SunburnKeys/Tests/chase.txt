@@ -1,0 +1,23 @@
+3 cmd mood wild
+3 cmd take Coupe
+3.6 cmd car.at -124.0 -50.5 -109
+skip
+10 cmd ram 12 19
+10.3 shot
+10.5 cmd drive 0 0 0
+12 shot
+12.1 cmd fight.tell
+14 shot
+14.1 cmd fight.tell
+14.2 cmd drive 0.8 0 0
+17 shot
+17.1 cmd fight.tell
+20 shot
+20.1 cmd fight.tell
+20.2 cmd leave
+23 shot
+23.1 cmd fight.tell
+26 shot
+26.1 cmd fight.tell
+30 shot
+30.1 cmd fight.tell

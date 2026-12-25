@@ -1,0 +1,29 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "go -100 -72"
+  },
+  {
+   "at": 3.0,
+   "screenshot": "diner"
+  },
+  {
+   "at": 3.1,
+   "command": "town.all 1"
+  },
+  {
+   "at": 4.6,
+   "command": "go -50 138"
+  },
+  {
+   "at": 5.2,
+   "screenshot": "beach"
+  },
+  {
+   "at": 5.6000000000000005,
+   "quit": true
+  }
+ ]
+}

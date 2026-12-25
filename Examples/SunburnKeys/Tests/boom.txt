@@ -1,0 +1,16 @@
+3 cmd travel GARAGE
+skip
+6 cmd bring Sedan
+6.5 cmd go 66 74
+7 cmd bring Pickup
+7.5 cmd go 58 76
+8 cmd event fire
+9.5 shot fire
+10.2 cmd go 52 70
+13.2 shot before
+13.65 shot boom1
+13.8 shot boom2
+14.1 shot boom3
+15 shot after
+18 shot later
+18.1 cmd fight.tell

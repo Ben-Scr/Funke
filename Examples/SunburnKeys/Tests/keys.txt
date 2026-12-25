@@ -1,0 +1,30 @@
+2.6 cmd tell
+2.7 {"key":"W","action":"down"}
+3.6 cmd tell
+3.7 {"key":"LeftShift","action":"down"}
+4.5 cmd tell
+4.6 {"key":"LeftShift","action":"up"}
+4.6 {"key":"W","action":"up"}
+4.7 {"key":"D","action":"down"}
+5.4 cmd tell
+5.4 {"key":"D","action":"up"}
+5.6 cmd go -90.6 -67.4
+6.0 key E
+7.0 cmd car.at -124 -50.5 -109
+7.2 {"key":"W","action":"down"}
+8.4 cmd tell
+8.4 {"key":"A","action":"down"}
+8.5 {"key":"Space","action":"down"}
+9.0 cmd tell
+9.1 shot drift
+9.2 {"key":"Space","action":"up"}
+9.2 {"key":"A","action":"up"}
+9.2 {"key":"W","action":"up"}
+9.3 {"key":"S","action":"down"}
+10.8 cmd tell
+10.8 {"key":"S","action":"up"}
+11.2 key Escape
+11.8 shot pause
+11.9 key Down
+12.3 key Enter
+12.9 shot page

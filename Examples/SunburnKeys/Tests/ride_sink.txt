@@ -1,0 +1,32 @@
+skip
+2.8 cmd travel PIER
+3.6 cmd bring Sedan
+4.4 cmd take Sedan
+5.6 cmd ride.at -60 0.1 165 180 15
+5.7 cmd drive 1 0 0
+6.6 shot splash
+7.4 shot float
+7.5 cmd ride.tell
+9 shot sink
+10.5 cmd ride.tell
+10.6 shot sink2
+11.5 cmd ride.last
+11.6 cmd ride.tell
+12 shot swim
+12.2 cmd walk 0.6 1 1
+14 shot swim2
+14.1 cmd ride.tell
+18 cmd ride.tell
+18.1 shot land
+18.2 cmd walk 0 0 0
+18.5 cmd bring MotorBoat
+19.5 cmd ride.tell
+19.6 cmd drive 1 0 0
+22.5 cmd ride.tell
+22.6 shot boat
+22.8 cmd drive 1 1 0
+24 shot boat2
+24.5 cmd ride.hurt 500
+25.2 shot bang
+26 cmd ride.tell
+27.5 shot bang2

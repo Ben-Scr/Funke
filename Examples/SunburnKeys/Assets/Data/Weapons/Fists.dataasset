@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "type": "WeaponData",
+  "fields": {
+    "Icon": "7704425365851125420",
+    "Title": "Fists",
+    "Kind": "0",
+    "Damage": "9",
+    "OnCars": "0.15",
+    "Range": "1.35",
+    "Every": "0.36",
+    "Push": "1.6",
+    "KnockDown": "0.1",
+    "Hold": "Guard",
+    "Attack": "PunchR PunchL",
+    "LandsAt": "0.45",
+    "HitSound": "Punch",
+    "Volume": "0.6",
+    "Kick": "0.3"
+  }
+}

@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "type": "Prefab",
+  "Entities": [
+    {
+      "uuid": "1001",
+      "name": "Helicopter",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "PoliceHelicopter",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "PoliceHelicopter": [
+          {
+            "name": "Visual",
+            "type": "entity",
+            "value": "1002"
+          },
+          {
+            "name": "Rotor",
+            "type": "entity",
+            "value": "1003"
+          },
+          {
+            "name": "Tail",
+            "type": "entity",
+            "value": "1004"
+          },
+          {
+            "name": "Lamp",
+            "type": "entity",
+            "value": "1005"
+          },
+          {
+            "name": "Sound",
+            "type": "component:AudioSource",
+            "value": "1006:AudioSource"
+          },
+          {
+            "name": "Gun",
+            "type": "dataasset:WeaponData",
+            "value": "2661781980031636009"
+          },
+          {
+            "name": "Smoke",
+            "type": "dataasset:EffectData",
+            "value": "3331239307055987935"
+          },
+          {
+            "name": "Flames",
+            "type": "dataasset:EffectData",
+            "value": "8116340907375856885"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1002",
+      "name": "Visual",
+      "parentUuid": "1001",
+      "disabled": true,
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "2939152476321764871",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1003",
+      "name": "Rotor",
+      "parentUuid": "1002",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 3.14,
+        "posZ": 0.1,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3673859769271827371",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1004",
+      "name": "Tail rotor",
+      "parentUuid": "1002",
+      "Transform3D": {
+        "posX": 0.1,
+        "posY": 2.5,
+        "posZ": 6.4,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "6242924889369530175",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1005",
+      "name": "Search lamp",
+      "parentUuid": "1001",
+      "disabled": true,
+      "Transform3D": {
+        "posX": 0,
+        "posY": 0.06,
+        "posZ": 0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8629705199987513686",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "1006",
+      "name": "Sound",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "AudioSource": {
+        "clipAsset": "7450625888903960023",
+        "loop": true,
+        "volume": 0.0
+      }
+    }
+  ]
+}

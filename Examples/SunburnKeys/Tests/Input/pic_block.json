@@ -1,0 +1,133 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 5.0,
+   "command": "talk next"
+  },
+  {
+   "at": 5.05,
+   "command": "talk next"
+  },
+  {
+   "at": 5.1,
+   "command": "talk next"
+  },
+  {
+   "at": 5.15,
+   "command": "talk next"
+  },
+  {
+   "at": 5.2,
+   "command": "talk next"
+  },
+  {
+   "at": 5.25,
+   "command": "talk next"
+  },
+  {
+   "at": 5.3,
+   "command": "talk next"
+  },
+  {
+   "at": 5.35,
+   "command": "talk next"
+  },
+  {
+   "at": 5.4,
+   "command": "talk next"
+  },
+  {
+   "at": 5.45,
+   "command": "talk next"
+  },
+  {
+   "at": 5.5,
+   "command": "talk next"
+  },
+  {
+   "at": 5.55,
+   "command": "talk next"
+  },
+  {
+   "at": 5.6,
+   "command": "talk next"
+  },
+  {
+   "at": 5.65,
+   "command": "talk next"
+  },
+  {
+   "at": 5.7,
+   "command": "talk next"
+  },
+  {
+   "at": 5.75,
+   "command": "talk next"
+  },
+  {
+   "at": 5.8,
+   "command": "talk next"
+  },
+  {
+   "at": 5.85,
+   "command": "talk next"
+  },
+  {
+   "at": 2.6,
+   "command": "take Coupe"
+  },
+  {
+   "at": 3.2,
+   "command": "safe 1"
+  },
+  {
+   "at": 3.4,
+   "command": "stars 3"
+  },
+  {
+   "at": 3.6,
+   "command": "highway 17 east"
+  },
+  {
+   "at": 7.0,
+   "command": "police.block"
+  },
+  {
+   "at": 8.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 11.0,
+   "screenshot": "b1"
+  },
+  {
+   "at": 12.0,
+   "screenshot": "b2"
+  },
+  {
+   "at": 13.0,
+   "screenshot": "b3"
+  },
+  {
+   "at": 14.0,
+   "screenshot": "b4"
+  },
+  {
+   "at": 15.5,
+   "screenshot": "b5"
+  },
+  {
+   "at": 17.0,
+   "screenshot": "b6"
+  },
+  {
+   "at": 18.0,
+   "command": "police.tell"
+  },
+  {
+   "at": 18.4,
+   "quit": true
+  }
+ ]
+}

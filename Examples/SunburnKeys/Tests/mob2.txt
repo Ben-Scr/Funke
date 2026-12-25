@@ -1,0 +1,8 @@
+3 cmd mood wild
+3 cmd travel BEACH
+3 cmd safe 1
+skip
+7 cmd event mob
+11 shot a
+12.5 shot b
+14 shot c

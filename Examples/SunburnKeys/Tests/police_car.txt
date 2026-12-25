@@ -1,0 +1,14 @@
+2.6 cmd take Sedan
+3.6 cmd police.tell
+4.0 cmd stars 3
+4.2 cmd highway 22 west
+6.0 cmd police.tell
+10.0 cmd police.tell
+14.0 cmd police.tell
+18.0 cmd police.tell
+22.0 cmd police.lose
+24.0 cmd police.tell
+28.0 cmd police.tell
+34.0 cmd police.tell
+44.0 cmd police.tell
+56.0 cmd police.tell

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "type": "ShopData",
+  "fields": {
+    "Title": "CLINIC",
+    "Kind": "3",
+    "Hello": "PATCHED UP IN A MINUTE.",
+    "Goods": "\n\\nPATCH ME UP\\n80\\n100",
+    "TillLeast": "0",
+    "TillMost": "0"
+  }
+}

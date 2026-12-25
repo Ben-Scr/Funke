@@ -1,0 +1,11 @@
+{
+  "AssetGUID": "842415972936419933",
+  "uuid": "842415972936419933",
+  "kind": "Texture",
+  "import": {
+    "filter": "Point",
+    "wrapU": "Clamp",
+    "wrapV": "Clamp",
+    "mipmaps": false
+  }
+}

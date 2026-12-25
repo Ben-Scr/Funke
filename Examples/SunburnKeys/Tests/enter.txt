@@ -1,0 +1,16 @@
+2.5 cmd go -90.6 -67.4
+2.6 cmd walk 0 0 0
+3.0 cmd tell
+3.1 shot near
+3.2 cmd keys
+3.3 key E
+3.9 cmd tell
+4.0 shot sat
+4.1 cmd drive 1 0.3 0
+5.2 cmd tell
+5.3 cmd drive 0 0 1
+6.6 key E
+7.2 cmd tell
+7.3 shot out
+7.5 key Escape
+8.0 shot pause

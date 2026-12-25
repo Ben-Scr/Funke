@@ -1,0 +1,16 @@
+2.5 cmd cash 1234
+2.6 cmd go -97 200
+4.4 cmd save
+4.6 cmd go 331 -52
+6.4 cmd title
+7.0 shot saved
+7.1 key Down
+7.3 key Enter
+11 cmd town.tell
+11.1 shot continued
+11.2 cmd title
+11.7 key Down
+11.8 key Down
+12.0 key Enter
+12.7 shot fresh
+12.8 cmd town.tell

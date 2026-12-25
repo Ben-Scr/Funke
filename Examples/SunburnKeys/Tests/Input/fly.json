@@ -1,0 +1,24 @@
+{
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "fly 0"
+  },
+  {
+   "at": 5.0,
+   "command": "probe.start"
+  },
+  {
+   "at": 5.1,
+   "command": "fly 80"
+  },
+  {
+   "at": 10.0,
+   "command": "probe.tell plane80"
+  },
+  {
+   "at": 10.4,
+   "quit": true
+  }
+ ]
+}

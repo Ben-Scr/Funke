@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Ambulance",
+    "Kind": "0",
+    "Doors": "true",
+    "OwnColor": "true",
+    "Starts": "EngineStart",
+    "Hint": "",
+    "Overhang": "1.24",
+    "Half": "2.96",
+    "TopSpeed": "31",
+    "Acceleration": "9.5",
+    "Braking": "22",
+    "TurnRate": "118",
+    "Grip": "32",
+    "DriftGrip": "9.6",
+    "WheelRadius": "0.42",
+    "FrontAxle": "1.74",
+    "RearAxle": "-1.7",
+    "Track": "1",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

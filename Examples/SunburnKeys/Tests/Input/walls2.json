@@ -1,0 +1,21 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.6,
+   "command": "go 260 -83.5"
+  },
+  {
+   "at": 4.5,
+   "command": "go 322.6 -9.5"
+  },
+  {
+   "at": 6.5,
+   "screenshot": "b"
+  },
+  {
+   "at": 6.9,
+   "quit": true
+  }
+ ]
+}

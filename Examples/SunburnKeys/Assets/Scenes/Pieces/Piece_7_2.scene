@@ -1,0 +1,1335 @@
+{
+  "version": 1,
+  "name": "Piece_7_2",
+  "systems": [],
+  "entities": [
+    {
+      "uuid": "4064435555967236160",
+      "name": "Ground",
+      "Transform3D": {
+        "posX": 325.0,
+        "posY": 0,
+        "posZ": -130.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "63781249847808865",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      },
+      "PhysicsLayer": {
+        "mask": 16
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": false,
+        "customMesh": "6348574401456434985",
+        "friction": 0.6
+      }
+    },
+    {
+      "uuid": "3829831421542840159",
+      "name": "Grass and wires",
+      "Transform3D": {
+        "posX": 325.0,
+        "posY": 0,
+        "posZ": -130.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "2630072616656362302",
+        "material": "6711864830143102349",
+        "color": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "8254281188509621229",
+      "name": "Street",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3597781346196033229",
+      "uuid": "4369245944817194842",
+      "name": "Police",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 260.0,
+        "Transform3D.posZ": -83.5
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.6118,
+          "MeshRenderer.color.g": 0.7804,
+          "MeshRenderer.color.b": 0.8784
+        }
+      }
+    },
+    {
+      "uuid": "3223660156992674148",
+      "name": "Buildings",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2628212479114121211",
+      "uuid": "876151466266099821",
+      "name": "Bank",
+      "parentUuid": "3223660156992674148",
+      "Overrides": {
+        "Transform3D.posX": 331.0,
+        "Transform3D.posZ": -81.0
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.9373,
+          "MeshRenderer.color.g": 0.8627,
+          "MeshRenderer.color.b": 0.698
+        }
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3262660058801353178",
+      "uuid": "4954340183673362593",
+      "name": "OfficeGlass",
+      "parentUuid": "3223660156992674148",
+      "Overrides": {
+        "Transform3D.posX": 367.0,
+        "Transform3D.posZ": -80.0
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.2471,
+          "MeshRenderer.color.g": 0.4549,
+          "MeshRenderer.color.b": 0.7686
+        }
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3262660058801353178",
+      "uuid": "8573258724805970826",
+      "name": "OfficeGlass",
+      "parentUuid": "3223660156992674148",
+      "Overrides": {
+        "Transform3D.posX": 281.0,
+        "Transform3D.posZ": -170.0
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.1843,
+          "MeshRenderer.color.g": 0.6118,
+          "MeshRenderer.color.b": 0.5922
+        }
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1880502758971109795",
+      "uuid": "5806274125671695380",
+      "name": "OfficeStone",
+      "parentUuid": "3223660156992674148",
+      "Overrides": {
+        "Transform3D.posX": 329.0,
+        "Transform3D.posZ": -131.5,
+        "Transform3D.rotY": 180.0
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.9412,
+          "MeshRenderer.color.g": 0.7059,
+          "MeshRenderer.color.b": 0.5412
+        }
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7531206900644648345",
+      "uuid": "1231846021762057242",
+      "name": "Apartments",
+      "parentUuid": "3223660156992674148",
+      "Overrides": {
+        "Transform3D.posX": 366.0,
+        "Transform3D.posZ": -132.5,
+        "Transform3D.rotY": 180.0
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.898,
+          "MeshRenderer.color.g": 0.5608,
+          "MeshRenderer.color.b": 0.6078
+        }
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "6455013691229060842",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 261.5,
+        "Transform3D.posZ": -141.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "2533066116116842594",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 264.5,
+        "Transform3D.posZ": -141.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "3215490543922875665",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 279.5,
+        "Transform3D.posZ": -141.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "9131804207185772312",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 282.5,
+        "Transform3D.posZ": -141.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "5962731737983697477",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 285.5,
+        "Transform3D.posZ": -141.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "7115241909757071389",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 288.5,
+        "Transform3D.posZ": -141.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "7776609028781261405",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 291.5,
+        "Transform3D.posZ": -141.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "1156398467405353990",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 294.5,
+        "Transform3D.posZ": -141.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "4619476424812765987",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -98.47,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "6804716942415816612",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -101.4,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "550132645693507862",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -104.33,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "1536988032747777004",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -107.27,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "2940186365604076488",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -110.2,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "4483936299075686309",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -113.13,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "1069014478885900103",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -116.07,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "1576105673166010257",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -119.0,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "3881935114726243811",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -121.93,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "1452149591615596512",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -124.87,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "9009552881174976749",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -127.8,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "907455052851998165",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -130.73,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "6868671914226572543",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -133.67,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "6144339842368540688",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -136.6,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "5807959654891804582",
+      "uuid": "6349860209215408566",
+      "name": "FenceChain",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.0,
+        "Transform3D.posZ": -139.53,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7097269016104240585",
+      "uuid": "4308540492584343755",
+      "name": "Fountain",
+      "parentUuid": "3223660156992674148",
+      "Overrides": {
+        "Transform3D.posX": 350.0,
+        "Transform3D.posZ": -195.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "722704938178788493",
+      "uuid": "3767775524586831438",
+      "name": "Bench",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 356.03,
+        "Transform3D.posZ": -189.15,
+        "Transform3D.rotY": 45.8
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "722704938178788493",
+      "uuid": "4516137507338008572",
+      "name": "Bench",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 344.07,
+        "Transform3D.posZ": -189.05,
+        "Transform3D.rotY": 315.1
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "4146875367591272524",
+      "uuid": "7031188321794159394",
+      "name": "Kiosk",
+      "parentUuid": "3223660156992674148",
+      "Overrides": {
+        "Transform3D.posX": 372.0,
+        "Transform3D.posZ": -166.0
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.9294,
+          "MeshRenderer.color.g": 0.7098,
+          "MeshRenderer.color.b": 0.2392
+        }
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7987608865017616844",
+      "uuid": "2409112378767579436",
+      "name": "Ladder",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 275.4,
+        "Transform3D.posZ": -94.4,
+        "Transform3D.rotY": 180.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7148454870070886769",
+      "uuid": "8071351070454482761",
+      "name": "StopSign",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 299.5,
+        "Transform3D.posZ": -68.85,
+        "Transform3D.rotY": 180.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7456100384265971079",
+      "uuid": "2704825854058760006",
+      "name": "LightHighway",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 296.15,
+        "Transform3D.posZ": -144.5,
+        "Transform3D.rotY": 270.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7575423125567519827",
+      "uuid": "5485891521063957875",
+      "name": "LightSide",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 299.5,
+        "Transform3D.posZ": -158.85,
+        "Transform3D.rotY": 180.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7456100384265971079",
+      "uuid": "310524583429536842",
+      "name": "LightHighway",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 313.85,
+        "Transform3D.posZ": -155.5,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7575423125567519827",
+      "uuid": "7344074040825411102",
+      "name": "LightSide",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 310.5,
+        "Transform3D.posZ": -141.15
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7148454870070886769",
+      "uuid": "7024968285555801757",
+      "name": "StopSign",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 386.15,
+        "Transform3D.posZ": -144.5,
+        "Transform3D.rotY": 270.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "3844862433647069767",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 300.0,
+        "Transform3D.posZ": -76.0,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "6857356826888326587",
+      "uuid": "2819945456729521080",
+      "name": "Bin",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 311.7,
+        "Transform3D.posZ": -85.0,
+        "Transform3D.rotY": 270.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "126654364748441750",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 310.0,
+        "Transform3D.posZ": -100.0,
+        "Transform3D.rotY": 270.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "722704938178788493",
+      "uuid": "8607893385893550951",
+      "name": "Bench",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 298.3,
+        "Transform3D.posZ": -109.0,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "1199825292894186779",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 300.0,
+        "Transform3D.posZ": -124.0,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3343551007139715236",
+      "uuid": "4487347971333459250",
+      "name": "Hydrant",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 309.9,
+        "Transform3D.posZ": -133.0,
+        "Transform3D.rotY": 270.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "2457730121248610474",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 300.0,
+        "Transform3D.posZ": -172.0,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "6857356826888326587",
+      "uuid": "3092285711788002951",
+      "name": "Bin",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 311.7,
+        "Transform3D.posZ": -181.0,
+        "Transform3D.rotY": 270.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "6616451495569592845",
+      "uuid": "5592496555440387039",
+      "name": "NewsBox",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 388.3,
+        "Transform3D.posZ": -79.0,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "722704938178788493",
+      "uuid": "8646784213232001237",
+      "name": "Bench",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 388.3,
+        "Transform3D.posZ": -127.0,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "6616451495569592845",
+      "uuid": "2591390132500854706",
+      "name": "NewsBox",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 388.3,
+        "Transform3D.posZ": -175.0,
+        "Transform3D.rotY": 90.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "5228332273488536021",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 262.49,
+        "Transform3D.posZ": -65.01,
+        "Transform3D.rotY": 0.3
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "6616451495569592845",
+      "uuid": "8338795496286452483",
+      "name": "NewsBox",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 343.51,
+        "Transform3D.posZ": -66.69
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "3097969134534279747",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 358.51,
+        "Transform3D.posZ": -65.01
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "722704938178788493",
+      "uuid": "5444837247349190233",
+      "name": "Bench",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 264.0,
+        "Transform3D.posZ": -156.7,
+        "Transform3D.rotY": 360.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "8959447865488224034",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 279.0,
+        "Transform3D.posZ": -155.0,
+        "Transform3D.rotY": 360.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3343551007139715236",
+      "uuid": "6158330124845082975",
+      "name": "Hydrant",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 288.0,
+        "Transform3D.posZ": -145.1,
+        "Transform3D.rotY": 180.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "7034132468991126125",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 327.0,
+        "Transform3D.posZ": -155.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "6857356826888326587",
+      "uuid": "3389101917766849450",
+      "name": "Bin",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 336.0,
+        "Transform3D.posZ": -143.3,
+        "Transform3D.rotY": 180.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "7578935521587767867",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 351.0,
+        "Transform3D.posZ": -145.0,
+        "Transform3D.rotY": 180.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "722704938178788493",
+      "uuid": "1945791152229275712",
+      "name": "Bench",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 360.0,
+        "Transform3D.posZ": -156.7
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "3830059287746210596",
+      "name": "Lamp",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 375.0,
+        "Transform3D.posZ": -155.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3343551007139715236",
+      "uuid": "2025724222588799155",
+      "name": "Hydrant",
+      "parentUuid": "8254281188509621229",
+      "Overrides": {
+        "Transform3D.posX": 384.0,
+        "Transform3D.posZ": -145.1,
+        "Transform3D.rotY": 180.0
+      }
+    },
+    {
+      "uuid": "5372964061153694453",
+      "name": "Plants",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3511990200306539261",
+      "uuid": "2256096449353990649",
+      "name": "TreeBig",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 379.09,
+        "Transform3D.posZ": -176.26,
+        "Transform3D.rotY": 175.7
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2323825060590731431",
+      "uuid": "3005481913732820567",
+      "name": "TreeRound",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 316.88,
+        "Transform3D.posZ": -191.17,
+        "Transform3D.rotY": 294.2
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3511990200306539261",
+      "uuid": "3345437818299515297",
+      "name": "TreeBig",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 374.47,
+        "Transform3D.posZ": -185.74,
+        "Transform3D.rotY": 85.4
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3511990200306539261",
+      "uuid": "5865741608954018729",
+      "name": "TreeBig",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 335.34,
+        "Transform3D.posZ": -181.06,
+        "Transform3D.rotY": 24.6
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "4905873934463688263",
+      "uuid": "7297623527278891645",
+      "name": "TreeSmall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 316.32,
+        "Transform3D.posZ": -166.57,
+        "Transform3D.rotY": 219.1
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3511990200306539261",
+      "uuid": "7223439450494625060",
+      "name": "TreeBig",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 361.09,
+        "Transform3D.posZ": -184.05,
+        "Transform3D.rotY": 34.5
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3511990200306539261",
+      "uuid": "3162257299980413929",
+      "name": "TreeBig",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 345.92,
+        "Transform3D.posZ": -163.18,
+        "Transform3D.rotY": 281.1
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3511990200306539261",
+      "uuid": "3409596067184283122",
+      "name": "TreeBig",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 358.23,
+        "Transform3D.posZ": -160.19,
+        "Transform3D.rotY": 64.3
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3511990200306539261",
+      "uuid": "7689247839874449254",
+      "name": "TreeBig",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 356.89,
+        "Transform3D.posZ": -172.44,
+        "Transform3D.rotY": 125.9
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2323825060590731431",
+      "uuid": "2403445016999026427",
+      "name": "TreeRound",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 383.97,
+        "Transform3D.posZ": -191.31,
+        "Transform3D.rotY": 327.1
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "101876019331784004",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 298.4,
+        "Transform3D.posZ": -88.0,
+        "Transform3D.rotY": 227.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "6866442723884607060",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 311.6,
+        "Transform3D.posZ": -112.0,
+        "Transform3D.rotY": 174.3
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "3162263679632985338",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 311.6,
+        "Transform3D.posZ": -160.0,
+        "Transform3D.rotY": 72.8
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "9151290103430053633",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 311.6,
+        "Transform3D.posZ": -184.0,
+        "Transform3D.rotY": 122.3
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "8844145699185910718",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 388.4,
+        "Transform3D.posZ": -82.0,
+        "Transform3D.rotY": 191.9
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "1125276935165402253",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 388.4,
+        "Transform3D.posZ": -106.0,
+        "Transform3D.rotY": 345.8
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "5578789906498821862",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 388.4,
+        "Transform3D.posZ": -130.0,
+        "Transform3D.rotY": 185.3
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "5865616201064447552",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 291.0,
+        "Transform3D.posZ": -156.6,
+        "Transform3D.rotY": 66.2
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "8612182915938779627",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 291.0,
+        "Transform3D.posZ": -143.4,
+        "Transform3D.rotY": 33.8
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "4244872794609849820",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 339.0,
+        "Transform3D.posZ": -143.4,
+        "Transform3D.rotY": 299.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3015313003093148308",
+      "uuid": "4851120252774644316",
+      "name": "PalmTall",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 363.0,
+        "Transform3D.posZ": -156.6,
+        "Transform3D.rotY": 247.7
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3894489034188617",
+      "uuid": "8605208351332212365",
+      "name": "Bush",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 384.91,
+        "Transform3D.posZ": -167.07,
+        "Transform3D.rotY": 310.4
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3894489034188617",
+      "uuid": "2983254179862295134",
+      "name": "Bush",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 356.49,
+        "Transform3D.posZ": -162.47,
+        "Transform3D.rotY": 213.1
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1812439495184901910",
+      "uuid": "525897502391855676",
+      "name": "BushFlower",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 332.8,
+        "Transform3D.posZ": -166.47,
+        "Transform3D.rotY": 104.4
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1812439495184901910",
+      "uuid": "4845090261611148489",
+      "name": "BushFlower",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 374.59,
+        "Transform3D.posZ": -176.23,
+        "Transform3D.rotY": 95.6
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3894489034188617",
+      "uuid": "2414073719734165754",
+      "name": "Bush",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 357.68,
+        "Transform3D.posZ": -177.73,
+        "Transform3D.rotY": 44.2
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3894489034188617",
+      "uuid": "8321773919187987402",
+      "name": "Bush",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 367.01,
+        "Transform3D.posZ": -190.55,
+        "Transform3D.rotY": 94.2
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1812439495184901910",
+      "uuid": "4928070569338743824",
+      "name": "BushFlower",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 318.4,
+        "Transform3D.posZ": -164.08,
+        "Transform3D.rotY": 322.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2328292353660192926",
+      "uuid": "4062570623047860200",
+      "name": "Hedge",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 274.56,
+        "Transform3D.posZ": -72.6
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2328292353660192926",
+      "uuid": "934397467610552546",
+      "name": "Hedge",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 322.51,
+        "Transform3D.posZ": -72.1
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2328292353660192926",
+      "uuid": "6186995637227850099",
+      "name": "Hedge",
+      "parentUuid": "5372964061153694453",
+      "Overrides": {
+        "Transform3D.posX": 339.02,
+        "Transform3D.posZ": -72.1
+      }
+    },
+    {
+      "uuid": "5071417898543481411",
+      "name": "People",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1184684667691152206",
+      "uuid": "77624476456610778",
+      "name": "StandingStreet",
+      "parentUuid": "5071417898543481411",
+      "Overrides": {
+        "Transform3D.posX": 357.0,
+        "Transform3D.posY": 0.05,
+        "Transform3D.posZ": -193.0,
+        "Transform3D.rotY": 74.1
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "298901056723839122",
+      "uuid": "5488956522615739335",
+      "name": "StandingOffice",
+      "parentUuid": "5071417898543481411",
+      "Overrides": {
+        "Transform3D.posX": 356.6,
+        "Transform3D.posY": 0.05,
+        "Transform3D.posZ": -191.4,
+        "Transform3D.rotY": -14.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "1184684667691152206",
+      "uuid": "3783979729139802613",
+      "name": "StandingStreet",
+      "parentUuid": "5071417898543481411",
+      "Overrides": {
+        "Transform3D.posX": 350.0,
+        "Transform3D.posY": 0.05,
+        "Transform3D.posZ": -183.0,
+        "Transform3D.rotY": 180.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "298901056723839122",
+      "uuid": "1474936258884007860",
+      "name": "StandingOffice",
+      "parentUuid": "5071417898543481411",
+      "Overrides": {
+        "Transform3D.posX": 372.3,
+        "Transform3D.posY": 0.05,
+        "Transform3D.posZ": -162.8,
+        "Transform3D.rotY": 5.4
+      }
+    }
+  ]
+}

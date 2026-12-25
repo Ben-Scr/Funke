@@ -1,0 +1,69 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "cash 500"
+  },
+  {
+   "at": 2.6,
+   "command": "go -9.9 -45.4"
+  },
+  {
+   "at": 4.2,
+   "command": "take Coupe"
+  },
+  {
+   "at": 4.4,
+   "command": "car.at -20.1 -39.7 150"
+  },
+  {
+   "at": 4.8,
+   "command": "leave"
+  },
+  {
+   "at": 5.6,
+   "command": "go -24.8 -47.4"
+  },
+  {
+   "at": 6.0,
+   "command": "save"
+  },
+  {
+   "at": 6.4,
+   "command": "town.tell"
+  },
+  {
+   "at": 6.6,
+   "command": "go 236 -248"
+  },
+  {
+   "at": 9.0,
+   "command": "load"
+  },
+  {
+   "at": 12.0,
+   "command": "town.tell"
+  },
+  {
+   "at": 12.2,
+   "screenshot": "loaded"
+  },
+  {
+   "at": 12.4,
+   "command": "load"
+  },
+  {
+   "at": 14.5,
+   "command": "town.tell"
+  },
+  {
+   "at": 14.6,
+   "screenshot": "twice"
+  },
+  {
+   "at": 15.0,
+   "quit": true
+  }
+ ]
+}

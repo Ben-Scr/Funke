@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "name": "Piece_4_5",
+  "systems": [],
+  "entities": [
+    {
+      "uuid": "8259419949006758166",
+      "name": "Buildings",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7913005982279023583",
+      "uuid": "3047981796329856135",
+      "name": "Pier",
+      "parentUuid": "8259419949006758166",
+      "Overrides": {
+        "Transform3D.posX": -97.0,
+        "Transform3D.posZ": 206.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7058594510351815704",
+      "uuid": "1777084127536033655",
+      "name": "FerrisWheel",
+      "parentUuid": "8259419949006758166",
+      "Overrides": {
+        "Transform3D.posX": -97.0,
+        "Transform3D.posZ": 250.0,
+        "Transform3D.posY": 0.4
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "4146875367591272524",
+      "uuid": "7119082543124855968",
+      "name": "Kiosk",
+      "parentUuid": "8259419949006758166",
+      "Overrides": {
+        "Transform3D.posX": -109.6,
+        "Transform3D.posZ": 240.5,
+        "Transform3D.posY": 0.4
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.9412,
+          "MeshRenderer.color.g": 0.7059,
+          "MeshRenderer.color.b": 0.5412
+        }
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "4146875367591272524",
+      "uuid": "2376729426495226239",
+      "name": "Kiosk",
+      "parentUuid": "8259419949006758166",
+      "Overrides": {
+        "Transform3D.posX": -84.4,
+        "Transform3D.posZ": 240.5,
+        "Transform3D.posY": 0.4
+      },
+      "EntityOverrides": {
+        "1002": {
+          "MeshRenderer.color.r": 0.6196,
+          "MeshRenderer.color.g": 0.8235,
+          "MeshRenderer.color.b": 0.7333
+        }
+      }
+    },
+    {
+      "uuid": "8641375134009825712",
+      "name": "Street",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "4919616763550491072",
+      "name": "Lamp",
+      "parentUuid": "8641375134009825712",
+      "Overrides": {
+        "Transform3D.posX": -100.3,
+        "Transform3D.posZ": 202.0,
+        "Transform3D.rotY": 90.0,
+        "Transform3D.posY": 0.4
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "722704938178788493",
+      "uuid": "6421748496081708147",
+      "name": "Bench",
+      "parentUuid": "8641375134009825712",
+      "Overrides": {
+        "Transform3D.posX": -93.8,
+        "Transform3D.posZ": 208.0,
+        "Transform3D.rotY": 90.0,
+        "Transform3D.posY": 0.4
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "2078631592212496372",
+      "uuid": "2935025550336922517",
+      "name": "Lamp",
+      "parentUuid": "8641375134009825712",
+      "Overrides": {
+        "Transform3D.posX": -100.3,
+        "Transform3D.posZ": 218.0,
+        "Transform3D.rotY": 90.0,
+        "Transform3D.posY": 0.4
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "722704938178788493",
+      "uuid": "2448735492376415067",
+      "name": "Bench",
+      "parentUuid": "8641375134009825712",
+      "Overrides": {
+        "Transform3D.posX": -93.8,
+        "Transform3D.posZ": 224.0,
+        "Transform3D.rotY": 90.0,
+        "Transform3D.posY": 0.4
+      }
+    },
+    {
+      "uuid": "9195255664184930109",
+      "name": "People",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7782884593452732595",
+      "uuid": "5357865564700560998",
+      "name": "StandingBeach",
+      "parentUuid": "9195255664184930109",
+      "Overrides": {
+        "Transform3D.posX": -105.0,
+        "Transform3D.posY": -1.45,
+        "Transform3D.posZ": 246.0,
+        "Transform3D.rotY": 30
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "7782884593452732595",
+      "uuid": "5752286395651266727",
+      "name": "StandingBeach",
+      "parentUuid": "9195255664184930109",
+      "Overrides": {
+        "Transform3D.posX": -89.5,
+        "Transform3D.posY": -1.45,
+        "Transform3D.posZ": 245.0,
+        "Transform3D.rotY": 330
+      }
+    }
+  ]
+}

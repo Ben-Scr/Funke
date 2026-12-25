@@ -1,0 +1,16 @@
+2.5 cmd cash 3000
+2.6 cmd go 248.2 -3.8
+4.4 cmd town.tell
+4.5 shot counter
+4.6 cmd use
+5.3 shot guns
+5.4 cmd close
+5.5 cmd go 322.6 -9.5
+7.4 cmd use
+8.2 shot clothes
+8.3 cmd close
+8.4 cmd go -76.6 -78.4
+10.2 cmd use
+10.9 shot diner
+11.0 cmd close
+11.2 cmd town.tell

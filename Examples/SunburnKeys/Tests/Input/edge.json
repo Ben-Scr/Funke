@@ -1,0 +1,77 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "take Coupe"
+  },
+  {
+   "at": 3.5,
+   "command": "car.at 170 36 -90"
+  },
+  {
+   "at": 5.5,
+   "command": "highway 36 east"
+  },
+  {
+   "at": 7.6,
+   "command": "tell"
+  },
+  {
+   "at": 7.7,
+   "screenshot": "stop"
+  },
+  {
+   "at": 7.8,
+   "command": "highway 36 west"
+  },
+  {
+   "at": 8.2,
+   "command": "tell"
+  },
+  {
+   "at": 8.6,
+   "command": "tell"
+  },
+  {
+   "at": 9.0,
+   "command": "tell"
+  },
+  {
+   "at": 9.1,
+   "screenshot": "turn"
+  },
+  {
+   "at": 9.4,
+   "command": "tell"
+  },
+  {
+   "at": 9.8,
+   "command": "tell"
+  },
+  {
+   "at": 10.2,
+   "command": "tell"
+  },
+  {
+   "at": 10.6,
+   "command": "tell"
+  },
+  {
+   "at": 11.0,
+   "command": "tell"
+  },
+  {
+   "at": 11.5,
+   "command": "tell"
+  },
+  {
+   "at": 11.6,
+   "screenshot": "later"
+  },
+  {
+   "at": 12.0,
+   "quit": true
+  }
+ ]
+}

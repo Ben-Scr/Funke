@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Wasp 50",
+    "Kind": "1",
+    "Doors": "false",
+    "OwnColor": "false",
+    "Starts": "BikeStart",
+    "Hint": "",
+    "Overhang": "0.33",
+    "Half": "0.92",
+    "TopSpeed": "20",
+    "Acceleration": "9",
+    "Braking": "19",
+    "TurnRate": "175",
+    "Grip": "38",
+    "DriftGrip": "11.4",
+    "WheelRadius": "0.26",
+    "FrontAxle": "0.62",
+    "RearAxle": "-0.56",
+    "Track": "0.3",
+    "SpringTravel": "0.24",
+    "Official": "false"
+  }
+}

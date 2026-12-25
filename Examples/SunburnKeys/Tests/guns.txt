@@ -1,0 +1,44 @@
+3 cmd travel GARAGE
+5.00 cmd talk next
+5.05 cmd talk next
+5.10 cmd talk next
+5.15 cmd talk next
+5.20 cmd talk next
+5.25 cmd talk next
+5.30 cmd talk next
+5.35 cmd talk next
+5.40 cmd talk next
+5.45 cmd talk next
+5.50 cmd talk next
+5.55 cmd talk next
+5.60 cmd talk next
+5.65 cmd talk next
+5.70 cmd talk next
+5.75 cmd talk next
+5.80 cmd talk next
+5.85 cmd talk next
+6 cmd fight.tell
+6.2 shot
+6.4 cmd arm 3
+6.8 cmd aim.at 0,-8 0
+7.3 shot
+7.5 cmd aim.at 0,-8 1
+7.52 shot
+7.56 shot
+7.8 cmd aim.off
+8 cmd arm 6
+8.3 cmd aim.at 8,-2 1
+8.4 shot
+8.6 cmd aim.off
+9 cmd arm 7
+9.4 cmd aim.at 8,-6 1
+9.55 shot
+9.9 cmd aim.off
+10 cmd arm 5
+10.3 cmd aim.at 6,6 1
+10.6 shot
+11 cmd aim.off
+11.2 {"key":"Tab","action":"down"}
+11.6 shot
+12 {"key":"Tab","action":"up"}
+12.5 cmd fight.tell

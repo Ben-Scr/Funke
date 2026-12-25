@@ -1,0 +1,11 @@
+2.6 cmd go -97 145
+4.4 cmd walk -0.707 -0.707 1
+6.4 cmd town.tell
+6.5 shot b
+14 cmd town.tell
+14.1 shot c
+18 cmd town.tell
+18.1 shot d
+18.2 cmd walk 0.707 -0.707 1
+24 cmd town.tell
+24.1 shot e

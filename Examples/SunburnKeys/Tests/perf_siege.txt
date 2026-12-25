@@ -1,0 +1,5 @@
+2.8 cmd safe 1
+2.9 cmd travel CLINIC
+4 cmd stars 5
+9 cmd probe.start
+19 cmd probe.tell siege

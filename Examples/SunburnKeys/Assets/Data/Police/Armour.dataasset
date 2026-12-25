@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "type": "UnitData",
+  "fields": {
+    "Title": "ARMOUR",
+    "Car": "prefab:6505999333460370387",
+    "Ready": "1",
+    "Crew": "2",
+    "Wardrobe": "4979062474909619796",
+    "Temper": "2923378432388681850",
+    "Vest": "80",
+    "Range": "34",
+    "Burst": "5",
+    "Pause": "1.2",
+    "Unsteady": "5",
+    "Hurry": "17",
+    "Calm": "7",
+    "Stop": "\nTARGET IN SIGHT!",
+    "Search": "\nNOTHING HERE!",
+    "Mounted": "2661781980031636009",
+    "StaysInside": "true",
+    "MountedEvery": "0.13"
+  }
+}

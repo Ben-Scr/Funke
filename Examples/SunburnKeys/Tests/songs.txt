@@ -1,0 +1,17 @@
+3 cmd travel DINER
+skip
+10 cmd sound.tell
+10.2 cmd take Coupe
+13 cmd sound.tell
+13.1 cmd leave
+14.5 cmd sound.tell
+15 cmd travel DINER
+15.5 cmd safe 1
+16 cmd event mob
+18 cmd sound.tell
+18.1 cmd event calm
+27 cmd sound.tell
+27.2 cmd take Pickup
+30 cmd sound.tell
+30.1 cmd event knockout
+33 cmd sound.tell

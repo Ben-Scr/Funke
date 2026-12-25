@@ -1,0 +1,32 @@
+skip
+2.8 cmd safe 1
+2.9 cmd travel PIER
+3.8 cmd bring MotorBoat
+4.6 cmd ride.at -20 -0.35 250 -90 0
+5 cmd stars 3
+5.2 cmd drive 0.5 0 0
+12 cmd boats.tell
+12.1 cmd police.tell
+12.2 shot a
+15 cmd boats.tell
+15.1 shot b
+18 cmd boats.tell
+18.1 cmd ride.tell
+18.2 shot c
+18.3 cmd drive 0 0 1
+21 cmd boats.tell
+21.1 cmd sky.tell
+21.2 shot d
+24 cmd boats.tell
+24.1 shot e
+24.4 cmd stars 4
+30 cmd sky.tell
+30.1 cmd sky.hit 200
+31 shot smoke
+31.1 cmd sky.hit 200
+31.6 shot fall1
+32.4 shot fall2
+33.2 shot fall3
+33.3 cmd sky.tell
+34 shot fall4
+34.1 cmd police.tell

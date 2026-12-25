@@ -1,0 +1,11 @@
+2.6 cmd travel CITY PARK
+3.0 cmd safe 1
+4.0 cmd arm 8
+4.2 cmd stars 4
+9.0 cmd police.tell
+14.0 cmd police.tell
+19.0 cmd police.tell
+22.0 cmd stars 6
+28.0 cmd police.tell
+34.0 cmd police.tell
+42.0 cmd police.tell

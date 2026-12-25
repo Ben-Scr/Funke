@@ -1,0 +1,21 @@
+2.5 cmd cash 0
+2.6 cmd go 248.2 -3.8
+3.4 cmd arm 3
+4.4 cmd aim.at person 0
+5.4 shot aim
+7.0 cmd town.tell
+7.2 shot paid
+7.3 cmd aim.off
+7.4 cmd town.tell
+7.6 cmd go -372.5 -82
+9.4 cmd arm 3
+9.6 cmd aim.at person 0
+10.2 shot street
+11.5 cmd town.tell
+11.6 shot street2
+11.7 cmd aim.off
+11.8 cmd event knockout
+12.5 shot out
+15.5 shot dark
+17.5 cmd town.tell
+17.6 shot clinic

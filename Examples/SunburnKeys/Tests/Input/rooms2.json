@@ -1,0 +1,65 @@
+{
+ "fixedStep": 60,
+ "steps": [
+  {
+   "at": 2.5,
+   "command": "talk next"
+  },
+  {
+   "at": 2.6,
+   "command": "go 260.0 -83.5"
+  },
+  {
+   "at": 4.4,
+   "screenshot": "Police"
+  },
+  {
+   "at": 4.6,
+   "command": "go 248.2 -3.8"
+  },
+  {
+   "at": 6.4,
+   "screenshot": "GunShop"
+  },
+  {
+   "at": 6.6,
+   "command": "go 322.6 -9.5"
+  },
+  {
+   "at": 8.4,
+   "screenshot": "Boutique"
+  },
+  {
+   "at": 8.6,
+   "command": "go 236.0 -255.0"
+  },
+  {
+   "at": 10.4,
+   "screenshot": "Townhouse"
+  },
+  {
+   "at": 10.6,
+   "command": "go 452.0 95.5"
+  },
+  {
+   "at": 12.4,
+   "screenshot": "Warehouse"
+  },
+  {
+   "at": 12.6,
+   "command": "go -443.8 12.9"
+  },
+  {
+   "at": 14.4,
+   "screenshot": "Trailer"
+  },
+  {
+   "at": 14.6,
+   "command": "tell"
+  },
+  {
+   "at": 15.0,
+   "quit": true
+  }
+ ]
+}

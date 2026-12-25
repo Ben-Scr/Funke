@@ -1,0 +1,14 @@
+skip
+6 cmd mods 0
+6.3 shot people
+6.4 cmd mods 1
+6.7 shot weapons
+6.8 cmd mods 2
+7.1 shot cars
+7.2 cmd mods 3
+7.5 shot places
+7.6 cmd mods 4
+7.9 shot game
+8 cmd mods -1
+8.2 cmd pause 1
+8.6 shot pause

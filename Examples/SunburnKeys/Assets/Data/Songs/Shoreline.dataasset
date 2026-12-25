@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "type": "SongData",
+  "fields": {
+    "Title": "Shoreline",
+    "Clip": "2853424835746980757",
+    "Place": "0",
+    "Volume": "0.5"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "type": "CarData",
+  "fields": {
+    "Title": "Army helicopter",
+    "Kind": "3",
+    "Doors": "true",
+    "OwnColor": "true",
+    "Starts": "RotorStart",
+    "Hint": "SPACE CLIMBS, CTRL SINKS",
+    "Overhang": "0.8",
+    "Half": "3.2",
+    "TopSpeed": "30",
+    "Acceleration": "11",
+    "Braking": "15",
+    "TurnRate": "92",
+    "Grip": "9",
+    "DriftGrip": "2.6999999999999997",
+    "WheelRadius": "0.4",
+    "FrontAxle": "1.7",
+    "RearAxle": "-2.1",
+    "Track": "1.05",
+    "SpringTravel": "0.24",
+    "Official": "true",
+    "Reverse": "9",
+    "Coasting": "5.5",
+    "TurnResponse": "5"
+  }
+}

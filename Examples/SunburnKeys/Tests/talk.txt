@@ -1,0 +1,26 @@
+3 cmd go -8 17.5
+5 cmd talk next
+5.1 cmd talk next
+6 cmd walk 0 1 0
+8 cmd walk 0 1 1
+10 cmd walk 0 0 0
+10.1 cmd take Coupe
+10.5 cmd car.at -60 -29 -100
+13 cmd talk.tell
+13.1 cmd drive 1 0 0
+16 cmd talk.tell
+16.1 cmd drive 0.4 0.6 1
+16.9 cmd drive 0 0 1
+17.5 cmd car.at -20 14 180
+20.5 shot a
+20.6 cmd talk.tell
+21 cmd car.at 63.7 40 180
+21.1 cmd drive 0 0 1
+23.5 shot b
+24 cmd car.at 63.7 58 180
+26.5 shot c
+26.6 cmd talk.tell
+34 cmd talk.tell
+34.1 cmd talk theft
+36.5 shot d
+43 cmd talk.tell

@@ -1,0 +1,10 @@
+skip
+2.6 cmd take Coupe
+3.0 cmd safe 1
+3.2 cmd highway 17 east
+5.0 cmd probe.start
+14.0 cmd probe.tell calm
+14.2 cmd stars 6
+16.0 cmd probe.start
+40.0 cmd probe.tell sixstars
+40.1 cmd police.tell
