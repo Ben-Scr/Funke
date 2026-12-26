@@ -73,6 +73,7 @@ project "Funke-Engine"
             "src/DevTools/PhysicsDebugOverlay.*",
             "src/DevTools/RunAutomation.*",
             "src/Graphics/RenderSettings.cpp",
+            "src/Scene/WorldOrigin.cpp",
             "src/Serialization/PrefabTemplateCache.*",
             "src/Systems/AnimatorSystem.*",
             "src/Video/**"
