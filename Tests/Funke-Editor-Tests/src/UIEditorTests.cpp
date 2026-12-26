@@ -142,7 +142,7 @@ TEST_CASE("UIEditor Markdown shows the images of the repository README without r
 		return uint64_t(7);
 	});
 	// Read from the README, so new screenshots don't break the test.
-	const std::regex pattern(R"re((?:<img src="|\]\()(Github-Docs/[^")]+\.(?:png|gif)))re");
+	const std::regex pattern(R"re((?:<img src="|!\[[^\]\r\n]*\]\()(Github-Docs/[^")\s]+))re");
 	std::vector<std::string> expected, shown;
 	for (std::sregex_iterator it(readme.begin(), readme.end(), pattern), end; it != end; ++it)
 		expected.push_back(std::filesystem::path((*it)[1].str()).filename().string());

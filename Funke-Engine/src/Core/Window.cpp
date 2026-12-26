@@ -851,7 +851,7 @@ namespace Funke {
 		if (props.Resizeable) flags |= SDL_WINDOW_RESIZABLE;
 		if (!props.Decorated || props.CustomTitlebar) flags |= SDL_WINDOW_BORDERLESS;
 #if defined(FNK_PLATFORM_MACOS)
-		flags |= SDL_WINDOW_METAL;
+		if (!s_IsVirtual) flags |= SDL_WINDOW_METAL;
 #elif FNK_PLATFORM_MOBILE
 		// Fullscreen hides the status and navigation bars (Android immersive mode, iOS status bar);
 		// otherwise they cover the top and bottom of the game.
