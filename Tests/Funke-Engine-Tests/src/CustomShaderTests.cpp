@@ -4,6 +4,7 @@
 #include "Components/Graphics/PostProcessing2DComponent.hpp"
 #include "Graphics/CustomShader.hpp"
 #include "Graphics/Material.hpp"
+#include "Graphics/Shaders/MeshFeatures.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
 #include "Serialization/Json.hpp"
@@ -43,6 +44,15 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 		}
 		return false;
 	}
+}
+
+TEST_CASE("Mesh lighting paths use a single override, because Safari 26 rejects defaults that read another one") {
+	const std::string wgsl = FUNKE_MESH_FEATURES_WGSL;
+	const size_t first = wgsl.find("override ");
+	REQUIRE(first != std::string::npos);
+	CHECK(wgsl.find("override ", first + 1) == std::string::npos);
+	CHECK(wgsl.find("const FNK_HAS_FOG: u32 = " + std::to_string(uint32_t(MeshFeature_Fog)) + "u;") != std::string::npos);
+	CHECK(wgsl.find("const FNK_HAS_SUN_SHADOW: u32 = " + std::to_string(uint32_t(MeshFeature_SunShadow)) + "u;") != std::string::npos);
 }
 
 TEST_CASE("Mesh3D shaders that discard get shadow and ambient occlusion entry points that run fn surface") {

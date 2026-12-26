@@ -37,9 +37,9 @@ os.remove(data)
 swap(r"<script async src=index.js></script>", "<script src=index.data.js></script><script src=index.js></script>")
 # Rooms: the network layer and its menu, in the game's font.
 web, out = os.path.join(sys.argv[2], "Web"), os.path.dirname(p)
-for name in ("net.js", "lobby.js"): shutil.copy(os.path.join(web, name), out)
+for name in ("gpu.js", "net.js", "lobby.js", "direct.js", "vendor/jsQR.js", "vendor/jsQR-LICENSE.txt", "vendor/qrcode.js"): shutil.copy(os.path.join(web, name), out)
 with open(os.path.join(sys.argv[2], "Assets/Fonts/LilitaOne-Regular.ttf"), "rb") as f: font = base64.b64encode(f.read()).decode()
 swap(r"</head>", "<style>@font-face{font-family:Lilita;src:url(data:font/ttf;base64," + font + ")}</style></head>")
-swap(r"<script src=index.data.js>", "<script src=net.js></script><script src=lobby.js></script><script src=index.data.js>")
+swap(r"<script src=index.data.js>", "<script src=gpu.js></script><script src=direct.js></script><script src=net.js></script><script src=lobby.js></script><script src=index.data.js>")
 open(p, "w", encoding="utf-8").write(s)
 PY

@@ -1,0 +1,1 @@
+- Web games show their 3D scene in Safari 26 and every other browser on iOS 26. The mesh shaders used WGSL `override` constants whose defaults read another `override`, which WebKit evaluates in random order and then rejects, so the whole scene stayed empty while the UI was drawn.

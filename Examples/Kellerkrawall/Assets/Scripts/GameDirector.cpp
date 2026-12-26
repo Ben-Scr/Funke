@@ -130,6 +130,8 @@ private:
 	Vec3 m_CamPos{ 0, 3.9f, 8.8f }, m_CamLook{ 0, 1.35f, -1.5f }, m_Pos{ 0, 5.5f, 11 }, m_Look{ 0, 1.6f, -1.5f }, m_LookAt{ 0.0f };
 	float m_CamHalf = 5, m_Half = 5, m_CamRate = 2, m_Shake = 0, m_Clock = 0, m_Timer = 0, m_ChestOpen = 0, m_ChestAim = 0, m_ChestShow = 0, m_ChestWant = 0, m_BucketAge = -1, m_MouseX = -9, m_MouseDir = 1, m_MouseWait = 4, m_LastStep = 0, m_FrameTime = 0, m_Settle = 5;
 	int m_QualityDrop = 0;
+	float m_SlowTime = 0;
+	GraphicsSettings m_FullQuality;
 };
 REGISTER_SCRIPT(GameDirector)
 
@@ -771,7 +773,10 @@ void GameDirector::AdaptQuality(float dt) {
 	if ((m_Settle -= dt) > 0 || m_QualityDrop >= 3 || m_FrameTime < 1 / 38.0f) return;
 	auto* app = Application::GetInstance();
 	auto settings = app->GetRequestedGraphicsSettings();
-	if (m_QualityDrop == 0) { settings.AmbientOcclusion = AmbientOcclusionQualityLevel::Off; settings.SoftShadows = SoftShadowsQualityLevel::Off; settings.AntiAliasing = AntiAliasingMode::Off; }
+	// Phones in low-power mode show exactly 30 frames whatever is drawn, so less quality would gain nothing.
+	const auto capped = [](float time) { return std::abs(time - 1 / 30.0f) < 0.0012f; };
+	if (m_QualityDrop == 1 && capped(m_SlowTime) && capped(m_FrameTime)) { app->ApplyGraphicsSettings(m_FullQuality); m_QualityDrop = 3; return; }
+	if (m_QualityDrop == 0) { m_FullQuality = settings; m_SlowTime = m_FrameTime; settings.AmbientOcclusion = AmbientOcclusionQualityLevel::Off; settings.SoftShadows = SoftShadowsQualityLevel::Off; settings.AntiAliasing = AntiAliasingMode::Off; }
 	else if (m_QualityDrop == 1) { settings.RenderScale = 0.75f; settings.ShadowQuality = ShadowQualityLevel::Low; }
 	else { settings.RenderScale = 0.55f; settings.ShadowQuality = ShadowQualityLevel::Off; }
 	app->ApplyGraphicsSettings(settings);

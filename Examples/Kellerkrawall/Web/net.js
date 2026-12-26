@@ -1,10 +1,11 @@
 // Rooms and lockstep for Kellerkrawall. Every device computes the same match from one seed and one shared list of
-// decisions, so only those few characters travel. Two transports carry them: the live room of the page on claude.ai,
-// and Tools/LanServer for a real local network. Both offer the same thing: each peer publishes one small object.
+// decisions, so only those few characters travel. Three transports carry them: the live room of the page on claude.ai,
+// Tools/LanServer in the local network, and direct.js without any server. All offer the same thing: each peer publishes
+// one small object.
 (() => {
 	const VERSION = 3, SEATS = 3, GONE_MS = 4000, START_MS = 12000, TURN_MS = 45000;
 	const now = () => performance.now();
-	const listeners = new Set();
+	const listeners = new Set(), linkListeners = new Set();
 	let transport = null, state = 'connecting', problem = '';
 	const my = { v: VERSION, n: '', h: 0, r: null, t: 0, g: null, gid: null, L: '', P: null, H: null };
 	let game = null, begun = false, pending = null;
@@ -44,6 +45,14 @@
 			connected: () => events.readyState === 1 && me !== null, me: () => me, others: () => [...peers],
 			publish: all => { last = JSON.stringify(all); if (me) send(); },
 		};
+	}
+
+	function direct() {
+		if (!window.KellerDirect?.supported()) return null;
+		return window.KellerDirect.start(() => tick(), (event, host) => {
+			if (event === 'host') { if (!game) { my.r = host; my.t = Date.now(); } tick(); }
+			for (const f of linkListeners) f(event);
+		});
 	}
 
 	// ---- who is where -----------------------------------------------------------------------------------------
@@ -137,6 +146,8 @@
 		get state() { return state; }, get kind() { return transport?.kind ?? null; }, get urls() { return transport?.urls ?? []; }, get playing() { return !!game; },
 		rooms, room, takeProblem() { const p = problem; problem = ''; return p; },
 		onChange(f) { listeners.add(f); f(); },
+		// Introducing devices without a server (direct.js); null with every other transport
+		get direct() { return transport?.kind === 'direct' ? transport : null; }, onLink(f) { linkListeners.add(f); },
 		setName(n) { my.n = text(n, 14); tick(); },
 		setHero(h) { const r = room(); if (r?.members.some(m => !m.me && m.hero === h)) return false; my.h = h; tick(); return true; },
 		create() { if (state !== 'ready') return; my.r = transport.me(); my.t = Date.now(); tick(); },
@@ -161,7 +172,7 @@
 		end() { if (game) { finished.add(game.id); game = null; begun = false; my.gid = null; my.g = null; my.L = ''; my.P = null; my.H = null; tick(); } },
 	};
 	(async () => {
-		try { transport = window.claude?.use ? await pageRoom() : await lanServer(); } catch { transport = null; }
+		try { transport = window.claude?.use ? await pageRoom() : await lanServer() ?? direct(); } catch { transport = null; }
 		if (!transport) state = 'off';
 		notify(); tick();
 		setInterval(tick, 250);

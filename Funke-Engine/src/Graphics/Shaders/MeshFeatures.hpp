@@ -21,17 +21,19 @@ namespace Funke {
 }
 
 // Every use keeps its run-time test, so a feature that is compiled in but off draws the same.
+// One override and constant bits: Safari 26 evaluates override defaults in hash order, so an override whose default reads
+// another one makes the whole pipeline invalid there.
 #define FUNKE_MESH_FEATURES_WGSL R"WGSL(
 override fnk_features: u32 = 0xffffffffu;
-override fnk_hasSunShadow: bool = (fnk_features & 1u) != 0u;
-override fnk_hasSoftShadow: bool = (fnk_features & 2u) != 0u;
-override fnk_hasCascades: bool = (fnk_features & 4u) != 0u;
-override fnk_hasLocalLights: bool = (fnk_features & 8u) != 0u;
-override fnk_hasLocalShadows: bool = (fnk_features & 16u) != 0u;
-override fnk_hasEnvironment: bool = (fnk_features & 32u) != 0u;
-override fnk_hasLightVolumes: bool = (fnk_features & 64u) != 0u;
-override fnk_hasReflectionProbes: bool = (fnk_features & 128u) != 0u;
-override fnk_hasAmbientOcclusion: bool = (fnk_features & 256u) != 0u;
-override fnk_hasIndirectDiffuse: bool = (fnk_features & 512u) != 0u;
-override fnk_hasFog: bool = (fnk_features & 1024u) != 0u;
+const FNK_HAS_SUN_SHADOW: u32 = 1u;
+const FNK_HAS_SOFT_SHADOW: u32 = 2u;
+const FNK_HAS_CASCADES: u32 = 4u;
+const FNK_HAS_LOCAL_LIGHTS: u32 = 8u;
+const FNK_HAS_LOCAL_SHADOWS: u32 = 16u;
+const FNK_HAS_ENVIRONMENT: u32 = 32u;
+const FNK_HAS_LIGHT_VOLUMES: u32 = 64u;
+const FNK_HAS_REFLECTION_PROBES: u32 = 128u;
+const FNK_HAS_AMBIENT_OCCLUSION: u32 = 256u;
+const FNK_HAS_INDIRECT_DIFFUSE: u32 = 512u;
+const FNK_HAS_FOG: u32 = 1024u;
 )WGSL"

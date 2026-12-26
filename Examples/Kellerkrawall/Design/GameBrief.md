@@ -15,7 +15,7 @@
 
 ## Zusammen spielen
 
-- Im Titel führt „Mit Freunden“ zur Raumliste. Einer macht einen Raum auf, alle anderen sehen ihn sofort und steigen ein.
+- Im Titel führt „Mit Freunden“ zur Raumliste. Einer macht einen Raum auf, alle anderen sehen ihn sofort und steigen ein. Ohne Server verbinden sich die Geräte direkt im WLAN, dafür scannt man gegenseitig einen QR-Code.
 - Bis zu drei Leute, jede Figur nur einmal. Freie Plätze spielt der Computer.
 - Hilfe rufen fragt auch echte Mitspieler; sie sagen selbst zu oder ab.
 - Wer geht oder 45 Sekunden nicht antwortet, wird vom Computer vertreten. Die Partie läuft für die anderen weiter.
