@@ -53,7 +53,7 @@ public class PixelCamera : EntityScript
     public Vector3 OnGround(Vector2 screen) { float a = Yaw * Mathf.Deg2Rad, c = MathF.Cos(a), s = MathF.Sin(a); return new Vector3(screen.X * c - screen.Y * s, 0f, -screen.Y * c - screen.X * s); }
     [ResetOnPlay] private static void Forget() => Current = null;
 
-    public override void OnAwake() { Current = this; m_Rect = Picture?.GetComponent<RectTransform>(); m_Image = Picture?.GetComponent<Image>(); }
+    public override void OnAwake() { Current = this; if (Pad.Phone) RenderSettings.ShadowQuality = ShadowQualityLevel.Medium; m_Rect = Picture?.GetComponent<RectTransform>(); m_Image = Picture?.GetComponent<Image>(); }
     public override void OnDestroy() { m_Texture?.Dispose(); if (Current == this) Current = null; }
 
     /// <summary>Puts the camera and the picture in place. CameraFollow calls it once a frame, after the focus is known.</summary>

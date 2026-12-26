@@ -15,7 +15,7 @@ public sealed class PartyView : ScreenView
     public override void Show(bool on) { base.Show(on); if (on) { m_Asked = -9f; Focus("back"); } }
     public override void Tick() { if (Shown) { int now = State(); if (now != m_Drawn) { m_Drawn = now; Redraw(); } } base.Tick(); }
     private bool Waits => !Party.On && Time.RealtimeSinceStartup - m_Asked < 8f;
-    private int State() { HashCode h = new(); h.Add(PartyLink.Code); h.Add(PartyLink.Problem); h.Add(Waits); h.Add(Party.Name); foreach (PartyLink.Room r in PartyLink.Rooms) h.Add(r); foreach (Friend f in Party.Friends) { h.Add(f.Name); h.Add(f.Drives); } return h.ToHashCode(); }
+    private int State() { HashCode h = new(); h.Add(PartyLink.Code); h.Add(PartyLink.Problem); h.Add(Waits); h.Add(Party.Name); foreach (PartyLink.OpenRoom r in PartyLink.Rooms) h.Add(r); foreach (Friend f in Party.Friends) { h.Add(f.Name); h.Add(f.Drives); } return h.ToHashCode(); }
     private void Ask(string code, string name) { m_Asked = Time.RealtimeSinceStartup; PartyLink.Join(code, name); Redraw(); }
 
     protected override void Layout()
@@ -32,7 +32,7 @@ public sealed class PartyView : ScreenView
         Text(p, "me", "YOU ARE", 16f, Look.Soft, new At(k_In, y + 12f, 130f, 16f)); Text(p, "me/name", Party.Name, 16f, Look.Paper, new At(k_In + 126f, y + 12f, 290f, 16f)); Button(p, "me/other", "OTHER", new At(-k_In, y, 128f, 40f, 1f), () => { Party.Rename(); Redraw(); }); y += 54f;
         if (!Waits) Button(p, "open", "OPEN A ROOM", new At(k_In, y, w, 48f), () => Ask("", Party.Name), Look.Orange); y += 66f;
         if (PartyLink.Rooms.Count == 0) { Text(p, "none", "NO ROOM IS OPEN RIGHT NOW.", 16f, Look.Soft, new At(k_In, y + 8f, w, 16f)); return; }
-        for (int i = 0; i < Math.Min(PartyLink.Rooms.Count, 5); i++) { PartyLink.Room r = PartyLink.Rooms[i]; bool room = r.People < 8 && !Waits; Row(p, "room" + i, r.Name, r.People >= 8 ? "FULL" : r.People == 1 ? "1 PLAYER" : r.People + " PLAYERS", new At(k_In, y, w, k_Row - 6f), () => { if (room) Ask(r.Code, r.Name); }, room); y += k_Row; }
+        for (int i = 0; i < Math.Min(PartyLink.Rooms.Count, 5); i++) { PartyLink.OpenRoom r = PartyLink.Rooms[i]; bool room = r.People < 8 && !Waits; Row(p, "room" + i, r.Name, r.People >= 8 ? "FULL" : r.People == 1 ? "1 PLAYER" : r.People + " PLAYERS", new At(k_In, y, w, k_Row - 6f), () => { if (room) Ask(r.Code, r.Name); }, room); y += k_Row; }
     }
     private void Inside(ulong p, ref float y, float w)
     {

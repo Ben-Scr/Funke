@@ -62,9 +62,12 @@ public static class Party
     }
     public static CarBody? Make(PartyState.Ride r)
     {
+        // The same car often stands parked in this town as well: then it is that one.
+        foreach (CarBody c in CarBody.All) if (!c.Guided && !c.Driven && c.Entity.IsEnabled && CarEyes.Flat(c.Position, r.At) < 6f && KindOf(c) == r.Kind && Hex(c) == r.Paint && Traffic.Current?.Of(c) == null && IdOf(c) == null) { s_Cars[r.Id] = c; return c; }
         if (ParkedCars.Current?.Kinds is not { } kinds || kinds.Find(e => e.Name == r.Kind || e.Name.StartsWith(r.Kind)) is not { } kind || Entity.Instantiate3D(kind, r.At).GetComponent<CarBody>() is not { } car) return null;
         if (car.Data is not { OwnColor: true } && car.Entity.GetComponent<CarLook>() is { Body: { } paint }) paint.Color = SaveGame.Colour(r.Paint); s_Cars[r.Id] = car; s_Made.Add(car); return car;
     }
+    private static int Hex(CarBody car) => SaveGame.Hex(car.Entity.GetComponent<CarLook>()?.Body?.Color ?? Color.White);
     private static string KindOf(CarBody car) { string n = car.Entity.Name; int dot = n.IndexOf('.'); return PartyState.Clean(dot > 0 ? n[..dot] : n, 24); }
 
     public static Mesh? Mesh(ulong id)
@@ -106,7 +109,7 @@ public static class Party
         if ((p.Car ?? p.Last) is { Guided: false } car && car.Entity.IsEnabled)
         {
             if (s_Tag == "") s_Tag = Guid.NewGuid().ToString("N")[..8]; string? id = IdOf(car); if (id == null) s_Cars[id = s_Tag + "-" + ++s_Count] = car; CarDamage? d = car.Damage;
-            s.Car = new PartyState.Ride { Id = id, Kind = KindOf(car), Paint = SaveGame.Hex(car.Entity.GetComponent<CarLook>()?.Body?.Color ?? Color.White), Driven = p.Car == car, Hand = car.Handbrake, Siren = car.Siren, Brakes = car.Braking, Wrecked = d is { Wrecked: true }, Burns = d is { Burns: true }, At = car.Position, Turn = car.Transform3D!.Rotation, Speed = car.Velocity, Throttle = car.Throttle, Steered = car.Steered, Spin = car.Spin, Health = d?.Now ?? 100f, Bits = d?.Bits ?? 0, Dents = (int)(d?.Dents ?? 0f) };
+            s.Car = new PartyState.Ride { Id = id, Kind = KindOf(car), Paint = Hex(car), Driven = p.Car == car, Hand = car.Handbrake, Siren = car.Siren, Brakes = car.Braking, Wrecked = d is { Wrecked: true }, Burns = d is { Burns: true }, At = car.Position, Turn = car.Transform3D!.Rotation, Speed = car.Velocity, Throttle = car.Throttle, Steered = car.Steered, Spin = car.Spin, Health = d?.Now ?? 100f, Bits = d?.Bits ?? 0, Dents = (int)(d?.Dents ?? 0f) };
         }
         s.Events.Clear(); s.Events.AddRange(s_Events); PartyLink.Tell(s.Write()); if (p.Clothes?.Now is { } wears && PartyState.Write(wears) is var line && line != s_Clothes) PartyLink.Clothes(s_Clothes = line);
     }

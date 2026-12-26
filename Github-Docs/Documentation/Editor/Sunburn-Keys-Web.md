@@ -6,7 +6,7 @@ The example `Examples/SunburnKeys` runs in a browser, has touch controls, and ca
 
 ```
 funke build --project Examples/SunburnKeys --profile Web --output <export>
-python3 Examples/SunburnKeys/Web/Pack.py <export> <page>
+python3 Examples/SunburnKeys/Web/Pack.py <export>/Sunburn_Keys <page>
 ```
 
 It needs what every [Web export with C#](Platform-Packages.md#web) needs. The profile turns on `precompileScripts`, because the town moves many people and cars. `Pack.py` puts the engine and the game files into a few gzip files below 32 MB, for hosts with a limit per file, and adds `index.html`, `main.js` and `rooms.js`.
