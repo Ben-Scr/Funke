@@ -135,7 +135,7 @@ public class CarBody : EntityScript
         if (brake) change -= Mathf.Sign(ahead) * Mathf.Min(Mathf.Abs(ahead), 5f * dt);
 
         // Tyres: they stop the slide as far as their grip goes, and hand part of it back as speed, so a drift doesn't end in a stop. Never beyond the top speed.
-        float grip = (brake && Driven ? d.DriftGrip : d.Grip) * hold, stop = Mathf.Clamp(-slide, -grip * dt, grip * dt);
+        float grip = (brake && Driven ? d.DriftGrip : d.Grip) * hold * (Driven && Player.Current?.Car == this ? Weather.Grip : 1f), stop = Mathf.Clamp(-slide, -grip * dt, grip * dt);
         if (Driven && (Handbrake || Mathf.Abs(slide) > 4f)) change += Mathf.Clamp(Mathf.Abs(stop) * 0.55f, 0f, Mathf.Max(0f, top - Mathf.Abs(ahead))) * Mathf.Sign(ahead) * (Throttle > 0.1f ? 1f : 0f);
         m_Body.AddForce(along * (change * hold) + side * stop, ForceMode3D.VelocityChange);
 

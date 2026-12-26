@@ -40,7 +40,7 @@ public class Player : EntityScript
     public override void OnDestroy() { if (Current == this) Current = null; }
     public override void OnStart() => Watch(true);
     /// <summary>The camera follows the car or the person.</summary>
-    private void Watch(bool cut = false) { if (Car != null) View?.Follow(Car.Entity, 3.8f, 1.6f, cut); else if (Person != null) View?.Follow(Person.Entity, 2.6f, 0.9f, cut); }
+    private void Watch(bool cut = false) { if (Car != null) View?.Follow(Car.Entity, cut); else if (Person != null) View?.Follow(Person.Entity, cut); }
 
     public override void OnUpdate()
     {

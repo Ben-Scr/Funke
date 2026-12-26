@@ -10,7 +10,7 @@ public static class StealCommands
         if (Player.Current is not { Person: { } w } p || Traffic.Current is not { } t) return;
         TownCar? best = null; foreach (TownCar c in t.Cars) if (c.Shown && c.State == (driven == "1" ? CarState.Driving : CarState.Parked) && (best == null || CarEyes.Flat(c.Position, p.Position) < CarEyes.Flat(best.Position, p.Position))) best = c;
         if (best == null) { Log.Info("[Test] no such car near"); return; }
-        best.Pause = driven == "1" ? 3f : 0f; Vector3 door = best.Body.Door(-1); w.Place(new Vector3(door.X, 0.05f, door.Z), best.Body.Forward); p.View?.Follow(w.Entity, 2.6f, 0.9f, true); Log.Info($"[Test] beside {best.Id} {best.Lane.Row.Name}, doors {PlayerEntry.Of(best.Body)}");
+        best.Pause = driven == "1" ? 3f : 0f; Vector3 door = best.Body.Door(-1); w.Place(new Vector3(door.X, 0.05f, door.Z), best.Body.Forward); p.View?.Follow(w.Entity, true); Log.Info($"[Test] beside {best.Id} {best.Lane.Row.Name}, doors {PlayerEntry.Of(best.Body)}");
     }
     /// <summary>Plays the welcome again, or skips a line (next).</summary>
     [DevCommand("talk")] public static void Talk(string what) { if (Talks.Current is not { } t) return; if (what == "next") t.Skip(); else if (t.Entity.GetComponent<FirstSteps>() is { } f && (what == "theft" ? f.Theft : f.Welcome) is { } talk) t.Play(talk); }
@@ -27,7 +27,7 @@ public static class StealCommands
         float m = float.Parse(metres, CultureInfo.InvariantCulture); TownCar? best = null;
         foreach (TownCar c in town.Cars) if (c.Shown && c.State == CarState.Driving && c.Speed > 3f && c.Lane.Kind == LaneKind.Road && c.S + m > 4f && c.S + m < c.Lane.Length - 12f && (!narrow || c.Lane.Against != null) && (speed > 0f || narrow || c.Lane.Left != null || c.Lane.Right != null) && (best == null || CarEyes.Flat(c.Position, car.Position) < CarEyes.Flat(best.Position, car.Position))) best = c;
         if (best == null) { Log.Info("[Test] no such car near"); return; }
-        Vector3 at = best.Lane.Point(best.S + m), f = best.Lane.Direction(best.S + m); car.Place(at + new Vector3(0f, 0.05f, 0f), System.MathF.Atan2(-f.X, -f.Z) * Mathf.Rad2Deg, speed); p.View?.Follow(car.Entity, 3.8f, 1.6f, true); Watched = best;
+        Vector3 at = best.Lane.Point(best.S + m), f = best.Lane.Direction(best.S + m); car.Place(at + new Vector3(0f, 0.05f, 0f), System.MathF.Atan2(-f.X, -f.Z) * Mathf.Rad2Deg, speed); p.View?.Follow(car.Entity, true); Watched = best;
         Log.Info(string.Create(CultureInfo.InvariantCulture, $"[Test] {m} m from {best.Id} on {best.Lane.Row.Name}"));
     }
     private static TownCar? Watched;
@@ -37,7 +37,7 @@ public static class StealCommands
         if (Player.Current is not { Car: { } car } p || TownPeople.Current is not { } town) return;
         Citizen? best = null; foreach (Citizen c in town.All) if (c.Body != null && c.Doing == Doing.Walk && c.Body.Speed > 0.5f && (best == null || CarEyes.Flat(c.Position, car.Position) < CarEyes.Flat(best.Position, car.Position))) best = c;
         if (best == null) return;
-        Vector3 f = best.Facing * -1f, at = best.Position - f * float.Parse(metres, CultureInfo.InvariantCulture); car.Place(at, System.MathF.Atan2(-f.X, -f.Z) * Mathf.Rad2Deg, float.Parse(speed, CultureInfo.InvariantCulture)); p.View?.Follow(car.Entity, 3.8f, 1.6f, true); Log.Info($"[Test] at somebody with nerve {best.Nerve:0.00}");
+        Vector3 f = best.Facing * -1f, at = best.Position - f * float.Parse(metres, CultureInfo.InvariantCulture); car.Place(at, System.MathF.Atan2(-f.X, -f.Z) * Mathf.Rad2Deg, float.Parse(speed, CultureInfo.InvariantCulture)); p.View?.Follow(car.Entity, true); Log.Info($"[Test] at somebody with nerve {best.Nerve:0.00}");
     }
     [DevCommand("watched")] public static void Tell2() { if (Watched is { } c && Player.Current is { } p) Log.Info(string.Create(CultureInfo.InvariantCulture, $"[Test] {c.Id} {c.State} aboard {c.Aboard} on {c.Lane.Row.Name} v {c.Speed:0.0} {c.Why} stood {c.Stood:0.0} dodge {c.Dodge:0.0} rush {c.Rush:0.0} pause {c.Pause:0.0}, {CarEyes.Flat(c.Position, p.Position):0} m from the player, driver {c.Driver?.Doing}")); }
     /// <summary>Sets off the alarm of the nearest parked car.</summary>

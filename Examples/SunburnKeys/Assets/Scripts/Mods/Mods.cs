@@ -26,7 +26,7 @@ public static class Mods
     public static void SetEndless(bool on) { Endless = on; Changed?.Invoke(); }
     public static void SetPace(float v) { Pace = v; GameTime.Apply(); Changed?.Invoke(); }
     public static void SetHudOff(bool on) { HudOff = on; Changed?.Invoke(); }
-    [ResetOnPlay] public static void Reset() { Pace = 1f; HudOff = Safe = Endless = NoPolice = ShowKnown = false; Mood = TownMood.Mixed; GameTime.Apply(); Changed?.Invoke(); }
+    [ResetOnPlay] public static void Reset() { Pace = 1f; HudOff = Safe = Endless = NoPolice = ShowKnown = false; Mood = TownMood.Mixed; Weather.Hold(null); GameTime.Apply(); Changed?.Invoke(); }
 }
 
 /// <summary>The one place that sets how fast time goes. Pause stops it, whatever else is on; with others in the room it always goes on.</summary>

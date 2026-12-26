@@ -15,6 +15,9 @@ public class CarLook : EntityScript
     public float RollDegrees = 4.5f, PitchDegrees = 2.5f;
     /// <summary>It lies on its side.</summary>
     public bool Lies { get; set; }
+    /// <summary>Its place among the things that fade because they hide the player, 1 to 4, or 0. See Veils.</summary>
+    public int Veil { get; set; }
+    private int m_Veil;
     private float m_Roll, m_Pitch, m_Lie;
     private int m_Switches = -1;
     private float m_Dents;
@@ -35,9 +38,10 @@ public class CarLook : EntityScript
             int spring = Wheels.Count == 2 ? i * 2 : i; w.Position = new Vector3(w.Position.X, data.WheelRadius + Mathf.Clamp(Car.WheelLift(spring), -0.12f, 0.16f) - (Car.Damage?.Flat(spring) == true ? 0.09f : 0f), w.Position.Z);
             if (spring < 2) w.Rotation = new Vector3(0f, -Car.Steered * 28f, 0f);
         }
-        bool lit = Car.Blink != 0 && Time.ElapsedTime % 0.8f < 0.45f; int s = (Car.Damage?.Bits ?? 0) + (Car.Driven ? 1 : 0) + (Car.Braking || Car.Driven && Car.Handbrake ? 2 : 0) + (lit && Car.Blink != 1 ? 16 : 0) + (lit && Car.Blink > 0 ? 32 : 0) + (Car.Siren ? Time.ElapsedTime % 0.44f < 0.22f ? 4 : 8 : 0);
+        bool lit = Car.Blink != 0 && Time.ElapsedTime % 0.8f < 0.45f; int s = (Car.Damage?.Bits ?? 0) + (Car.Driven ? 1 : 0) + (Car.Braking || Car.Driven && Car.Handbrake ? 2 : 0) + (lit && Car.Blink != 1 ? 16 : 0) + (lit && Car.Blink > 0 ? 32 : 0) + (Car.Siren ? Time.ElapsedTime % 0.44f < 0.22f ? 4 : 8 : 0) + Veil * 256;
         float dents = Car.Damage?.Dents ?? 0f;
         if ((s != m_Switches || dents != m_Dents) && Body != null) { m_Switches = s; m_Dents = dents; Body.InstanceValues.SetVector("own", new Vector4(s, 0f, 0f, dents)); }
+        if (Veil != m_Veil) { m_Veil = Veil; foreach (Entity w in Wheels) w.GetComponent<MeshRenderer>()?.InstanceValues.SetVector("own", new Vector4(Veil * 256f, 0f, 0f, 0f)); }
         Tyres();
     }
 

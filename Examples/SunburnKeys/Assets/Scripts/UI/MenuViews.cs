@@ -8,7 +8,7 @@ public sealed class PauseView : ScreenView
     private static readonly (string Key, string What)[] s_OnFoot = { ("W A S D", "WALK"), ("SHIFT", "RUN"), ("E", "CAR, SHOP, BED") }, s_InCar = { ("W S", "GAS AND BRAKE"), ("A D", "STEER"), ("SPACE", "HANDBRAKE"), ("E", "GET OUT") }, s_InAir = { ("SPACE", "CLIMB"), ("CTRL", "SINK") },
         s_Armed = { ("MOUSE", "AIM"), ("LEFT", "HIT OR SHOOT"), ("RIGHT", "KEEP AIMING"), ("TAB", "ALL WEAPONS"), ("1 TO 8", "ONE OF THEM"), ("R", "RELOAD") }, s_Other = { ("M", "MAP"), ("P", "PHONE"), ("ENTER", "NEXT LINE"), ("F5", "MOD MENU") };
     private static readonly (string Key, string What)[] s_ThumbFoot = { ("LEFT", "WALK"), ("PUSH ALL", "RUN"), ("ORANGE", "CAR, SHOP, BED") }, s_ThumbCar = { ("LEFT", "STEER"), ("GAS", "DRIVE"), ("BRAKE", "STOP, BACK UP"), ("DRIFT", "HANDBRAKE"), ("UP DOWN", "IN THE AIR") },
-        s_ThumbArms = { ("HOLD", "HIT OR SHOOT"), ("DRAG", "AIM"), ("TOP LEFT", "ALL WEAPONS") }, s_ThumbOther = { ("MAP", "LARGE MAP"), ("TALK", "NEXT LINE") };
+        s_ThumbArms = { ("HOLD", "HIT OR SHOOT"), ("DRAG", "AIM"), ("TOP LEFT", "ALL WEAPONS") }, s_ThumbOther = { ("MAP", "LARGE MAP"), ("TALK", "NEXT LINE"), ("MODS", "MOD MENU") };
     private enum Page { Main, Controls, Options }
     private readonly Action m_Quit;
     private Page m_Page; private bool m_Only;
@@ -24,9 +24,9 @@ public sealed class PauseView : ScreenView
         Add(Make(Root, "cover", Kind.Stack, new At(0f, 0f, 0f, 0f)) with { Background = 0x100e2090, Options = Options.BlockPointer });
         if (m_Page == Page.Controls) { Controls(); return; }
         if (m_Page == Page.Options) { Settings(); return; }
-        ulong p = Plate(Root, "pause", new At(0f, 0f, 320f, 372f, 0.5f, 0.5f)); Text(p, "pause/title", Party.On ? "MENU" : "PAUSED", 32f, Look.Paper, new At(0f, 28f, 316f, 32f), TextAlign.Center); float y = 88f;
+        ulong p = Plate(Root, "pause", new At(0f, 0f, 320f, 426f, 0.5f, 0.5f)); Text(p, "pause/title", Party.On ? "MENU" : "PAUSED", 32f, Look.Paper, new At(0f, 28f, 316f, 32f), TextAlign.Center); float y = 88f;
         void Way(string name, string label, Action go, uint color = Look.Button) { Button(p, name, label, new At(28f, y, 260f, 40f), go, color); y += 54f; }
-        Way("resume", "CONTINUE", Leave, Look.Orange); Way("party", "PLAY TOGETHER", () => Screens.Current?.ShowParty()); Way("controls", "CONTROLS", () => Turn(Page.Controls)); Way("options", "OPTIONS", () => Turn(Page.Options)); Way("quit", "QUIT", m_Quit);
+        Way("resume", "CONTINUE", Leave, Look.Orange); Way("party", "PLAY TOGETHER", () => Screens.Current?.ShowParty()); Way("mods", "MOD MENU", () => { Screens.Current?.CloseAll(); Screens.Current?.ShowMods(true); }); Way("controls", "CONTROLS", () => Turn(Page.Controls)); Way("options", "OPTIONS", () => Turn(Page.Options)); Way("quit", "QUIT", m_Quit);
     }
     private void Controls()
     {

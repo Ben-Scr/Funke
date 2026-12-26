@@ -9,7 +9,7 @@ public static class RideCommands
     /// <summary>1 climbs, -1 sinks. Works together with drive.</summary>
     [DevCommand("lift")] public static void Lift(string up) { if (Player.Current?.Entity.GetComponent<PlayerDriver>() is { } d) d.ScriptLift = F(up); }
     /// <summary>What the player sits in is put somewhere, also into the air, with a speed.</summary>
-    [DevCommand("ride.at")] public static void At(string x, string y, string z, string yaw, string speed) { if (Player.Current is { Car: { } c } p) { c.Place(new Vector3(F(x), F(y), F(z)), F(yaw), F(speed)); p.View?.Follow(c.Entity, 3.8f, 1.6f, true); } }
+    [DevCommand("ride.at")] public static void At(string x, string y, string z, string yaw, string speed) { if (Player.Current is { Car: { } c } p) { c.Place(new Vector3(F(x), F(y), F(z)), F(yaw), F(speed)); p.View?.Follow(c.Entity, true); } }
     [DevCommand("ride.tell")] public static void Tell()
     {
         if (Player.Current is not { } p) return; Vector3 at = p.Position; string who = p.Person?.Entity.GetComponent<Swimmer>() is { Swims: true } ? "swims" : p.Fall is { IsDown: true } ? "lies" : "stands";

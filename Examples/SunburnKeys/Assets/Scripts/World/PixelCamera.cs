@@ -11,7 +11,7 @@ public class PixelCamera : EntityScript
     public Camera3D? View;
     public Entity? Picture;
     public Material? Look;
-    [ToolTip("The material of buildings and props. It opens where something hides the player.")] public Material? Solid;
+    [ToolTip("The materials of all models. They get wet, and they fade where they hide the player.")] public List<Material> Surfaces = new();
     [ToolTip("Materials that draw a pattern texel by texel and have to know how large one is.")] public List<Material> Patterns = new();
     [Header("Picture")]
     [ToolTip("Metres that one texel covers from west to east.")] public float Texel = 0.075f;
@@ -23,17 +23,17 @@ public class PixelCamera : EntityScript
 
     /// <summary>The point on the ground in the middle of the screen. CameraFollow sets it.</summary>
     public Vector3 Focus { get; set; }
-    /// <summary>What has to stay visible behind buildings, the radius of the opening for it, and how high above it things start to open.</summary>
+    /// <summary>What has to stay visible behind buildings, see Veils.</summary>
     public Vector3 Subject { get; set; }
-    public float Opening { get; set; } = 2.6f;
-    public float OpenAbove { get; set; } = 0.9f;
+    /// <summary>How far the clouds have drifted, in texels.</summary>
+    public float Wind { get; set; }
     /// <summary>Added to the focus for a moment, in metres.</summary>
     public Vector3 Shake { get; set; }
     /// <summary>Screen pixels per texel.</summary>
     public int PixelSize { get; private set; } = 3;
     public static PixelCamera? Current { get; private set; }
 
-    private float m_Told;
+    private float m_Told, m_Middle = float.NaN;
     private CameraTexture? m_Texture;
     private RectTransform? m_Rect;
     private Image? m_Image;
@@ -69,10 +69,10 @@ public class PixelCamera : EntityScript
         View.Projection = CameraProjection.Orthographic; View.OrthographicSize = h * Texel * 0.5f; View.NearClip = 1f; View.FarClip = Distance * 2f;
         Quaternion q = Facing;
         Transform3D.LocalRotation = q; Transform3D.Position = FromGrid(new Vector2(x, z)) + q * new Vector3(0f, 0f, Distance);
-        if (m_Told != Texel) { m_Told = Texel; foreach (Material m in Patterns) m.SetFloat("texel", Texel); }
-        Look?.SetFloat("depthRange", View.FarClip - View.NearClip);
-        Vector3 toward = q * new Vector3(0f, 0f, 1f);
-        Solid?.SetVector("openAt", new Vector4(Subject.X, Subject.Y, Subject.Z, Opening)); Solid?.SetVector("openTo", new Vector4(toward.X, toward.Y, toward.Z, OpenAbove));
+        if (m_Told != Texel) { m_Told = Texel; foreach (Material m in Patterns) m.SetFloat("texel", Texel); Vector3 right = q * new Vector3(1f, 0f, 0f); foreach (Material m in Surfaces) m.SetVector("across", new Vector4(right.X, right.Y, right.Z, Texel)); }
+        if (m_Middle != x) { m_Middle = x; foreach (Material m in Surfaces) m.SetFloat("middle", x); }
+        Look?.SetFloat("depthRange", View.FarClip - View.NearClip); float pitch = Pitch * Mathf.Deg2Rad;
+        Look?.SetVector("place", new Vector4(x, z, Distance, Texel)); Look?.SetVector("tilt", new Vector4(MathF.Cos(pitch), MathF.Sin(pitch), Wind, 0f));
 
         float unit = Math.Min(width / 1920f, height / 1080f);              // the scale of the interface, see uiScaleMode Fit in project.json
         Vector2 shift = new(-MathF.Round((place.X - x) * size), MathF.Round((place.Y - z) * size));

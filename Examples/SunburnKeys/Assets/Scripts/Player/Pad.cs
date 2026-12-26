@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Funke;
 
-public enum PadKey { None, Fire, Use, Reload, Weapon, Gas, Brake, Drift, Up, Down, Phone, Pause, Map, Talk }
+public enum PadKey { None, Fire, Use, Reload, Weapon, Gas, Brake, Drift, Up, Down, Phone, Pause, Map, Talk, Mods }
 
 /// <summary>Sticks and buttons on a touchscreen. The left thumb walks or steers from wherever it lands, the right one has the buttons; the attack button aims while it is dragged.
 /// Everything that reads keys asks here as well. PadView draws it.</summary>
@@ -53,7 +53,7 @@ public static class Pad
         if (n > 0) { On = true; s_Last = now; }
         // The first finger also moves the mouse, so a click only counts as one when no finger was there.
         else if (now - s_Last > 0.6f && (Input.GetAnyKey() || Input.GetMouseButtonDown(MouseButton.Left) || Input.GetGamepadButtonDown(GamepadButton.A) || Input.GetGamepadButtonDown(GamepadButton.Start))) On = false;
-        if (!On || Player.Current is not { HasControl: true } p || Screens.Current is not { Playing: true }) { Release(); return; }
+        if (!On || Player.Current is not { HasControl: true } p || Screens.Current is not { Playing: true, ModsCover: false }) { Release(); return; }
         Lay(p); foreach (PadKey k in new List<PadKey>(s_Held.Keys)) if (!s_Keys.Exists(b => b.Which == k)) s_Held.Remove(k);
         bool move = false, choice = false; float unit = Unit; Vector2 screen = new Vector2(Application.ScreenWidth, Application.ScreenHeight) / unit;
         for (int i = 0; i < n; i++)
@@ -89,7 +89,7 @@ public static class Pad
     private static void Lay(Player p)
     {
         s_Keys.Clear(); void Put(PadKey k, float x, float y, float w, float h, string label, float ax = 1f, float ay = 1f, bool bare = false, bool main = false) => s_Keys.Add(new Key(k, new At(x, y, w, h, ax, ay), label, bare, main));
-        Put(PadKey.Pause, -18f, 14f, 68f, 60f, "II", 1f, 0f); Put(PadKey.Phone, -98f, 14f, 100f, 60f, "PHONE", 1f, 0f); Put(PadKey.Map, 18f, 112f, 224f, 224f, "", 0f, 0f, true); Put(PadKey.Weapon, 12f, 46f, 210f, 60f, "", 0f, 0f, true);
+        Put(PadKey.Pause, -18f, 14f, 68f, 60f, "II", 1f, 0f); Put(PadKey.Phone, -98f, 14f, 100f, 60f, "PHONE", 1f, 0f); Put(PadKey.Mods, -210f, 14f, 88f, 60f, "MODS", 1f, 0f); Put(PadKey.Map, 18f, 112f, 224f, 224f, "", 0f, 0f, true); Put(PadKey.Weapon, 12f, 46f, 210f, 60f, "", 0f, 0f, true);
         if (Talks.Current is { Line: not null, Folded: false }) Put(PadKey.Talk, 0f, 84f, 760f, 150f, "", 0.5f, 0f, true);
         bool gun = p.Arms?.Now is { Kind: WeaponKind.Gun };
         if (p.Car is { } car)

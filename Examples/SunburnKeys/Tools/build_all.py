@@ -27,7 +27,7 @@ def once(p):
 
 # ---- materials
 SUN = (-.299, .669, .68, 0.)
-# Cover is for what can hide the player, buildings and trees: PixelCamera opens it around him. Swatch is for everything else.
+# Cover is for what can hide the player, buildings and trees: Veils lets it fade. Swatch is for everything else.
 for n in ("Swatch", "Cover"): material(n, shader=gid("shader", "Swatch"), overwrite=RESET, swatches=tex("Swatches"), night=0.0, sun=SUN)
 material("Sea", shader=gid("shader", "Water"), overwrite=RESET, sun=SUN, shore=0.0); material("Shore", shader=gid("shader", "Water"), overwrite=RESET, sun=SUN, shore=1.0)
 material("Picture", shader=gid("shader", "Picture"), overwrite=RESET); material("PixelLook", shader=gid("shader", "PixelLook"), overwrite=RESET); material("DollLook", shader=gid("shader", "PixelLook"), overwrite=RESET, depthRange=19.0)
@@ -218,10 +218,10 @@ hints = talk("Hints", nell, (HAPPY, "Me again! Lost already? M opens the map. Cl
 # ---- the scene that stays: player, cars, light, camera, interface
 s = Scene("Town"); s.add("Sea", dict(Transform3D=dict(posX=0, posY=plan.SEA - .02, posZ=plan.Z0 + plan.NZ * plan.PIECE / 2, rotX=0, rotY=0, rotZ=0, scaleX=1700, scaleY=1, scaleZ=1200)), MeshRenderer=dict(mesh=2, material=mat("Sea"), castShadows=False))
 s.add("Floor for swimmers", T3D(0, plan.SEA - .75, plan.Z0 + plan.NZ * plan.PIECE / 2), box(1700, 1, 1200, 0, -.5), layer("Water"))
-s.add("Sun", T3D(0, 40, 0, -42, -23.7), DirectionalLight=dict(color=rgba("#FFFF9C"), intensity=1.0, ambient=rgba("#9593E4"), castShadows=True, angularSize=0.0))
+sun = s.add("Sun", T3D(0, 40, 0, -42, -23.7), DirectionalLight=dict(color=rgba("#FFFF9C"), intensity=1.0, ambient=rgba("#9593E4"), castShadows=True, angularSize=0.0))
 pic = s.add("Picture", rect(size=(1920, 1080)), Image=dict(**rgba("#FFFFFF"), sortOrder=-100, materialAsset=mat("Picture")))
 cam = s.add("Camera", T3D(-20, 40, 100, -30, 45), Camera3D=dict(projection=1, orthoSize=20, near=1, far=150, background=1, clearColor=rgba("#2B9FA0"), skyAmbient=0.0), PostProcessing2D=dict(customEffects=[mat("PixelLook")]))
-s.script(cam, "PixelCamera", View=f_comp(cam, "Camera3D"), Picture=f_entity(pic), Look=f_material(mat("PixelLook")), Solid=f_material(mat("Cover")), Patterns=f_list([f_material(mat(n)) for n in ("Sea", "Shore", "Puff")])); s.script(cam, "CameraFollow", View=f_comp(cam, "PixelCamera"))
+s.script(cam, "PixelCamera", View=f_comp(cam, "Camera3D"), Picture=f_entity(pic), Look=f_material(mat("PixelLook")), Surfaces=f_list([f_material(mat(n)) for n in ("Swatch", "Cover")]), Patterns=f_list([f_material(mat(n)) for n in ("Sea", "Shore", "Puff")])); s.script(cam, "CameraFollow", View=f_comp(cam, "PixelCamera")); s.script(cam, "Veils", View=f_comp(cam, "PixelCamera"), Solid=f_material(mat("Cover")))
 marks = s.add("Tyre marks", T3D(), visual("Props/Cone", "TyreMark", shadows=False)); s.script(marks, "TyreMarks"); stains = []
 for n, y in (("Soot", .034), ("Blood", .042)): e = s.add(n, T3D(), visual("Props/Cone", n, shadows=False)); s.script(e, "Stains", Height=y); stains.append(f_comp(e, "Stains"))
 lines = s.add("Tracers", T3D(), visual("Props/Cone", "Tracer", shadows=False)); s.script(lines, "Tracers"); fx = s.add("Effects"); air = s.add("Puffs", T3D(), visual("Props/Cone", "Puff", shadows=False)); s.script(air, "Puffs"); s.script(fx, "Effects", List=f_list([f_data("EffectData", g) for g in EFFECTS.values()]), Soot=stains[0], Blood=stains[1])
@@ -243,6 +243,7 @@ sx, sz = 260., -83.5                                                            
 roof = s.add("Roof of the station", T3D(sx, 8.3, sz), parent=law); s.script(roof, "ForbiddenPlace", Size=f_vec(34., 20.), Stars=2, After=4.)
 for n, x, z, w, d, stars, more in (("Behind the desk", sx, sz - 5.2, 33.6, 9.2, 1, {}), ("Lockers", sx - 12.05, sz + 4.55, 9.7, 10.3, 1, {}), ("Meeting room", sx + 12.05, sz + 4.55, 9.7, 10.3, 1, {}), ("Yard of the station", 260., -118.5, 68., 41., 2, dict(OnlyCars=True, After=.6)), ("Army base", -523., -210., 150., 252., 4, dict(After=3., Name="THE ARMY BASE"))): e = s.add(n, T3D(x, 0, z), parent=law); s.script(e, "ForbiddenPlace", Size=f_vec(w, d), Stars=stars, **more)
 coast = s.add("Coast"); loops = [(s.add(n, parent=coast, AudioSource=dict(clipAsset=gid("audio", n + "Loop"), loop=True, volume=0.0)), "AudioSource") for n in ("Sea", "Birds")]; s.script(coast, "Ambience", Loops=f_component_list(loops), Volumes=f_list([f_float(.16), f_float(.1)]))
+air = s.add("Weather"); wet = s.add("Rain", parent=air, AudioSource=dict(clipAsset=gid("audio", "RainLoop"), loop=True, volume=0.0)); s.script(air, "Weather", View=f_comp(cam, "PixelCamera"), Sun=f_comp(sun, "DirectionalLight"), Rain=f_comp(wet, "AudioSource"))
 songs = [data_asset(f"Songs/{n}", "SongData", overwrite=RESET, Title=title, Clip=f_audio(gid("music", n)), Place=place, Volume=v) for n, title, place, v in (("Shoreline", "Shoreline", 0, .5), ("Taillights", "Taillights", 1, .62), ("Boardwalk", "Boardwalk", 1, .6), ("HotPursuit", "Hot Pursuit", 2, .66))]
 band = s.add("Music"); decks = [(s.add(n, parent=band, AudioSource=dict(loop=True, volume=0.0)), "AudioSource") for n in ("On foot", "Radio", "Trouble")]; s.script(band, "Mix"); s.script(band, "Music", Player=f_comp(player, "Player"), Songs=f_list([f_data("SongData", x) for x in songs]), Players=f_component_list(decks))
 story = s.add("Story"); s.script(story, "Talks", Player=f_comp(player, "Player")); s.script(story, "FirstSteps", Talks=f_comp(story, "Talks"), Entry=f_comp(player, "PlayerEntry"), Welcome=f_data("TalkData", welcome), Theft=f_data("TalkData", theft))

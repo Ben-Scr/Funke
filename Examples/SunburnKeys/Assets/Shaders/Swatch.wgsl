@@ -5,14 +5,19 @@
 // @property vec4 sun = (-0.299, 0.669, 0.68, 0)
 // @property instance vec4 own = (0, 0, 0, 0)
 // @displacement 0.4
-// @property vec4 openAt = (0, 0, 0, 0)
-// @property vec4 openTo = (0, 1, 0, 2)
+// @property vec4 across = (0.70710678, 0, -0.70710678, 0.075)
+// @property float middle = 0
+// @property float wet = 0 range(0, 1)
 // One material for every model. The cell of Swatches.png decides colour and behaviour (see Tools/palette.py):
 // rows 8 and 9 are leaves with four tones, 12 takes a colour of the renderer (its own, then the second one, then the skin), 13 are windows that light up at night,
 // 14 are lamps switched by bits (1 head, 2 brake, 4 red siren, 8 blue siren, 16 left and 32 right indicator, 64 broken glass, 128 burnt; on traffic lights 1 red, 2 yellow, 4 green; bulbs follow the night), 15 always glows.
+// Things that hide the player (see Veils.cs) carry their place in the list of fading things, 1 to 4, times 256 on top of the lamps. They draw every other texel and mark it with 2 on top of the
+// linear red, and on top of green and blue for the two bits of that place; PixelLook.wgsl makes one see-through picture of it. across is the right of the picture and the size of a texel, middle the column of the town in the middle of it.
 // own.x holds the bits of the lamps, own.y the skin and own.z the second colour, each packed as 0xRRGGBB (see Tint.Pack).
 // Light falls in four steps instead of a gradient, so a wall has one colour. sun points towards the light.
 fn hash3(p: vec3<f32>) -> f32 { var q = fract(p * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+// Soft spots, 0 to 1.
+fn spots(p: vec2<f32>) -> f32 { let i = floor(p); let f = p - i; let u = f * f * (3.0 - 2.0 * f); return mix(mix(hash3(vec3<f32>(i, 4.0)), hash3(vec3<f32>(i + vec2<f32>(1.0, 0.0), 4.0)), u.x), mix(hash3(vec3<f32>(i + vec2<f32>(0.0, 1.0), 4.0)), hash3(vec3<f32>(i + 1.0, 4.0)), u.x), u.y); }
 fn bit(value: f32, b: f32) -> f32 { return step(0.5, fract(floor(value / b + 0.001) * 0.5) * 2.0); }
 fn unpack(v: f32) -> vec3<f32> { let i = u32(v + 0.5); return vec3<f32>(f32((i >> 16u) & 255u), f32((i >> 8u) & 255u), f32(i & 255u)) / 255.0; }
 // own.w: how far the front, the rear, the left and the right side of a car are pushed in, 0 to 31 each, five bits after five bits. Every corner of the model gives way by its own amount.
@@ -27,9 +32,9 @@ fn vertex(v: VertexData) -> VertexData {
 	return out;
 }
 fn surface(in: SurfaceInput) -> SurfaceOutput {
-	// Whatever stands between the camera and the player gets a round opening. Only things higher than openTo.w above the ground do.
-	let away = in.worldPosition - material.openAt.xyz; let near = dot(away, material.openTo.xyz);
-	if (near > 1.6 && in.worldPosition.y > material.openAt.y + material.openTo.w && length(away - material.openTo.xyz * near) < material.openAt.w) { discard; }
+	// Only in the picture itself, where a thing is drawn in the column that belongs to its place: the shadow stays whole.
+	let veil = floor(floor(instance.own.x + 0.5) / 256.0); let texel = floor(in.screenUV * globals.screenSize.xy); let column = dot(in.worldPosition, material.across.xyz) / material.across.w - material.middle + globals.screenSize.x * 0.5;
+	if (veil > 0.5 && abs(column - texel.x - 0.5) < 1.0 && (texel.x + texel.y) % 2.0 > 0.5) { discard; }
 	var out = defaultSurface(in);
 	var cell = floor(in.uv * 16.0);
 	let n = normalize(in.worldNormal); let lit = dot(n, material.sun.xyz);
@@ -69,8 +74,16 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	}
 	else if (cell.y == 15.0) { out.emissive = srgbToLinear(c) * mix(0.35, 1.0, material.night); out.baseColor = c * 0.65; }
 	if (bit(s, 128.0) > 0.5) { let ash = hash3(floor(in.localPosition * 6.0) + 9.0); out.baseColor = mix(vec3<f32>(0.1, 0.09, 0.12), out.baseColor * 0.3, 0.35) + select(0.0, 0.07, ash > 0.72); out.emissive = vec3<f32>(0.0); }
+	// Rain: what lies flat gets darker, and roads and squares, which have hardly any colour, keep puddles with the sky in them.
+	if (material.wet > 0.0 && n.y > 0.93 && cell.y < 8.0) {
+		let grey = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)) < 0.17; let p = in.worldPosition.xz; let pool = spots(p * 0.34) * 0.7 + spots(p * 0.9 + 17.0) * 0.3;
+		out.baseColor = out.baseColor * (1.0 - material.wet * select(0.08, 0.2, grey));
+		if (grey && in.worldPosition.y < 0.3) { let deep = pool - 1.0 + 0.4 * material.wet; if (deep > 0.0) { out.baseColor = mix(out.baseColor, vec3<f32>(0.6, 0.68, 0.8), select(0.28, 0.5, deep > 0.035)); } }
+	}
 	// A normal that meets the sun at exactly the angle whose light is wanted.
 	let l = material.sun.xyz; let side = normalize(cross(l, vec3<f32>(0.31, 0.9, 0.17)));
 	out.normal = normalize(l * level + side * sqrt(max(0.0, 1.0 - level * level)));
+	// Light ends at white, so the mark goes on top of the finished colour: lit here the way the engine does it, then drawn as it is.
+	if (veil > 0.5) { out.baseColor = fnk_shade(in, out, 0.0).rgb; out.unlit = true; out.emissive = vec3<f32>(2.0, 2.0 * ((veil - 1.0) % 2.0), 2.0 * floor((veil - 1.0) / 2.0)); }
 	return out;
 }

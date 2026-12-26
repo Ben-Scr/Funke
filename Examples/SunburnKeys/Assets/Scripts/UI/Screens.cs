@@ -47,6 +47,8 @@ public class Screens : EntityScript
     public void ShowMap(bool taxi) { if (m_Map == null) return; if (taxi && (Player is not { OnFoot: true } || Room.Current != null)) { Say(Room.Current != null ? "TAXIS WAIT OUTSIDE" : "YOU HAVE A CAR ALREADY"); return; } Open(m_Map.For(taxi)); }
     public void ShowPhone(bool on) { if (m_Open.Count == 0 && !Busy) m_Phone?.Show(on); }
     public void ShowMods(bool on, int page = -1) { if (m_Mods == null || m_Curtain is { Closed: true }) return; if (page >= 0) m_Mods.Page(page); if (m_Mods.Shown != on) { Sfx.Play("UiMove"); m_Mods.Show(on); } }
+    /// <summary>The mod menu for fingers takes the place of the sticks.</summary>
+    public bool ModsCover => m_Mods?.Covers == true;
     public void ShowTitle() { if (m_Title != null) Open(m_Title); }
     public void ShowParty() { if (m_Party != null) Open(m_Party.From(m_Title != null && m_Open.Contains(m_Title))); }
     public void Photo(bool on) { m_Photo = on; m_PhotoFrom = Time.RealtimeSinceStartup + 0.6f; if (on) Say("ANY KEY ENDS THE PHOTO", 1.4f); }
@@ -79,7 +81,7 @@ public class Screens : EntityScript
     private void Keys()
     {
         if (m_Photo) { if (Time.RealtimeSinceStartup > m_PhotoFrom && (Input.GetAnyKey() || Input.GetMouseButtonDown(MouseButton.Left))) Photo(false); return; }
-        if (Pad.Pressed(PadKey.Pause)) { Pause(true); return; } if (Pad.Pressed(PadKey.Phone)) { ShowPhone(true); return; } if (Pad.Pressed(PadKey.Map)) { ShowMap(false); return; }
+        if (Pad.Pressed(PadKey.Pause)) { Pause(true); return; } if (Pad.Pressed(PadKey.Phone)) { ShowPhone(true); return; } if (Pad.Pressed(PadKey.Mods)) { ShowMods(true); return; } if (Pad.Pressed(PadKey.Map)) { ShowMap(false); return; }
         if (Pressed(KeyCode.Escape, GamepadButton.Start)) { if (m_Open.Count > 0) { if (!m_Open[^1].Back()) Close(); } else if (m_Phone is { Shown: true }) m_Phone.Show(false); else Pause(true); return; }
         if (m_Open.Count > 0 && Input.GetGamepadButtonDown(GamepadButton.B)) { if (!m_Open[^1].Back()) Close(); return; }
         if (Input.GetKeyDown(KeyCode.M)) { if (m_Open.Count == 0) ShowMap(false); else if (m_Open[^1] == m_Map) Close(); }
