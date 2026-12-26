@@ -5,7 +5,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "Assets"
-KINDS = {".png": "Texture", ".wav": "Audio", ".ttf": "Font", ".scene": "Scene", ".material": "Material", ".obj": "Mesh"}
+KINDS = {".png": "Texture", ".wav": "Audio", ".ttf": "Font", ".scene": "Scene", ".material": "Material", ".obj": "Mesh", ".wgsl": "Shader"}
 REGISTRY = {}
 
 

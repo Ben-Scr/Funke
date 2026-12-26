@@ -9,7 +9,10 @@ namespace Mesh {
 	inline constexpr uint64_t Barrel = 3400736922410125575ull;
 	inline constexpr uint64_t Bean = 2467960312769426190ull;
 	inline constexpr uint64_t Block = 1118236466194473820ull;
+	inline constexpr uint64_t Boot = 3332281349946919848ull;
+	inline constexpr uint64_t Bottle = 1934566199240489620ull;
 	inline constexpr uint64_t Bucket = 2554330643925226560ull;
+	inline constexpr uint64_t Cloth = 214481399361946651ull;
 	inline constexpr uint64_t Cone = 2692552796534093560ull;
 	inline constexpr uint64_t Crown = 1819547205350628409ull;
 	inline constexpr uint64_t Cyl = 498703462990906549ull;
@@ -18,29 +21,48 @@ namespace Mesh {
 	inline constexpr uint64_t Dumpling = 1120506825685532621ull;
 	inline constexpr uint64_t Floor = 1222019128353078198ull;
 	inline constexpr uint64_t Fuzz = 444982973162873929ull;
+	inline constexpr uint64_t Gear = 1270350646342845081ull;
+	inline constexpr uint64_t Grin = 2405545190869602643ull;
 	inline constexpr uint64_t Hoop = 4587003571808217740ull;
+	inline constexpr uint64_t Horn = 494756240469128288ull;
 	inline constexpr uint64_t Jar = 3715951293889446409ull;
+	inline constexpr uint64_t Leaf = 1273136650549584118ull;
 	inline constexpr uint64_t Lid = 2639857631995894789ull;
+	inline constexpr uint64_t Lid2 = 4024082081619767647ull;
 	inline constexpr uint64_t Limb = 4333765655509235355ull;
 	inline constexpr uint64_t Pan = 1856800545004864826ull;
 	inline constexpr uint64_t Pips = 1143107559845322001ull;
 	inline constexpr uint64_t Plunger = 3105829989160663146ull;
 	inline constexpr uint64_t Pot = 2699468102602143129ull;
 	inline constexpr uint64_t Potato = 1101552162367156039ull;
+	inline constexpr uint64_t Quad = 3496113821478104578ull;
 	inline constexpr uint64_t RBox = 4464287776937225582ull;
 	inline constexpr uint64_t Ring = 845669941013907111ull;
+	inline constexpr uint64_t Shard = 1943722202173965357ull;
 	inline constexpr uint64_t Shroom = 2669022207719235015ull;
 	inline constexpr uint64_t SideWall = 791540036054191130ull;
+	inline constexpr uint64_t Smile = 736310172087989399ull;
 	inline constexpr uint64_t Star = 1742994227542737303ull;
+	inline constexpr uint64_t Tube = 3985625607738538891ull;
+	inline constexpr uint64_t Web = 2778274324177597561ull;
 }
 
 namespace Mat {
+	inline constexpr uint64_t Banner = 402564087224095050ull;
+	inline constexpr uint64_t Beam = 1458382799772992066ull;
+	inline constexpr uint64_t Cloth = 2749591828946537553ull;
 	inline constexpr uint64_t Floor = 529209932847789264ull;
 	inline constexpr uint64_t Glass = 4412735598197939965ull;
+	inline constexpr uint64_t Gloom = 506270478509052434ull;
 	inline constexpr uint64_t Glow = 244744583219379439ull;
+	inline constexpr uint64_t Marker = 676360909864252475ull;
 	inline constexpr uint64_t Matte = 1292715488255851390ull;
 	inline constexpr uint64_t Metal = 1712002907079652131ull;
+	inline constexpr uint64_t Pool = 1890396309469697479ull;
+	inline constexpr uint64_t Rug = 2384079068069965774ull;
 	inline constexpr uint64_t Satin = 235991527953078882ull;
+	inline constexpr uint64_t Shade = 3740900576379302752ull;
+	inline constexpr uint64_t Shock = 604602014183441770ull;
 	inline constexpr uint64_t Wall = 1538318048736455426ull;
 	inline constexpr uint64_t Wood = 2212502740316918856ull;
 }
@@ -67,6 +89,7 @@ namespace CardTex {
 }
 
 namespace Tex {
+	inline constexpr uint64_t Bubble = 3632629727335493853ull;
 	inline constexpr uint64_t Button = 4477993522904564438ull;
 	inline constexpr uint64_t Ede = 4604530410107893784ull;
 	inline constexpr uint64_t Glow = 2064942319802819237ull;
@@ -75,6 +98,8 @@ namespace Tex {
 	inline constexpr uint64_t Mox = 3558691662767698204ull;
 	inline constexpr uint64_t Panel = 1212621891071947749ull;
 	inline constexpr uint64_t Pola = 3396488665313917423ull;
+	inline constexpr uint64_t SoundOff = 1116372007054605901ull;
+	inline constexpr uint64_t SoundOn = 588715122254493861ull;
 	inline constexpr uint64_t Star = 4355057099367812640ull;
 	inline constexpr uint64_t StarOff = 4519389758782981466ull;
 }

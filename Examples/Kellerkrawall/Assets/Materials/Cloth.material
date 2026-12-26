@@ -1,0 +1,10 @@
+{
+  "type": "Material",
+  "version": 1,
+  "shader": "964455487942777913",
+  "properties": {
+    "rough": 0.95,
+    "rim": 0.9,
+    "grain": 1
+  }
+}

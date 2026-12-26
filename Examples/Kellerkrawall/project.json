@@ -33,8 +33,11 @@
     "shadowQuality": "Medium",
     "shadowDistance": 24,
     "antiAliasing": "MSAA4x",
-    "maxLights": 12,
+    "maxLights": 20,
     "exposure": 1.12,
-    "toneMapping": "ACES"
+    "toneMapping": "ACES",
+    "ambientOcclusion": "Low",
+    "ambientOcclusionRadius": 0.5,
+    "softShadows": "Low"
   }
 }

@@ -125,6 +125,82 @@ def side_wall():
     return Mesh().add([(-5, 0, 0), (5, 0, 0), (5, 5, 0), (-5, 5, 0)], [(0, 1, 2, 3)], [(0, 0), (10 / 2.2, 0), (10 / 2.2, 5 / 2.2), (0, 5 / 2.2)])
 
 
+def quad():
+    """Flat on the floor, UV 0 to 1. The decal and beam shaders draw their shapes on it."""
+    return Mesh().add([(-.5, 0, .5), (.5, 0, .5), (.5, 0, -.5), (-.5, 0, -.5)], [(0, 1, 2, 3)], [(0, 1), (1, 1), (1, 0), (0, 0)])
+
+
+def sweep(path, radii, ring=12, flat=1.0):
+    """A tube along a path in the XY plane, for moustaches, smiles, horns and handles."""
+    m = Mesh(); P = [np.array([*p, 0.0]) for p in path]; verts, faces = [], []
+    for i, p in enumerate(P):
+        d = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]; d /= np.linalg.norm(d); u = np.array([-d[1], d[0], 0])
+        verts += [p + (u * math.cos(a) + np.array([0, 0, 1]) * math.sin(a) * flat) * radii[i] for a in (2 * math.pi * k / ring for k in range(ring))]
+    for i in range(len(P) - 1):
+        for k in range(ring): a, b = i * ring + k, i * ring + (k + 1) % ring; faces.append((a, a + ring, b + ring, b))
+    n = len(verts); verts += [P[0], P[-1]]
+    faces += [(n, k, (k + 1) % ring) for k in range(ring)] + [(n + 1, n - ring + (k + 1) % ring, n - ring + k) for k in range(ring)]
+    return m.add(verts, faces)
+
+
+def smile():
+    a = np.linspace(-150, -30, 13); r = [.075 * math.sin(math.pi * (i + 1.2) / 14.4) + .02 for i in range(13)]
+    return sweep([(.5 * math.cos(math.radians(x)), .5 * math.sin(math.radians(x)) + .36) for x in a], r)
+
+
+def grin():
+    """An open laugh: flat on top, round below."""
+    return extrude([(.5 * math.cos(t), .5 * math.sin(t) * 1.15 + .12) for t in np.linspace(math.pi, 2 * math.pi, 17)] + [(.42, .2), (-.42, .2)], .3)
+
+
+def horn():
+    t = np.linspace(0, 1, 12)
+    return sweep([(.28 * x * x * 1.6, x) for x in t], [.17 * (1 - x) ** .8 + .012 for x in t], 14)
+
+
+def leaf():
+    t = np.linspace(0, 1, 13); w = [.27 * math.sin(math.pi * x ** .8) for x in t]
+    m = Mesh(); V, F = [], []
+    for i, x in enumerate(t): V += [(-w[i], x, .10 * math.sin(x * 3) - .12 * w[i]), (0, x, .10 * math.sin(x * 3) + .04), (w[i], x, .10 * math.sin(x * 3) - .12 * w[i])]
+    for i in range(12):
+        for k in (0, 1): a = i * 3 + k; F += [(a, a + 1, a + 4, a + 3), (a + 39, a + 42, a + 43, a + 40)]
+    return m.add(V + [(x, y, z - .02) for x, y, z in V], F)
+
+
+def web():
+    """Threads of a cobweb in a corner: spokes from the origin to +x/+y and sagging rungs."""
+    m = Mesh(); A = [math.radians(a) for a in (2, 24, 47, 68, 88)]; pt = lambda a, r: (r * math.cos(a), r * math.sin(a))
+    L = [1.0, .86, 1.05, .9, 1.0]
+    for a, l in zip(A, L): sweep([(0, 0), pt(a, l)], [.006, .004], 4).v and m.add(*(lambda s: (s.v, s.f, s.t))(sweep([(0, 0), pt(a, l)], [.007, .004], 4)))
+    for r in (.25, .42, .6, .8):
+        for i in range(4):
+            a, b = pt(A[i], r * L[i]), pt(A[i + 1], r * L[i + 1]); mid = ((a[0] + b[0]) * .46, (a[1] + b[1]) * .46)
+            s = sweep([a, mid, b], [.005] * 3, 4); m.add(s.v, s.f, s.t)
+    return m
+
+
+def cloth():
+    """A hanging banner with a swallowtail, folds along Y, origin at the rod."""
+    m = Mesh(); nx, ny = 12, 10; V, T, F = [], [], []
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            u, v = i / nx, j / ny; x = u - .5; tail = .2 * (1 - abs(x) * 2) * v
+            V.append((x, -v + tail, .045 * math.sin(u * 15) * (.3 + v))); T.append((u, v))
+    for j in range(ny):
+        for i in range(nx): a = j * (nx + 1) + i; F.append((a, a + nx + 1, a + nx + 2, a + 1))
+    m.add(V, F, T); return m.add([(x, y, z - .012) for x, y, z in V], [f[::-1] for f in F], T)
+
+
+def shard():
+    rnd = random.Random(4); p = [(-.12, -.5), (.13, -.44), (.17, .1), (.05, .5), (-.09, .24), (-.17, -.1)]
+    return extrude([(x + rnd.uniform(-.02, .02), y) for x, y in p], .12)
+
+
+def gear():
+    P = [(r * math.cos(a), r * math.sin(a)) for i in range(10) for a, r in ((2 * math.pi * (i + k) / 10, q) for k, q in ((.0, .38), (.2, .5), (.5, .5), (.7, .38)))]
+    return extrude(P, .2)
+
+
 MESHES = {
     "RBox": lambda: superbox(5),
     "Block": lambda: superbox(14, 7),
@@ -148,11 +224,17 @@ MESHES = {
     "Lid": lambda: lathe([(0, -.03), (.48, -.03), (.5, 0), (.47, .04), (.3, .12), (.1, .16), (.06, .17), (.06, .22), (.11, .25), (.11, .3), (0, .33)], 28),
     "Shroom": lambda: lathe([(0, .02), (.3, 0), (.46, .02), (.5, .1), (.46, .24), (.34, .38), (.18, .46), (0, .49)], 28),
     "Plunger": lambda: lathe([(.02, .02), (.5, 0), (.5, .06), (.42, .2), (.26, .33), (.12, .38), (0, .38)], 24),
+    "Quad": quad, "Smile": smile, "Grin": grin, "Horn": horn, "Leaf": leaf, "Web": web, "Cloth": cloth, "Shard": shard, "Gear": gear,
+    # A soft shell over an eye; its open side faces down.
+    "Lid2": lambda: lathe([(math.cos(a) * .5, math.sin(a) * .5) for a in np.linspace(-.05, math.pi / 2, 10)] , 24),
+    "Tube": lambda: lathe([(.5, -.5), (.5, .5)], 26),
+    "Bottle": lambda: lathe([(0, -.5), (.27, -.5), (.3, -.46), (.3, .05), (.24, .17), (.1, .26), (.09, .44), (.12, .45), (.12, .5), (0, .5)], 22),
+    "Boot": lambda: superbox(3.2, 9),
     "Star": rounded_star, "Crown": crown, "Pips": die_pips,
     "ArchWall": arch_wall, "ArchStones": arch_stones, "DoorLeaf": door_leaf, "Floor": room_floor, "SideWall": side_wall,
 }
 
 if __name__ == "__main__":
     for name, make in MESHES.items():
-        asset(f"Meshes/{name}.obj", make().obj(62 if name in ("Fuzz", "RBox", "Dumpling", "Potato", "Bean", "Limb", "Shroom") else 42))
+        asset(f"Meshes/{name}.obj", make().obj(62 if name in ("Fuzz", "RBox", "Dumpling", "Potato", "Bean", "Limb", "Shroom", "Boot", "Smile", "Horn", "Cloth", "Lid2") else 42))
     print("meshes", len(MESHES))

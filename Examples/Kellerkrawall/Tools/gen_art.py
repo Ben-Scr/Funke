@@ -224,6 +224,13 @@ def main():
     p = Pen(96, 96); p.rect(0, 0, 96, 96, 26, INK, 0); p.rect(6, 6, 90, 88, 20, "#b9b9c4", 0); p.rect(6, 6, 90, 78, 20, "white", 0); asset("Textures/UI/Button.png", png(p.done()))
     for n, c in (("Star", MUSTARD), ("StarOff", "#54436a")): p = Pen(64, 64); p.poly(star_pts(32, 34, 27, .54), c, 5); asset(f"Textures/UI/{n}.png", png(p.done()))
     p = Pen(48, 64); p.rect(12, 14, 36, 54, 6, "#ffcf55", 5); p.rect(8, 50, 40, 60, 3, "#8a5a34", 4); p.rect(14, 5, 34, 15, 3, "#8a5a34", 4); asset("Textures/UI/Lamp.png", png(p.done()))
+    for n, on in (("SoundOn", True), ("SoundOff", False)):
+        p = Pen(64, 64); p.poly([(8, 24), (20, 24), (34, 11), (34, 53), (20, 40), (8, 40)], "white", 4)
+        if on: [p.line([(32 + r * math.cos(a), 32 + r * math.sin(a)) for a in np.linspace(-.75, .75, 9)], "white", 5) for r in (13, 23)]
+        else: p.line([(42, 24), (57, 40)], "#ff9a86", 6); p.line([(57, 24), (42, 40)], "#ff9a86", 6)
+        asset(f"Textures/UI/{n}.png", png(p.done()))
+    y, x = np.mgrid[-1:1:96j, -1:1:96j]; d = np.hypot(x, y); a = np.clip((1 - np.abs(d - .84) / .12), 0, 1) * .9 + (d < .84) * .14 + np.clip(1 - np.hypot(x + .38, y + .40) / .2, 0, 1) * .9
+    asset("Textures/UI/Bubble.png", png(Image.fromarray(np.dstack([np.full((96, 96, 3), 255), np.clip(a, 0, 1) * 255]).astype("uint8"))))
     y, x = np.mgrid[-1:1:128j, -1:1:128j]; a = np.clip(1 - np.hypot(x, y), 0, 1) ** 1.6; asset("Textures/UI/Glow.png", png(Image.fromarray(np.dstack([np.full((128, 128, 3), 255), a * 255]).astype("uint8"))))
     print("art ok")
 

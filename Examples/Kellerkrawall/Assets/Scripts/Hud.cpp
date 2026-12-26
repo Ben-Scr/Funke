@@ -44,6 +44,8 @@ namespace Keller {
 		r.AnchoredPosition = pos; r.LocalScale = Vec2(std::max(0.001f, scale), std::max(0.001f, scale)); r.LocalRotation = rot;
 	}
 
+	void Hud::SetImage(Entity e, uint64_t tex) { auto& img = e.GetComponent<ImageComponent>(); if (img.TextureAssetId == UUID(tex)) return; img.TextureAssetId = UUID(tex); img.TextureHandle = TextureManager::LoadTextureByUUID(tex, Filter::Bilinear); }
+
 	Hud::Btn Hud::MakeButton(const std::string& text, int id, const Vec2& anchor, const Vec2& size, uint32_t colour, float font, int order) {
 		Btn b; b.Id = id;
 		b.Root = Img(Entity::Null, Tex::Button, anchor, { 0, 0 }, size, order, Hex(colour), 30, 0.7f);
@@ -59,6 +61,7 @@ namespace Keller {
 		for (int i = 0; i < 3; ++i) {
 			auto& p = m_Players[i];
 			p.Root = Rect(Entity::Null, k_Top, { -298.0f + 298 * i, 200 }, { 288, 112 });
+			p.Edge = Img(p.Root, Tex::Panel, k_Mid, { 0, 0 }, { 300, 124 }, 9, Hex(k_Mustard, 0), 20, 1);
 			p.Frame = Img(p.Root, Tex::Panel, k_Mid, { 0, 0 }, { 288, 112 }, 10, Hex(k_Plum), 20, 1);
 			p.Face = Img(p.Root, Tex::Pola, k_Mid, { -92, 4 }, { 104, 104 }, 12, Hex(0xffffff));
 			p.Name = Txt(p.Root, "", k_Mid, { 48, 30 }, { 180, 30 }, 25, 13, Hex(k_Cream), TextAlignment::Left);
@@ -89,7 +92,10 @@ namespace Keller {
 			c.Root.AddComponent<InteractableComponent>(); c.Label = Entity::Null; c.Root.SetEnabled(false);
 		}
 		m_Speed = MakeButton("1x", Ui::Speed, { 0, 0 }, { 84, 70 }, k_Plum, 27, 44);
-		m_Mute = MakeButton("Ton", Ui::Mute, { 1, 0 }, { 84, 70 }, k_Plum, 24, 44);
+		m_Mute = MakeButton("", Ui::Mute, { 1, 0 }, { 84, 70 }, k_Plum, 24, 44);
+		m_SoundIcon = Img(m_Mute.Root, Tex::SoundOn, k_Mid, { 0, 4 }, { 46, 46 }, 45, Hex(0xffffff));
+		m_Leave = MakeButton("Raus", Ui::Leave, { 0, 0 }, { 118, 70 }, k_Plum, 24, 44);
+		m_Vs = Txt(Entity::Null, "VS", k_Top, { 0, -318 }, { 300, 160 }, 120, 23, Hex(k_Mustard)); { auto& t = m_Vs.GetComponent<TextRendererComponent>(); t.OutlineWidth = 5; t.OutlineColor = Hex(k_Ink); } m_Vs.SetEnabled(false);
 		m_TimerBack = Img(Entity::Null, Tex::Panel, k_Bottom, { 0, 350 }, { 420, 26 }, 40, Hex(k_Ink, 0.9f), 20, 0.5f);
 		m_TimerFill = Img(m_TimerBack, Tex::Panel, k_Mid, { 0, 0 }, { 410, 16 }, 41, Hex(k_Mustard), 20, 0.35f);
 		m_TimerBack.SetEnabled(false);
@@ -121,9 +127,11 @@ namespace Keller {
 		return Vec2((out.x / size.x - 0.5f) * m_View.x, (0.5f - out.y / size.y) * m_View.y);
 	}
 
-	void Hud::SetPlayer(int i, const std::string& name, uint64_t portrait, uint32_t) {
-		auto& p = m_Players[i];
+	void Hud::SetPlayer(int i, const std::string& name, uint64_t portrait, bool mine) {
+		auto& p = m_Players[i]; p.Mine = mine;
 		SetText(p.Name, name);
+		int glyphs = 0; for (char c : name) glyphs += (c & 0xC0) != 0x80;
+		p.Name.GetComponent<TextRendererComponent>().FontSize = std::min(25.0f, 315.0f / std::max(1, glyphs));
 		auto& img = p.Face.GetComponent<ImageComponent>(); img.TextureAssetId = UUID(portrait); img.TextureHandle = TextureManager::LoadTextureByUUID(portrait, Filter::Bilinear);
 		p.Fame = -1;
 	}
@@ -181,12 +189,12 @@ namespace Keller {
 	void Hud::FlyCard(int card, const Vec3& from, const Vec3& to, float hold) {
 		Flyer* f = &m_Flyers[0];
 		for (auto& other : m_Flyers) if (other.Age > f->Age) f = &other;
-		f->From = from; f->To = to; f->Age = 0; f->Hold = hold;
-		auto& img = f->Root.GetComponent<ImageComponent>(); const uint64_t id = card < 0 ? CardTex::Back : k_Cards[card].Texture;
-		img.TextureAssetId = UUID(id); img.TextureHandle = TextureManager::LoadTextureByUUID(id, Filter::Bilinear);
+		// Cards arrive face down and turn over in the middle of the screen; a rival's secret stays one.
+		f->From = from; f->To = to; f->Age = 0; f->Hold = hold; f->Card = card; f->Open = false; SetImage(f->Root, CardTex::Back);
 	}
 	void Hud::SetSpeed(bool fast) { SetText(m_Speed.Label, fast ? "2x" : "1x"); }
-	void Hud::SetMuted(bool muted) { SetText(m_Mute.Label, muted ? "Stumm" : "Ton"); }
+	void Hud::SetMuted(bool muted) { SetImage(m_SoundIcon, muted ? Tex::SoundOff : Tex::SoundOn); }
+	void Hud::SetLeave(bool on, bool armed) { m_LeaveOn = on; SetText(m_Leave.Label, armed ? "Echt?" : "Raus"); auto& c = m_Leave.Root.GetComponent<ImageComponent>().Color; const float a = c.a; c = Hex(armed ? 0xe2533a : k_Plum); c.a = a; }
 
 	void Hud::Update(float dt) {
 		m_Clock += dt; m_Clicked = 0;
@@ -216,6 +224,7 @@ namespace Keller {
 			Place(p.Root, { -298.0f + 298 * i, 80.0f - 148 * p.Slide }, 1.0f + (active ? 0.03f : 0.0f) + 0.12f * std::sin(p.Pop * k_Pi));
 			auto& c = p.Frame.GetComponent<ImageComponent>().Color; const Color want = active ? Hex(0x8a4fae) : Hex(k_Plum);
 			c.r = Damp(c.r, want.r, 8, dt); c.g = Damp(c.g, want.g, 8, dt); c.b = Damp(c.b, want.b, 8, dt);
+			{ auto& e = p.Edge.GetComponent<ImageComponent>().Color; e = active ? Hex(k_Mustard) : Hex(0x7de0d3); e.a = active ? 0.75f + 0.25f * Sin(m_Clock * 0.8f) : p.Mine ? 0.8f : 0.0f; }
 			Place(p.Face, { -92, 4 + (active ? 5 * std::abs(Sin(m_Clock * 0.8f)) : 0.0f) }, 1, active ? 0.05f * Sin(m_Clock * 0.8f) : 0.0f);
 		}
 		m_BannerShow = Damp(m_BannerShow, m_BannerOn ? 1.0f : 0.0f, 14, dt); m_BannerPop = std::min(1.0f, m_BannerPop + dt * 3.4f);
@@ -235,7 +244,10 @@ namespace Keller {
 			SetText(m_FightTotal[i], std::to_string(std::max(0, m_Shown[i]))); SetText(m_FightName[i], m_Fighters[i].Name); SetText(m_FightDetail[i], m_Fighters[i].Detail);
 			Place(m_FightTotal[i], { 0, 4 }, 1.0f + 0.28f * std::sin(m_FightPop[i] * k_Pi));
 		}
-		for (int i = 0; i < 3; ++i) button(m_Doors[i], m_DoorsOn, Project(m_DoorAt[i]) + Vec2(0, 5 * Sin(m_Clock * 0.6f + i * 0.33f)), portrait ? 1.12f : 1.0f);
+		// "VS" slams in between the two fighters and leaves again.
+		m_VsAge += dt; const bool versus = m_VsAge < 1.15f; Show(m_Vs, versus);
+		if (versus) { const float in = Smooth(0.12f, 0.34f, m_VsAge), out = Smooth(0.85f, 1.15f, m_VsAge); Place(m_Vs, { 0, -430 }, in <= 0 ? 0 : (2.6f - 1.6f * in + 0.10f * Sin(m_VsAge * 5) * std::exp(-6 * std::max(0.0f, m_VsAge - 0.34f))) * (1 - out), -0.10f + 0.5f * (1 - in)); m_Vs.GetComponent<TextRendererComponent>().Color.a = in * (1 - out); }
+		for (int i = 0; i < 3; ++i) { Vec2 at = Project(m_DoorAt[i]) + Vec2(0, 5 * Sin(m_Clock * 0.6f + i * 0.33f)); at.x = std::clamp(at.x, -m_View.x * 0.5f + 118, m_View.x * 0.5f - 118); button(m_Doors[i], m_DoorsOn, at, portrait ? 1.12f : 1.0f); }
 
 		// The hand: a fan that lifts the hovered card.
 		m_HandShow = Damp(m_HandShow, m_HandOn ? 1.0f : 0.0f, 9, dt);
@@ -249,17 +261,18 @@ namespace Keller {
 			const bool playable = m_Playable >> i & 1;
 			const float k = i - (count - 1) * 0.5f;
 			c.Hover = Damp(c.Hover, hovered == i ? 1.0f : 0.0f, 16, dt);
-			const Vec2 want{ k * spread + (hovered >= 0 && hovered != i ? (i < hovered ? -14.0f : 14.0f) : 0.0f), (portrait ? 178.0f : 92.0f) - k * k * 5.0f + (playable ? 14 + 5 * Sin(m_Clock * 0.7f + i * 0.15f) : -12.0f) + (portrait ? 74 : 54) * c.Hover - 420 * (1 - m_HandShow) };
+			const Vec2 want{ k * spread + (hovered >= 0 && hovered != i ? (i < hovered ? -14.0f : 14.0f) : 0.0f), (portrait ? 236.0f : 92.0f) - k * k * 5.0f + (playable ? 14 + 5 * Sin(m_Clock * 0.7f + i * 0.15f) : -12.0f) + (portrait ? 74 : 54) * c.Hover - 420 * (1 - m_HandShow) };
 			c.Pos.x = Damp(c.Pos.x, want.x, 13, dt); c.Pos.y = Damp(c.Pos.y, want.y, 13, dt);
 			Place(c.Root, c.Pos, cardScale * (1 + (portrait ? 0.34f : 0.24f) * c.Hover), -k * 0.055f * (1 - c.Hover));
 			auto& img = c.Root.GetComponent<ImageComponent>(); img.SortingOrder = static_cast<int16_t>(30 + i + (hovered == i ? 12 : 0));
 			const float lit = playable || m_Playable == 0 ? 1.0f : 0.48f; img.Color.r = Damp(img.Color.r, lit, 10, dt); img.Color.g = img.Color.r; img.Color.b = img.Color.r;
 			if (playable && c.Root.GetComponent<InteractableComponent>().IsClicked) m_Clicked = c.Id;
 		}
-		const float actionY = m_TitleOn ? (portrait ? 300.0f : 84.0f) : !m_HandOn ? (portrait ? 330.0f : 70.0f) : portrait ? 400.0f : 290.0f;
-		for (auto& a : m_Actions) button(a, a.On, { m_TitleOn && !portrait ? 440.0f : a.Pos.x, actionY }, portrait ? 1.05f : 1.0f);
+		const float actionY = m_TitleOn ? (portrait ? 300.0f : 84.0f) : !m_HandOn ? (portrait ? 330.0f : 70.0f) : portrait ? 458.0f : 290.0f;
+		const bool stacked = m_TitleOn && !portrait && m_Actions[1].On;
+		for (int i = 0; i < 3; ++i) { auto& a = m_Actions[i]; button(a, a.On, stacked ? Vec2(430, i ? 40.0f : 116.0f) : Vec2(m_TitleOn && !portrait ? 440.0f : a.Pos.x, actionY), portrait ? 1.05f : stacked ? 0.84f : 1.0f); }
 		const float pad = 58;
-		button(m_Speed, m_PlayersOn, { pad, 54 }); button(m_Mute, true, { -pad, 54 });
+		button(m_Speed, m_PlayersOn, { pad, 54 }); button(m_Mute, true, { -pad, 54 }); button(m_Leave, m_LeaveOn, { pad + 112, 54 });
 		const bool timed = m_Timer > 0; Show(m_TimerBack, timed);
 		if (timed) { Place(m_TimerBack, { 0, actionY + 66 }, 1); auto& r = m_TimerFill.GetComponent<RectTransform2DComponent>(); r.SizeDelta.x = std::max(16.0f, 410 * m_Timer); }
 
@@ -279,6 +292,9 @@ namespace Keller {
 			const float in = Smooth(0, 0.38f, f.Age), out = Smooth(0.38f + f.Hold, total, f.Age); const Vec2 mid{ 0, portrait ? -40.0f : -30.0f };
 			const Vec2 a = Project(f.From), b = Project(f.To); const Vec2 p = glm::mix(glm::mix(a, mid, in), b, out * out);
 			Place(f.Root, p + Vec2(0, 90 * in * (1 - in) * 4), (0.12f + 0.98f * in) * (1 - 0.90f * out), 0.5f * (1 - in) + 0.7f * out + 0.03f * Sin(f.Age));
+			const float turn = f.Card < 0 ? 0.0f : Smooth(0.20f, 0.52f, f.Age);
+			if (turn > 0.5f && !f.Open) { f.Open = true; SetImage(f.Root, k_Cards[f.Card].Texture); }
+			f.Root.GetComponent<RectTransform2DComponent>().LocalScale.x *= std::max(0.03f, std::abs(std::cos(turn * k_Pi)));
 		}
 
 		m_TitleShow = Damp(m_TitleShow, m_TitleOn ? 1.0f : 0.0f, 7, dt);
@@ -302,6 +318,7 @@ namespace Keller {
 				else if (m_Playable >> i & 1) m_Clicked = Ui::Card + i;
 			}
 			if (Input::GetKeyDown(KeyCode::Space) && m_Actions[0].On) m_Clicked = Ui::Action;
+			if (Input::GetKeyDown(KeyCode::Enter) && m_Actions[1].On) m_Clicked = Ui::Action + 1;
 		}
 	}
 }

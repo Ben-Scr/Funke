@@ -1,7 +1,10 @@
 {
   "type": "Material",
   "version": 1,
-  "lit": true,
-  "roughness": 0.32,
-  "metallic": 0
+  "shader": "964455487942777913",
+  "properties": {
+    "rough": 0.32,
+    "rim": 0.6,
+    "shine": 0.5
+  }
 }

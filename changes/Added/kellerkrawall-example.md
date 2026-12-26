@@ -1,1 +1,1 @@
-- Example game `Examples/Kellerkrawall`: a 3D dungeon card game in native C++ scripts with procedurally animated heroes and monsters, generated art and sound, and a web export script.
+- Example game `Examples/Kellerkrawall`: a 3D dungeon card game in native C++ scripts with procedurally animated heroes and monsters, custom WGSL shaders, generated art and sound, and a web export script. Up to three people play together in rooms, in the local network through the included C# server.
