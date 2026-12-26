@@ -1067,6 +1067,9 @@ TEST_CASE("Stored node matrices are found for the same model and pose only") {
 	moved = pose;
 	moved.Blend[0].Time = 0.5f;
 	CHECK_FALSE(SkeletalAnimation::FindNodeMatrices(model, moved, found));
+	moved = pose;
+	moved.Time = -0.0f;
+	CHECK(SkeletalAnimation::FindNodeMatrices(model, moved, found));
 
 	// A crowd in step: the same clips at the same time, only a layer is mixed differently. Each keeps its own slot.
 	int kept = 0;

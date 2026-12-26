@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <mutex>
@@ -653,11 +654,17 @@ namespace Funke {
 
 				StoredPose& SlotOf(const SkinnedMeshData* data, const SkeletalPoseRequest& request) {
 					size_t hash = std::hash<const void*>{}(data);
-					auto add = [&](size_t value) { hash = (hash ^ value) * 0x9e3779b1u; hash ^= hash >> 15; };
+					auto add = [&](size_t value) { hash = (hash ^ (hash >> 15) ^ value) * 0x9e3779b1u; };
+					// Some standard libraries hash floats by their raw bits. Mix the exponent and
+					// mantissa into the slot index even when only the last blend weight changes.
+					auto addFloat = [&](float value) {
+						const uint32_t bits = value == 0.0f ? 0u : std::bit_cast<uint32_t>(value);
+						add(std::rotl(bits * 0x9e3779b1u, 8));
+					};
 					auto addSample = [&](int clip, float time, float weight) {
 						add(static_cast<size_t>(clip));
-						add(std::hash<float>{}(time));
-						add(std::hash<float>{}(weight));
+						addFloat(time);
+						addFloat(weight);
 					};
 					addSample(request.Clip, request.Time, request.Fade);
 					for (size_t i = 0; i < std::min<size_t>(request.BlendCount, request.Blend.size()); ++i) {
@@ -666,7 +673,7 @@ namespace Funke {
 					for (size_t l = 0; l < std::min<size_t>(request.LayerCount, request.Layers.size()); ++l) {
 						const SkeletalLayerRequest& layer = request.Layers[l];
 						add(std::hash<const void*>{}(layer.NodeMask.get()));
-						add(std::hash<float>{}(layer.Weight));
+						addFloat(layer.Weight);
 						// All of them: a crowd in step often differs only in how one layer is mixed.
 						for (size_t i = 0; i < std::min<size_t>(layer.BlendCount, layer.Blend.size()); ++i) {
 							addSample(layer.Blend[i].Clip, layer.Blend[i].Time, layer.Blend[i].Weight);
