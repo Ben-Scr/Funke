@@ -276,8 +276,8 @@ target_link_directories(${PROJECT_NAME} PRIVATE
     target_compile_options(${PROJECT_NAME} PRIVATE /utf-8 /MP${FUNKE_NATIVE_COMPILE_JOBS})
     set_property(TARGET ${PROJECT_NAME} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL"))");
 			output += R"(
-if(APPLE)
-    # Keep inline registries and factories local to each dylib during hot reload.
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Keep registries, factories and cached script names local to each library during hot reload.
     set_target_properties(${PROJECT_NAME} PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
 endif()
 
