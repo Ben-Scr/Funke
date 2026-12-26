@@ -19,7 +19,7 @@ public sealed class TitleView : ScreenView
         void Way(string name, string label, Action go, uint color = Look.Button) { Button(band, name, label, new At(56f, y, 440f, 44f), go, color); y += 58f; }
         if (m_Sure) { Text(band, "title/sure", "THE SAVED GAME WILL BE GONE.", 16f, Look.Soft, new At(56f, y, 460f, 16f)); y += 34f; Way("yes", "START OVER", () => m_Play(false)); Way("no", "KEEP IT", () => Back(), Look.Orange); return; }
         if (m_Saved is { } f) { Way("go", "CONTINUE", () => m_Play(true), Look.Orange); Text(band, "title/save", $"{f.Place}, {MoneyView.Of(f.Cash)}, {Span(f.Played)}", 16f, Look.Soft, new At(56f, y - 2f, 460f, 16f)); y += 34f; }
-        Way("new", "NEW GAME", () => { if (m_Saved == null) m_Play(false); else { m_Sure = true; Redraw(); Focus("no"); } }, m_Saved == null ? Look.Orange : Look.Button); Way("options", "OPTIONS", () => Screens.Current?.ShowOptions()); Way("quit", "QUIT", Application.Quit);
+        Way("new", "NEW GAME", () => { if (m_Saved == null) m_Play(false); else { m_Sure = true; Redraw(); Focus("no"); } }, m_Saved == null ? Look.Orange : Look.Button); Way("party", "PLAY TOGETHER", () => Screens.Current?.ShowParty()); Way("options", "OPTIONS", () => Screens.Current?.ShowOptions()); Way("quit", "QUIT", Application.Quit);
     }
     private static string Span(float s) => s < 3600f ? $"{(int)(s / 60f)} MIN" : $"{(int)(s / 3600f)} H {(int)(s / 60f) % 60} MIN";
     /// <summary>Half a sun that goes down behind stripes.</summary>

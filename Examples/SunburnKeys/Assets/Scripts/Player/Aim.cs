@@ -16,6 +16,13 @@ public static class Aim
         foreach (CarBody c in CarBody.All) if (c != own && c.Entity.IsEnabled) { Vector3 p = view.FromScreen(at, c.Position.Y + 0.85f); if (c.Distance(p) < 0.4f) return p; }
         return best;
     }
+    /// <summary>For a thumb: the nearest person who is not hidden. front: how far in front, 1 is straight ahead and -1 anywhere.</summary>
+    public static Vector3? Nearest(Vector3 from, Vector3 way, float front, PersonHealth? self)
+    {
+        Vector3? best = null; float near = 16f;
+        foreach (PersonHealth h in PersonHealth.All) if (h != self && !h.Dead && h.Entity.IsEnabled) { Vector3 p = h.Position + new Vector3(0f, k_Chest, 0f), d = p - from; d.Y = 0f; float l = d.Length(); if (l > 0.3f && l < near && Vector3.Dot(d / l, way) > front && !Steer.Blocked(from, p)) { near = l; best = p; } }
+        return best;
+    }
     /// <summary>For the stick: whoever stands closest to this direction.</summary>
     public static Vector3 Along(Vector3 from, Vector3 way, float far, PersonHealth? self, CarBody? own)
     {

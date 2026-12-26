@@ -29,11 +29,10 @@ public class CameraFollow : EntityScript
     [ResetOnPlay] private static void Forget() { Current = null; Wide = 1f; }
     public override void OnAwake() => Current = this;
 
-    /// <summary>opening: radius of the hole in walls that hide the target; above: height over it where the hole begins.</summary>
-    public void Follow(Entity target, float opening, float above, bool cut = false)
+    public void Follow(Entity target, bool cut = false)
     {
         Vector3 to = target.Transform3D!.WorldPosition; if ((to - At).Length() > 40f) m_Fresh = 0.8f; m_Rest = cut ? Vector3.Zero : m_Rest + At - to; if (cut) { m_Lead = Vector3.Zero; m_Up = Mathf.Max(0f, to.Y - 0.5f); }
-        m_Target = target; At = to; Velocity = Vector3.Zero; if (View != null) { View.Opening = opening; View.OpenAbove = above; }
+        m_Target = target; At = to; Velocity = Vector3.Zero;
     }
     /// <summary>strength: 1 moves the picture by about eight texels.</summary>
     public void Bump(float strength) => m_Shake = Mathf.Clamp(Mathf.Max(m_Shake, strength), 0f, 2.5f);

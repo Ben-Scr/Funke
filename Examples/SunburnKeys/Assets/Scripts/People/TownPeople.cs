@@ -34,7 +34,7 @@ public class TownPeople : EntityScript
 
     public override void OnAwake()
     {
-        Current = this; Alarm.Raised += Hear;
+        Current = this; Alarm.Raised += Hear; if (Pad.Phone) { Count = 26; Walkers = 64; }
         foreach (List<WardrobeData> all in new[] { Wardrobes, Uniforms }) foreach (WardrobeData w in all) foreach (List<Mesh> part in new[] { w.Heads, w.Hats, w.Tops, w.Legs, w.Feet }) foreach (Mesh m in part) if (!m_Clothes.Contains(m)) m_Clothes.Add(m);
     }
     public override void OnDestroy() { Alarm.Raised -= Hear; if (Current == this) Current = null; }

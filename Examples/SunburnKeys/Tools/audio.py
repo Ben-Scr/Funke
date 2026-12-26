@@ -59,6 +59,12 @@ def rides():
     t = t_(.2); takes("Mount", fade(crunch(1.2 * np.sin(TAU * np.cumsum(150 * np.exp(-t * 26) + 62) / SR) * np.exp(-t * 28) + .5 * lp(noise(.2), 1400) * np.exp(-t * 36) + .22 * pulse(520 + 260 * t / .2, len(t), .3) * np.exp(-((t - .09) * 40) ** 2))), .5)
     t = t_(.62); crank = t < .22; f = np.where(crank, 84 + 14 * np.sign(np.sin(TAU * 17 * t)), 96 + 260 * np.exp(-np.maximum(t - .22, 0) * 7)); save("BikeStart", fade(lp(crunch(pulse(f, len(t), .35) * np.where(crank, .55 + .45 * np.sign(np.sin(TAU * 17 * t)), 1.) + .25 * noise(.62) * ~crank), 3000), .01, .16), .5)
     t = t_(1.9); f = 70 + 420 * (t / 1.9) ** 1.6; beat = .5 + .5 * np.sign(np.sin(TAU * np.cumsum(2 + 10 * t / 1.9) / SR)); save("RotorStart", fade(crunch(.35 * lp(pulse(f, len(t), .3), 2600) * (.3 + .7 * t / 1.9) + 1.3 * lp(noise(1.9), 480) * beat * (t / 1.9), 11025), .05, .4), .5)
+def weather():
+    """Rain on roofs and leaves, and thunder in three takes. It has a noise of its own, so nothing else changes."""
+    own = np.random.default_rng(23); n = own.standard_normal(int(6.5 * SR)); t = t_(6.5); x = .55 * bp(n, 700, 6500) + .5 * lp(n, 420)
+    for at, f, v in zip(own.uniform(0, 6.4, 420), own.uniform(1500, 5200, 420), own.uniform(.4, 1.6, 420)): i = int(at * SR); k = min(int(.02 * SR), len(x) - i); d = np.arange(k) / SR; x[i:i + k] += v * np.sin(TAU * f * d) * np.exp(-d * 260)
+    save("RainLoop", seamless(crunch(x, 22050), .5), .5)
+    for k, (s, near) in enumerate(((3.4, 1.), (4.2, .35), (3.8, .6))): t = t_(s); n = own.standard_normal(len(t)); roll = np.interp(t, np.linspace(0, s, 14), own.uniform(.25, 1., 14)) * np.exp(-t * 1.05) * np.clip(t * 30, 0, 1); save(f"Thunder{k + 1}", fade(crunch(lp(n, 130) * 5 * roll + near * bp(n, 180, 2400) * np.exp(-t * 9) * np.clip(t * 200, 0, 1), 11025), .004, .4), .75)
 def effects():
     # one second of a motor: evenly or unevenly spaced firings that ring in the exhaust. Everything wraps around, so the loop has no seam
     def motor(name, firings, rings, uneven, clatter, drive, peak=.5):
@@ -104,5 +110,5 @@ def effects():
     # bikes, boats, aircraft. New sounds go to the end: what comes before keeps its noise
     motor("EngineBikeLoop", 88, ((132, 1, 60), (298, 1, 72), (640, .7, 95), (1320, .42, 120)), (0, .24), .06, 2.7, .46); motor("EngineScooterLoop", 70, ((310, 1, 110), (705, .8, 125), (1480, .5, 150)), (0, .04), .2, 1.6, .36)
     motor("EngineBoatLoop", 42, ((58, 1.1, 36), (122, 1, 50), (262, .5, 70), (540, .28, 90)), (0, .1, -.05), .14, 2.2, .5); motor("EngineDieselLoop", 34, ((52, 1, 40), (118, .9, 55), (300, .6, 80), (900, .35, 130)), (0,), .5, 2.0, .5); motor("PropellerLoop", 72, ((88, 1, 48), (198, 1, 60), (420, .55, 80), (900, .3, 110)), (0, .06), .22, 2.5, .5)
-    rides()
-if __name__ == "__main__": effects()
+    rides(); weather()
+if __name__ == "__main__": weather() if "--weather" in sys.argv else effects()

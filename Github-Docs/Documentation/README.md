@@ -12,7 +12,7 @@ These guides follow the engine source in this checkout. Use the matching Git tag
 | Work on a scene | [Editor panels and shortcuts](Editor/Editor.md), [viewport rendering controls](Editor/View-Rendering.md), [interface icons](Editor/Interface-Icons.md), [Funke Editor (C++ shell on Funke.UI, in development)](Editor/UI-Editor.md) |
 | Save changes and recover work | [Scene, asset and prefab history](Editor/Editor-State-Ownership.md), [prefab variants and overrides](Editor/Prefab-Variants.md) |
 | Work from a terminal or an AI agent | [CLI commands](Editor/Command-Line.md), [control an open Editor](Editor/Editor-Bridge.md), [MCP server for AI agents](Editor/MCP-Server.md) |
-| Export a game | [Build and ship](Editor/Building-and-Shipping.md), [validate assets before export](Editor/Build-Asset-Validation.md), [Android, iOS and Web packages](Editor/Platform-Packages.md) |
+| Export a game | [Build and ship](Editor/Building-and-Shipping.md), [validate assets before export](Editor/Build-Asset-Validation.md), [Android, iOS and Web packages](Editor/Platform-Packages.md), [Sunburn Keys on the web](Editor/Sunburn-Keys-Web.md) |
 | Diagnose a running game | [Test builds, console and scripted runs](Editor/Testing.md), [debug statistics](Engine-Core/Debug-Statistics.md) |
 
 ## Engine Core

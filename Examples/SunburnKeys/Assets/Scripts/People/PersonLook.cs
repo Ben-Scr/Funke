@@ -23,10 +23,13 @@ public class PersonLook : EntityScript
     /// <summary>Shows a clip instead of standing, walking and running. once: it stops at its last picture.</summary>
     public void Act(string clip, bool once = false) { if (m_Act != clip) m_Time = 0f; m_Act = clip; m_Once = once; }
     public void Done() => m_Act = "";
+    /// <summary>What is shown right now, for the others in a room, and every strike with its seconds.</summary>
+    public string Acts => m_Act; public bool ActsOnce => m_Once; public string Holds => m_Hold;
+    public event Action<string, float>? Struck;
     /// <summary>Head and top show this while the legs walk. Nothing: they walk along.</summary>
     public void Hold(string clip) => m_Hold = clip;
     /// <summary>The same once, on top of everything: a punch, a shot. seconds: stretches it to this time.</summary>
-    public void Strike(string clip, float seconds = 0f) { m_Strike = clip; m_StrikeTime = 0f; m_StrikePace = seconds > 0f ? Seconds(clip) / seconds : 1f; }
+    public void Strike(string clip, float seconds = 0f) { m_Strike = clip; m_StrikeTime = 0f; m_StrikePace = seconds > 0f ? Seconds(clip) / seconds : 1f; Struck?.Invoke(clip, seconds); }
     public float Seconds(string clip) => Parts.Count > 0 ? Mathf.Max(Parts[0].GetClipLength(clip), 0.05f) : 0.3f;
     private string m_Clip = "", m_Act = "", m_Hold = "", m_Strike = "";
     private float m_StrikeTime, m_StrikePace = 1f;

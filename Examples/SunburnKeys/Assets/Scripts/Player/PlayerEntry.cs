@@ -30,7 +30,7 @@ public class PlayerEntry : EntityScript
     public override void OnUpdate()
     {
         if (Into is not { } car || Player is not { Person: { } person, Look: { } look }) return;
-        bool moves = Keys.Axis(KeyCode.D, KeyCode.Right, KeyCode.A, KeyCode.Left) != 0f || Keys.Axis(KeyCode.W, KeyCode.Up, KeyCode.S, KeyCode.Down) != 0f;
+        bool moves = Keys.Axis(KeyCode.D, KeyCode.Right, KeyCode.A, KeyCode.Left) != 0f || Keys.Axis(KeyCode.W, KeyCode.Up, KeyCode.S, KeyCode.Down) != 0f || Pad.Stick != Vector2.Zero;
         if (Player.Fall is { IsDown: true } || car.Distance(person.Transform3D!.Position) > Player.Reach + 1.2f || How == Entry.Locked && moves && Player.HasControl && m_Time > 0.15f) { Stop(); return; }
         m_Time += Time.DeltaTime; Vector3 way = car.Position - person.Transform3D.Position; way.Y = 0f; person.Wish = Vector3.Zero;
         if (How == Entry.Locked)

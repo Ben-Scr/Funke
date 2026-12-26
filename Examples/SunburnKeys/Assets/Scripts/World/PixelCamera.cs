@@ -11,28 +11,29 @@ public class PixelCamera : EntityScript
     public Camera3D? View;
     public Entity? Picture;
     public Material? Look;
-    [ToolTip("The material of buildings and props. It opens where something hides the player.")] public Material? Solid;
+    [ToolTip("The materials of all models. They get wet, and they fade where they hide the player.")] public List<Material> Surfaces = new();
     [ToolTip("Materials that draw a pattern texel by texel and have to know how large one is.")] public List<Material> Patterns = new();
     [Header("Picture")]
     [ToolTip("Metres that one texel covers from west to east.")] public float Texel = 0.075f;
     [ToolTip("About how many texels fit on the screen from top to bottom.")] public int Lines = 480;
+    [ToolTip("The same on a touchscreen, which is small: everything becomes larger, the buttons too.")] public int TouchLines = 380;
     [ToolTip("How far the camera looks down, in degrees. At 41.81 a street climbs two texels for every three to the side, which gives even steps.")] public float Pitch = 41.81f;
     [ToolTip("45 looks from the south-east corner, so streets run diagonally.")] public float Yaw = 45f;
     public float Distance = 75f;
 
     /// <summary>The point on the ground in the middle of the screen. CameraFollow sets it.</summary>
     public Vector3 Focus { get; set; }
-    /// <summary>What has to stay visible behind buildings, the radius of the opening for it, and how high above it things start to open.</summary>
+    /// <summary>What has to stay visible behind buildings, see Veils.</summary>
     public Vector3 Subject { get; set; }
-    public float Opening { get; set; } = 2.6f;
-    public float OpenAbove { get; set; } = 0.9f;
+    /// <summary>How far the clouds have drifted, in texels.</summary>
+    public float Wind { get; set; }
     /// <summary>Added to the focus for a moment, in metres.</summary>
     public Vector3 Shake { get; set; }
     /// <summary>Screen pixels per texel.</summary>
     public int PixelSize { get; private set; } = 3;
     public static PixelCamera? Current { get; private set; }
 
-    private float m_Told;
+    private float m_Told, m_Middle = float.NaN;
     private CameraTexture? m_Texture;
     private RectTransform? m_Rect;
     private Image? m_Image;
@@ -52,14 +53,14 @@ public class PixelCamera : EntityScript
     public Vector3 OnGround(Vector2 screen) { float a = Yaw * Mathf.Deg2Rad, c = MathF.Cos(a), s = MathF.Sin(a); return new Vector3(screen.X * c - screen.Y * s, 0f, -screen.Y * c - screen.X * s); }
     [ResetOnPlay] private static void Forget() => Current = null;
 
-    public override void OnAwake() { Current = this; m_Rect = Picture?.GetComponent<RectTransform>(); m_Image = Picture?.GetComponent<Image>(); }
+    public override void OnAwake() { Current = this; if (Pad.Phone) RenderSettings.ShadowQuality = ShadowQualityLevel.Medium; m_Rect = Picture?.GetComponent<RectTransform>(); m_Image = Picture?.GetComponent<Image>(); }
     public override void OnDestroy() { m_Texture?.Dispose(); if (Current == this) Current = null; }
 
     /// <summary>Puts the camera and the picture in place. CameraFollow calls it once a frame, after the focus is known.</summary>
     public void Apply()
     {
         if (View == null || Transform3D == null || m_Rect == null || m_Image == null) return;
-        int width = Math.Max(1, Application.ScreenWidth), height = Math.Max(1, Application.ScreenHeight), size = PixelSize = Math.Max(1, (int)MathF.Round(height / (float)Lines));
+        int width = Math.Max(1, Application.ScreenWidth), height = Math.Max(1, Application.ScreenHeight), size = PixelSize = Math.Max(1, (int)MathF.Round(height / (float)(Pad.On ? TouchLines : Lines)));
         int w = Even(width / size + 3), h = Even(height / size + 3);        // even, so the middle of the picture lies between two texels
         if (m_Texture == null) { m_Texture = View.RenderToTexture(w, h); m_Image.Texture = m_Texture.Texture; }
         else if (m_Texture.Width != w || m_Texture.Height != h) { m_Texture.Resize(w, h); m_Image.Texture = m_Texture.Texture; }        // resizing makes a new picture
@@ -68,10 +69,10 @@ public class PixelCamera : EntityScript
         View.Projection = CameraProjection.Orthographic; View.OrthographicSize = h * Texel * 0.5f; View.NearClip = 1f; View.FarClip = Distance * 2f;
         Quaternion q = Facing;
         Transform3D.LocalRotation = q; Transform3D.Position = FromGrid(new Vector2(x, z)) + q * new Vector3(0f, 0f, Distance);
-        if (m_Told != Texel) { m_Told = Texel; foreach (Material m in Patterns) m.SetFloat("texel", Texel); }
-        Look?.SetFloat("depthRange", View.FarClip - View.NearClip);
-        Vector3 toward = q * new Vector3(0f, 0f, 1f);
-        Solid?.SetVector("openAt", new Vector4(Subject.X, Subject.Y, Subject.Z, Opening)); Solid?.SetVector("openTo", new Vector4(toward.X, toward.Y, toward.Z, OpenAbove));
+        if (m_Told != Texel) { m_Told = Texel; foreach (Material m in Patterns) m.SetFloat("texel", Texel); Vector3 right = q * new Vector3(1f, 0f, 0f); foreach (Material m in Surfaces) m.SetVector("across", new Vector4(right.X, right.Y, right.Z, Texel)); }
+        if (m_Middle != x) { m_Middle = x; foreach (Material m in Surfaces) m.SetFloat("middle", x); }
+        Look?.SetFloat("depthRange", View.FarClip - View.NearClip); float pitch = Pitch * Mathf.Deg2Rad;
+        Look?.SetVector("place", new Vector4(x, z, Distance, Texel)); Look?.SetVector("tilt", new Vector4(MathF.Cos(pitch), MathF.Sin(pitch), Wind, 0f));
 
         float unit = Math.Min(width / 1920f, height / 1080f);              // the scale of the interface, see uiScaleMode Fit in project.json
         Vector2 shift = new(-MathF.Round((place.X - x) * size), MathF.Round((place.Y - z) * size));

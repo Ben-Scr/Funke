@@ -17,12 +17,13 @@ public class Rider : EntityScript
     public override void OnUpdate()
     {
         bool on = Car is { Driven: true }; if (on != m_On) { m_On = on; if (Doll != null) Doll.IsEnabled = on; m_Who = null; } if (!on) return;
-        object? who = Player.Current is { } p && p.Car == Car ? p : Traffic.Current?.Of(Car!); if (who != m_Who) { m_Who = who; Dress(who); }
+        object? who = Player.Current is { } p && p.Car == Car ? p : Car!.Guided ? Party.Driver(Car) : Traffic.Current?.Of(Car); if (who != m_Who) { m_Who = who; Dress(who); }
         foreach (SkinnedMeshRenderer s in Parts) { s.Speed = 0f; if (s.Clip != Clip) s.Play(Clip, 0f); s.Time = MathF.Floor(Time.ElapsedTime * Pictures) / Pictures % Mathf.Max(s.GetClipLength(Clip), 0.1f); }
     }
     private void Dress(object? who)
     {
         if (who is Player p) { if (p.Clothes is { } own) Clothes?.Wear(own.Now); }
+        else if (who is Friend f) Clothes?.Wear(f.Look);
         else if (who is TownCar c) Clothes?.Wear(Drivers.Of(c).Look);
     }
 }

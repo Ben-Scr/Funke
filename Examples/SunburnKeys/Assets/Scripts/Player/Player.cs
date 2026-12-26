@@ -40,26 +40,26 @@ public class Player : EntityScript
     public override void OnDestroy() { if (Current == this) Current = null; }
     public override void OnStart() => Watch(true);
     /// <summary>The camera follows the car or the person.</summary>
-    private void Watch(bool cut = false) { if (Car != null) View?.Follow(Car.Entity, 3.8f, 1.6f, cut); else if (Person != null) View?.Follow(Person.Entity, 2.6f, 0.9f, cut); }
+    private void Watch(bool cut = false) { if (Car != null) View?.Follow(Car.Entity, cut); else if (Person != null) View?.Follow(Person.Entity, cut); }
 
     public override void OnUpdate()
     {
         if (Person == null || !OnFoot && Car == null || Health is { Dead: true }) return;
         bool up = Fall is not { IsDown: true }; Spot = up && HasControl ? Usable.Near(this) : null; Near = Car == null && up ? Nearest(Position) : null;
-        if (!HasControl || !(Input.GetKeyDown(KeyCode.E) || Input.GetGamepadButtonDown(GamepadButton.Y))) return;
+        if (!HasControl || !(Input.GetKeyDown(KeyCode.E) || Input.GetGamepadButtonDown(GamepadButton.Y) || Pad.Pressed(PadKey.Use))) return;
         if (Spot != null) Spot.Use(); else if (Car != null) GetOut(); else if (Near != null) Entry?.Begin(Near);
     }
     private CarBody? Nearest(Vector3 at)
     {
         CarBody? best = null; float reach = Reach;
-        foreach (CarBody c in CarBody.All) if (c.Entity.IsEnabled && c.Damage is not { Wrecked: true } && PoliceBoats.Current?.Is(c) != true && c.Velocity.Length() < LeaveSpeed && c.Ride?.Rests != false && MathF.Abs(c.Position.Y - at.Y) < 1.9f && c.Distance(at) is var d && d < reach) { best = c; reach = d; }
+        foreach (CarBody c in CarBody.All) if (c.Entity.IsEnabled && c.Damage is not { Wrecked: true } && PoliceBoats.Current?.Is(c) != true && !(c.Guided && c.Driven) && c.Velocity.Length() < LeaveSpeed && c.Ride?.Rests != false && MathF.Abs(c.Position.Y - at.Y) < 1.9f && c.Distance(at) is var d && d < reach) { best = c; reach = d; }
         return best;
     }
 
     public void Sit(CarBody car)
     {
         Near = null; Car = Last = car; Look!.Offset = Vector3.Zero; Look.Done(); Person!.Eyes = null; Person.Entity.IsEnabled = false;
-        car.Driven = true; car.Throttle = car.Steering = 0f; car.Handbrake = false; car.SpeedLimit = float.MaxValue; car.Blink = 0; if (car.Entity.GetComponent<CarDoors>() is { } doors) doors.Locked = false; Sfx.Play(car.Data?.Doors != false ? "DoorShut" : "Mount", 0.7f); Sfx.Play(car.Data?.Starts ?? "EngineStart", 0.6f); Watch(); GotIn?.Invoke(car);
+        car.Guided = false; car.Driven = true; car.Throttle = car.Steering = 0f; car.Handbrake = false; car.SpeedLimit = float.MaxValue; car.Blink = 0; if (car.Entity.GetComponent<CarDoors>() is { } doors) doors.Locked = false; Sfx.Play(car.Data?.Doors != false ? "DoorShut" : "Mount", 0.7f); Sfx.Play(car.Data?.Starts ?? "EngineStart", 0.6f); Watch(); GotIn?.Invoke(car);
     }
 
     /// <summary>Puts the player somewhere else, with the car they sit in. What swims stays in the water.</summary>

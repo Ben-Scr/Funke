@@ -147,10 +147,12 @@ The full plan is in `Plan.md`. This file says what exists, who owns which file, 
 | Police boats: how many, from which star, how they shoot | `Boats` in the Stars of `Assets/Data/Police/Rules`; `PoliceBoats` in `Town.scene` |
 | How much the police helicopter can take | `PoliceHelicopter` in `Town.scene`: Health |
 | When the picture gets wider | `CameraFollow` in `Town.scene` |
-| Camera angle, pixel size, opening over the player | `PixelCamera` and `CameraFollow` in `Town.scene` |
+| Camera angle, pixel size | `PixelCamera` and `CameraFollow` in `Town.scene` |
+| How clear a building in front of the player gets, and how fast | `Veils` in `Town.scene` |
+| Weather: how often it changes, how it looks | `Weather` in `Town.scene`, the table in `Weather.cs` |
 | Buildings, trees, props | `Tools/districts.py`; their box and weight are in `Tools/kinds.py` |
 
-What can hide the player (buildings, trees, billboards) uses the material `Cover`, which opens around them. Everything else uses `Swatch`.
+What can hide the player (buildings, trees, billboards) uses the material `Cover`; `Veils` lets it fade. Everything else uses `Swatch`.
 
 ## Effects and the engine
 

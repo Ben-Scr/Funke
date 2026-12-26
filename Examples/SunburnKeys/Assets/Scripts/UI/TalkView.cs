@@ -12,14 +12,14 @@ public sealed class TalkView : PixelView
     private TalkLine? m_Line; private int m_Letters = -1; private bool m_Bob, m_Up;
     public TalkView(UiArt art) : base(art, 3) { }
     /// <summary>Room that the box takes at the lower edge.</summary>
-    public float Room => Shown ? High + Top + 28f : 0f;
+    public float Room => Shown && !Pad.On ? High + Top + 28f : 0f;
 
     public override void Tick()
     {
         Talks? t = Talks.Current; TalkLine? line = t is { Folded: false } ? t.Line : null;
         if (line == null) { m_Line = null; Show(false); base.Tick(); return; }
-        if (line != m_Line) { m_Line = line; m_Letters = -1; Split(line.Text); }
-        bool bob = Time.ElapsedTime % 0.8f < 0.4f, up = t!.Letters >= line.Text.Length && line.Wait == TalkWait.Nothing;
+        if (line != m_Line) { m_Line = line; m_Letters = -1; Split(line.Said); }
+        bool bob = Time.ElapsedTime % 0.8f < 0.4f, up = t!.Letters >= line.Said.Length && line.Wait == TalkWait.Nothing;
         if (t.Letters != m_Letters || bob != m_Bob || up != m_Up) { m_Letters = t.Letters; m_Bob = bob; m_Up = up; Show(true); Redraw(); }
         base.Tick();
     }
@@ -35,7 +35,7 @@ public sealed class TalkView : PixelView
     {
         if (m_Line == null || Talks.Current?.Now?.Speaker is not { } who) return;
         // A widget cuts off what sticks out of it: the frame around the box has room for the tab, the portrait and the shadow.
-        ulong all = Area(Root, "talk/all", new At(0f, -20f, Wide + 8f, High + Top + 8f, 0.5f, 1f)), box = Plate(all, "talk", new At(4f, Top, Wide, High), Cream, Edge); Tile(box, "talk/shade", new At(2f, High - 12f, Wide - 8f, 6f), Shade);
+        ulong all = Area(Root, "talk/all", Pad.On ? new At(0f, 84f, Wide + 8f, High + Top + 8f, 0.5f) : new At(0f, -20f, Wide + 8f, High + Top + 8f, 0.5f, 1f)), box = Plate(all, "talk", new At(4f, Top, Wide, High), Cream, Edge); Tile(box, "talk/shade", new At(2f, High - 12f, Wide - 8f, 6f), Shade);
         // The portrait stands a little out of the box.
         ulong face = Tile(all, "talk/frame", new At(16f, Top - 14f, 132f, 132f), Edge); Tile(face, "talk/inner", new At(4f, 4f, 124f, 124f), Cream); Picture(face, "talk/face", new At(10f, 10f, 112f, 112f), who.Face(m_Line.Mood));
         // The name on its tab, with a striped edge.

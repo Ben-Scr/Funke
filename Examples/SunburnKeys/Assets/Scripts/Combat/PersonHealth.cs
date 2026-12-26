@@ -22,6 +22,9 @@ public class PersonHealth : EntityScript
     /// <summary>The mod menu: nothing takes health away.</summary>
     public bool Safe { get; set; }
     public event Action<PersonHealth, Hurt>? Hit, Died;
+    /// <summary>The body of another player: a hit is only told to them, and their health is what they say.</summary>
+    public Action<Hurt>? Elsewhere { get; set; }
+    public void Mirror(float share) => Now = share * Max;
     /// <summary>Everybody who is loaded, also those who wait to be shown.</summary>
     public static readonly List<PersonHealth> All = new();
     [ResetOnPlay] private static void Forget() => All.Clear();
@@ -37,7 +40,8 @@ public class PersonHealth : EntityScript
 
     public void Take(Hurt h)
     {
-        if (Dead || h.Amount <= 0f) return; if (h.How == Blow.Bullet) h = h with { Amount = h.Amount * Bullets };
+        if (Dead || h.Amount <= 0f) return; if (Elsewhere is { } tell) { if (h.How is Blow.Bullet or Blow.Blade) Effects.Wound(h.At, h.Way); else if (h.How is Blow.Fist or Blow.Club) Effects.Play("Puff", h.At, h.Way, 4); tell(h); return; }
+        if (h.How == Blow.Bullet) h = h with { Amount = h.Amount * Bullets };
         m_Quiet = 0f; float worn = h.How is Blow.Car or Blow.Fire ? 0f : MathF.Min(Vest, h.Amount * k_VestTakes); if (!Safe) { Vest -= worn; Now = MathF.Max(0f, Now - (h.Amount - worn)); }
         if (h.How is Blow.Bullet or Blow.Blade) Effects.Wound(h.At, h.Way); else if (h.How is Blow.Fist or Blow.Club) Effects.Play("Puff", h.At, h.Way, 4);
         if (Entity.IsEnabled)
