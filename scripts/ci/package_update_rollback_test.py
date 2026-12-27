@@ -241,8 +241,13 @@ def main() -> int:
             env["FUNKE_UIEDITOR_PREFERENCES"] = str(root / "preferences.json")
         else:
             launch.append("--background")
+        editor_env = env.copy()
+        if platform.system() == "Darwin":
+            # Let dyld resolve the probe's missing data symbol at load time. The macOS
+            # linker would otherwise reject the package before the rollback test reaches the loader.
+            editor_env["LDFLAGS"] = (env.get("LDFLAGS", "") + " -Wl,-U,_g_ProbeMissingSymbol").strip()
         editor = subprocess.Popen(launch,
-                                  cwd=root, env=env, stdout=editor_log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+                                  cwd=root, env=editor_env, stdout=editor_log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         report["editorPid"] = editor.pid
 
         def bridge(command, *extra, allow_fail=False):

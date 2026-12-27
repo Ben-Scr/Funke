@@ -149,7 +149,7 @@ Enable-PremakeUnicodePaths
 
 $verificationDirectory = Join-Path $workDirectory 'verification'
 New-Item -ItemType Directory -Path $verificationDirectory | Out-Null
-foreach ($component in @('Core', 'CLI', 'Templates')) {
+foreach ($component in @('Core', 'CSharp', 'CLI', 'Templates')) {
     Get-ChildItem -LiteralPath (Join-Path $payloadDirectory $component) -Force | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $verificationDirectory -Recurse -Force
     }

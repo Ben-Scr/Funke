@@ -55,6 +55,7 @@ try {
     Assert-Installed 'EngineSDK/packages/Funke.Networking' $false
     Assert-Installed 'EngineSDK/packages/Funke.AudioMixer' $false
     Assert-Installed 'funke.exe' $false
+    Assert-Installed 'EngineSDK/Funke-ScriptCore/Funke-ScriptCore.dll' $false
     Assert-Installed 'Funke-Engine.pdb' $false
     Assert-Installed 'EngineSDK/External/glad' $false
     Assert-Installed 'EngineSDK/FunkeSDK.json' $true
@@ -80,8 +81,9 @@ try {
     }
     Write-Host '[Installer smoke] Selective installation passed.'
 
-    Invoke-Setup 'core,templates,cli,packages\tween,packages\networking' 'upgrade.log'
+    Invoke-Setup 'core,csharp,templates,cli,packages\tween,packages\networking' 'upgrade.log'
     Assert-Installed 'funke.exe' $true
+    Assert-Installed 'EngineSDK/Funke-ScriptCore/Funke-ScriptCore.dll' $true
     Assert-Installed 'EngineSDK/packages/Funke.Tween/funke-package.lua' $true
     Assert-Installed 'EngineSDK/packages/Funke.Networking/funke-package.lua' $true
     Assert-Installed 'EngineSDK/packages/Funke.AudioMixer' $false

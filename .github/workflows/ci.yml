@@ -1494,6 +1494,12 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Generate engine version for the Web runtime
+        run: |
+          metadata_flags=(--require-clean)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then metadata_flags+=(--tag "$GITHUB_REF_NAME"); fi
+          python3 scripts/generate_build_metadata.py "${metadata_flags[@]}"
+
       - name: Setup .NET (ScriptCore and game scripts)
         uses: actions/setup-dotnet@v4
         with:
