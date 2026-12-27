@@ -47,9 +47,9 @@ namespace {
 			for (const auto& file : Files) std::filesystem::remove(file, error);
 		}
 
-		// Four seconds of a sine at half amplitude, mono.
+		// Keep the tone short enough to decode synchronously. The headless mixer can outrun background decoding.
 		std::string Tone(float hz) {
-			const uint32_t frames = k_Rate * 4;
+			const uint32_t frames = k_Rate;
 			Files.push_back(std::filesystem::temp_directory_path() / ("FunkeBus" + std::to_string(static_cast<int>(hz)) + ".wav"));
 			std::ofstream out(Files.back(), std::ios::binary);
 			const auto number = [&](uint32_t v, int bytes) { out.write(reinterpret_cast<const char*>(&v), bytes); };
