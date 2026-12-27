@@ -1,0 +1,78 @@
+bolt passing3d awake
+bolt passing3d enable
+bolt falling3d awake
+bolt falling3d enable
+bolt passing2d awake
+bolt passing2d enable
+bolt falling2d awake
+bolt falling2d enable
+bolt template awake
+bolt template enable
+bolt victim awake
+bolt victim enable
+bolt placed awake
+bolt placed enable
+bolt passing3d start
+bolt passing3d update
+bolt falling3d start
+bolt falling3d update
+bolt passing2d start
+bolt passing2d update
+bolt falling2d start
+bolt falling2d update
+bolt template start
+bolt template update
+bolt victim start
+bolt victim update
+bolt placed start
+bolt placed update
+bolt passing3d fixed
+bolt falling3d fixed
+bolt passing2d fixed
+bolt falling2d fixed
+bolt template fixed
+bolt victim fixed
+bolt placed fixed
+bolt victim disable
+bolt victim destroy updates=14 fixed=12 stays=0
+bolt asleep awake
+bolt asleep enable
+bolt asleep start
+bolt asleep update
+bolt asleep fixed
+bolt driver instantiated
+bolt template awake
+bolt template enable
+bolt template start
+bolt template update
+bolt template fixed
+bolt falling3d collision3d enter
+bolt falling2d collision2d enter
+bolt passing2d trigger2d enter
+bolt passing3d trigger3d enter
+bolt passing2d trigger2d exit
+bolt passing3d trigger3d exit
+bolt template quit
+bolt passing3d quit
+bolt falling3d quit
+bolt passing2d quit
+bolt falling2d quit
+bolt template quit
+bolt asleep quit
+bolt placed quit
+bolt template disable
+bolt template destroy updates=101 fixed=83 stays=0
+bolt passing3d disable
+bolt passing3d destroy updates=122 fixed=101 stays=0
+bolt falling3d disable
+bolt falling3d destroy updates=122 fixed=101 stays=51
+bolt passing2d disable
+bolt passing2d destroy updates=122 fixed=101 stays=0
+bolt falling2d disable
+bolt falling2d destroy updates=122 fixed=101 stays=78
+bolt template disable
+bolt template destroy updates=122 fixed=101 stays=0
+bolt asleep disable
+bolt asleep destroy updates=104 fixed=86 stays=0
+bolt placed disable
+bolt placed destroy updates=122 fixed=101 stays=0

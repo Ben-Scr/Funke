@@ -1,0 +1,85 @@
+native passing3d awake
+native falling3d awake
+native passing2d awake
+native falling2d awake
+native template awake
+native victim awake
+native placed awake
+native passing3d enable
+native falling3d enable
+native passing2d enable
+native falling2d enable
+native template enable
+native victim enable
+native placed enable
+native system awake
+native system enable
+native system start
+native passing3d start
+native passing3d update
+native falling3d start
+native falling3d update
+native passing2d start
+native passing2d update
+native falling2d start
+native falling2d update
+native template start
+native template update
+native victim start
+native victim update
+native placed start
+native placed update
+native system update
+native passing3d fixed
+native falling3d fixed
+native passing2d fixed
+native falling2d fixed
+native template fixed
+native victim fixed
+native placed fixed
+native unset awake
+native unset enable
+native unset start
+native driver added
+native added fixed
+native added update
+native added disable
+native added enable
+native added disable
+native added destroy updates=6 fixed=6 stays=0
+native victim disable
+native victim destroy updates=14 fixed=12 stays=0
+native asleep awake
+native asleep enable
+native asleep start
+native asleep update
+native asleep fixed
+native falling3d collision3d enter
+native falling2d collision2d enter
+native passing2d trigger2d enter
+native passing3d trigger3d enter
+native passing2d trigger2d exit
+native passing3d trigger3d exit
+native passing3d quit
+native falling3d quit
+native passing2d quit
+native falling2d quit
+native template quit
+native asleep quit
+native placed quit
+native system disable
+native system destroy
+native passing3d disable
+native passing3d destroy updates=122 fixed=101 stays=0
+native falling3d disable
+native falling3d destroy updates=122 fixed=101 stays=51
+native passing2d disable
+native passing2d destroy updates=122 fixed=101 stays=0
+native falling2d disable
+native falling2d destroy updates=122 fixed=101 stays=78
+native template disable
+native template destroy updates=122 fixed=101 stays=0
+native asleep disable
+native asleep destroy updates=104 fixed=86 stays=0
+native placed disable
+native placed destroy updates=122 fixed=101 stays=0

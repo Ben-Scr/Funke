@@ -182,6 +182,7 @@ StyleCopReport.xml
 *.tmp_proj
 *_wpftmp.csproj
 *.log
+!/Tests/Fixtures/ScriptHosts/expected/*.log
 *.vspscc
 *.vssscc
 .builds
