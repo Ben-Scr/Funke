@@ -2,7 +2,7 @@
 
 Funke is in beta. This page records platform restrictions, core-only boundaries and remaining feature limits. **Optional external packages are part of Funke's available functionality:** a feature absent from the core is not necessarily missing from Funke. See the [package overview](README.md#packages) and each package's documentation before treating a core restriction as an engine-wide limitation. Please report unexpected behavior as a bug.
 
-Reference games are also distributed separately through the Launcher's **Asset Library**, including **NeonStack** and **Voxtau**. The [Asset Library catalog](https://github.com/Ben-Scr/Funke-AssetLibrary) contains these projects; the built-in [project templates](Editor/Editor.md#project-templates) provide either a blank scene or a playable 2D or 3D physics example.
+The Launcher's [Asset Library](https://github.com/Ben-Scr/Funke-AssetLibrary) distributes **NeonStack** and **FunkeBench** separately. The built-in [project templates](Editor/Editor.md#project-templates) provide either a blank scene or a playable 2D or 3D physics example.
 
 ## Platforms
 

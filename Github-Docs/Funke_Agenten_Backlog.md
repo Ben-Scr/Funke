@@ -156,7 +156,7 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 
 **Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** bestätigt (Messung und Code)
 
-**Befund (25.12.2026, Spiel Sunburn Keys, Dist-Player):** Liest oder setzt ein Script einen Laufzeitwert wie `LinearVelocity` an einem `Rigidbody3D`, dessen Entity abgeschaltet ist, gibt es keinen Körper. `PhysicsWorld3D::EnsureBody` ruft dann `Impl::Sync(scene, 0.0f)` für die ganze Welt auf, findet danach wieder keinen Körper und liefert 0. Das wiederholt sich bei jedem Zugriff, ohne Warnung. Bei elf geladenen Szenenteilen und einigen Dutzend abgeschalteten Autos lagen 66 % der Samples des Hauptthreads in diesem Weg.
+**Befund (25.12.2026, Dist-Player):** Liest oder setzt ein Script einen Laufzeitwert wie `LinearVelocity` an einem `Rigidbody3D`, dessen Entity abgeschaltet ist, gibt es keinen Körper. `PhysicsWorld3D::EnsureBody` ruft dann `Impl::Sync(scene, 0.0f)` für die ganze Welt auf, findet danach wieder keinen Körper und liefert 0. Das wiederholt sich bei jedem Zugriff, ohne Warnung. Bei elf geladenen Szenenteilen und einigen Dutzend abgeschalteten Autos lagen 66 % der Samples des Hauptthreads in diesem Weg.
 
 | Fall | vorher | Script fragt abgeschaltete Autos nicht mehr |
 | --- | --- | --- |
@@ -909,11 +909,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [ ] Die Lizenztexte der nächsten Release-Artefakte abgleichen.
 - [ ] Weitergabebedingungen der mitgelieferten .NET-SDK- und VC++-Installer sowie die Lizenz von Inno Setup prüfen; für die fünf mitgelieferten Pakete neue Releases mit dem ergänzten Lizenztext veröffentlichen.
 - [x] Herkunft und Nutzungsbedingungen der Plattformsymbole dokumentieren. (23.12.2026: durch eigene ersetzt)
-- [ ] Aetherwild 1.0.1 steht in der Asset Library weiterhin auf NOASSERTION und lässt sich importieren. Bis der Rechteinhaber eine Lizenz dokumentiert, bleibt das Paket ungeklärt und von jeder Freigabe ausgenommen.
+- [ ] Das externe Archiv `89580300…` (Version 1.0.1) steht in der Asset Library weiterhin auf NOASSERTION und lässt sich importieren. Bis der Rechteinhaber eine Lizenz dokumentiert, bleibt das Paket ungeklärt und von jeder Freigabe ausgenommen.
 
 **Voraussetzungen:** Fehlende Rechte-/Lizenzentscheidungen des jeweiligen Rechteinhabers blockieren eine öffentliche Weiterverteilung; der Agent darf keine fremde Lizenz erfinden. Prüfung des fertigen Artefakts benötigt dessen Build.
 
-**Ausgangslage:** MIT-Lizenz und Third-Party-/Fontinventare sind vorhanden. Root fand im Asset-Library-Katalog einen Aetherwild-Eintrag mit NOASSERTION; das ist eine ungeklärte Lizenzangabe, kein Nachweis unerlaubter Inhalte. Finale Binärinventare wurden nicht vollständig rechtlich geprüft.
+**Ausgangslage:** MIT-Lizenz und Third-Party-/Fontinventare sind vorhanden. Root fand im Asset-Library-Katalog den Eintrag für das Archiv `89580300…` mit NOASSERTION; das ist eine ungeklärte Lizenzangabe, kein Nachweis unerlaubter Inhalte. Finale Binärinventare wurden nicht vollständig rechtlich geprüft.
 
 **Dateien und Einstiegspunkte:**
 

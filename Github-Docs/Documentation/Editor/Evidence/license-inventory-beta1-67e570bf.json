@@ -1034,13 +1034,6 @@
         "archiveInspected": false
       },
       {
-        "id": "voxtau",
-        "version": "1.0.0",
-        "license": "MIT",
-        "archiveSha256": "fea3de71ccc10b66e28c74e3337192ff21b2af2fb15aa48a07e7e072a837d171",
-        "archiveInspected": false
-      },
-      {
         "id": "funkebench",
         "version": "1.0.0",
         "license": "MIT",
@@ -1049,7 +1042,8 @@
         "evidence": "Local staging copy dist/staging/FunkeBench/LICENSE is MIT (Copyright (c) 2026 Ben Schneider)."
       },
       {
-        "id": "aetherwild",
+        "id": null,
+        "note": "Catalog name omitted. Identify this external archive by its SHA-256.",
         "version": "1.0.1",
         "license": "NOASSERTION",
         "archiveSha256": "89580300c5ba0ad73a670ca4a82aa82841367aa1b658b4d6cffbf0fd398e5d45",
@@ -1057,8 +1051,8 @@
         "status": "unclear - excluded from any release claim until the rights holder documents a license",
         "evidence": [
           "index.json license NOASSERTION since 23d3f59 (1.0.0) and unchanged in 555cc0f (1.0.1).",
-          "Release notes aetherwild-1.0.1: 'The existing license status remains NOASSERTION; bundled third-party notices remain applicable.'",
-          "No Aetherwild folder, LICENSE or README exists in the Asset Library repository; the repository has no root LICENSE.",
+          "Release notes for version 1.0.1: 'The existing license status remains NOASSERTION; bundled third-party notices remain applicable.'",
+          "No corresponding project folder, LICENSE or README exists in the Asset Library repository; the repository has no root LICENSE.",
           "No local copy of the 202,715,472-byte archive was found; it was not downloaded for this inventory.",
           "Funke-Launcher shows the value verbatim ('License: NOASSERTION', LauncherLayerAssetLibrary.cpp) and does not block import."
         ]
@@ -1202,7 +1196,7 @@
       },
       "provenance": "unknown"
     },
-    "aetherwild": {
+    "externalArchive89580300": {
       "catalogCommit": "d89336de",
       "version": "1.0.1",
       "license": "NOASSERTION",

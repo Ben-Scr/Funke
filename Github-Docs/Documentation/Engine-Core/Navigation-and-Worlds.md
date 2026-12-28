@@ -92,15 +92,6 @@ pending work, publish a new snapshot and capture its revision for new requests.
 Keep the check when delivering worker results. The native suite covers
 unreachable cells and shortest-path comparisons with Dijkstra.
 
-The published [Voxtau 1.0.0](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/voxtau-1.0.0) and [Aetherwild 1.0.1](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/aetherwild-1.0.1) project ZIPs were checked against the catalog before reading their sources:
-
-| Project | SHA-256 |
-|---|---|
-| Voxtau 1.0.0 | `fea3de71ccc10b66e28c74e3337192ff21b2af2fb15aa48a07e7e072a837d171` |
-| Aetherwild 1.0.1 | `89580300c5ba0ad73a670ca4a82aa82841367aa1b658b4d6cffbf0fd398e5d45` |
-
-Both catalog entries license the projects as MIT; retain the included notices for third-party assets. Paths below are inside each linked project archive under `Assets/Scripts/`. These implementations depend on Funke plus project-specific block, world, creature and save types. They are editable example code, not installable general-purpose navigation/world packages.
-
 ## Navigation and enemy behavior
 
 ### Running a behavior tree from C#
@@ -190,14 +181,10 @@ against the native package and checked both routes and stale-result rejection.
 
 | Capability | Concrete implementation | Boundary |
 |---|---|---|
-| Voxel pathfinding | Both projects: `Mobs/VillagerPath.cs`, `Find(VoxelWorld, Vector3Int, Vector3Int)`, `CanSearch`, `Ground`, `Standable` | Weighted A* through loaded voxel cells, including doors, step heights and drops. Depends on `VoxelWorld`, `BlockInfo`, `BlockType`, `ChunkColumn`. This is an existing algorithm to evaluate before building another voxel navigator. |
-| Search budgeting | `VillagerPath`: 2,000-node search cap; `CanSearch` advertises one search per frame | Callers must honor `CanSearch`; these are source limits, not a measured population guarantee. Main-thread shared scratch state is unsuitable for concurrent searches without changes. |
-| Movement and steering | `Mobs/MobMotor.cs`, `Mob.cs`, `ArcherTactics.cs`, `BearTactics.cs`, `CinderTactics.cs`, `CastleFolk.cs` | Creature movement and tactical chase/strafe/retreat behavior are tied to this voxel world and combat model. |
-| State machines | `Mobs/Boss.cs` states `Intro`, `Chase`, `WindUp`, `Strike`, `Recover`, `Dying`; creature-specific behavior scripts | Useful gameplay examples, not a shared state-machine or behavior-tree editor/API. |
 | General engine building blocks | [Physics3D](../../../Funke-ScriptCore/Source/Funke/Physics/Physics3D.cs), [Job](../../../Funke-ScriptCore/Source/Funke/Jobs/Job.cs), scene/entity APIs | Queries and scheduled work can support game navigation; neither supplies a navigation graph or navmesh. |
 | Navigation tools in the 3 November inventory | The original inventory covered Core, ScriptCore and the package directories available on that date. | Later additions include the grid and waypoint search packages and the [managed behavior-tree runtime](#running-a-behavior-tree-from-c). A general navmesh baker, crowd solver and graphical behavior-tree editor remain separate features. |
 
-The grid package above addresses AIN-002. The managed behavior-tree runtime addresses AIN-005. The package `Funke.BehaviorTree` addresses AIN-006 with tree assets, an editor window and a debugger. General navmesh integration and baking remain separate proposals. Start with a target movement model (voxel, grid or polygon mesh), dynamic-obstacle rules, search concurrency and required agent count. For voxel games, assess extraction of `VillagerPath` behind a world-query interface first. A navmesh baker or behavior-tree editor is not a prerequisite for using the existing examples and is deferred until a game needs it.
+The grid package above addresses AIN-002. The managed behavior-tree runtime addresses AIN-005. The package `Funke.BehaviorTree` addresses AIN-006 with tree assets, an editor window and a debugger. Choose a movement model (voxel, grid or polygon mesh) and define how agents handle dynamic obstacles. Set a budget for simultaneous searches based on the number of agents.
 
 ## Chunk streaming — 9 December 2026 (WLD-002)
 
@@ -221,12 +208,11 @@ In 15 warm trials the median CPU time inside `RenderScene` was 36.7 µs when all
 | Capability | Concrete implementation | Boundary / remaining evidence |
 |---|---|---|
 | Additive scenes | [Native SceneManager](../../../Funke-Engine/src/Scene/SceneManager.hpp), [managed SceneManager](../../../Funke-ScriptCore/Source/Funke/Scene/SceneManager.cs): additive load/unload APIs | Reusable engine lifecycle building block. Loaded scenes share 3D physics, lights and shadows. It does not choose spatial cells, assign streaming budgets or persist world changes. |
-| Chunk streaming | Both projects: `World/WorldStreamer.cs`, `VoxelWorld.cs`, `ChunkColumn.cs` | Generates columns around a focus, queues worker results and unloads distant columns. Aetherwild exposes integration/unload budgets (`ColumnsPerFrame`, `IntegrationBudgetMs`, `UnloadsPerFrame`). These remain voxel/game policy. |
-| Mesh creation and upload | `World/ChunkMeshJobs.cs`, `ChunkMesher.cs`, `ChunkMeshManager.cs`, `ChunkView.cs` | Worker mesh generation and main-thread integration, remeshing after edits and cave visibility. Aetherwild defaults include 12 uploads/frame and a 2 ms upload budget; these are configured limits, not measured performance. |
-| Collision | `Mobs/MobMotor.cs` and voxel-world/block queries; `ChunkView.cs` manages rendered chunk meshes | Creature/block collision belongs to the game. The presence of chunk meshes does not demonstrate a reusable engine collider-streaming contract. Physics integration and removal synchronization need target-specific acceptance tests. |
-| Far terrain / LOD | `World/FarView.cs`, `FarTerrain.cs`; Aetherwild's `FarView` uses quadtree tiles with 2/4/8-block cells and retains old tiles until replacements are ready | Visual terrain only: no distant mobs or collision. Depends on voxel sampling, saved edits and custom terrain/material behavior; not general mesh/HLOD authoring. |
-| World persistence | `World/WorldSave.cs`, `Core/WorldSlot.cs`, `Core/WorldRecord.cs` | Saves edits and player/game state, regenerating base terrain. Not a generic entity/world-partition persistence format. |
-| Precision | Integer chunk/block keys, with `Vector3`/`Transform3D` positions for rendering (for example `FarView.Show`) | Integer indexing does not establish large-distance floating-point stability. The voxel projects do not use the [world origin](Coordinate-Precision.md) yet. |
+| Chunk streaming | `Funke.WorldStreaming` loads and unloads chunks around a focus. | The game supplies scenes or implements `IChunkSource<TData>` for custom data. |
+| Mesh creation and collision | Generated terrain can use a custom chunk source. | The game must budget mesh uploads and synchronize collider changes with physics. |
+| Far terrain / LOD | [Geometric LOD](3D.md#geometric-lod) selects meshes by distance. | The game controls distant terrain generation and collision. |
+| World persistence | The chunk source can defer unloading while a save is pending. | The game must save edits and restore them when a chunk loads again. |
+| Precision | [World origin](Coordinate-Precision.md) keeps local positions near zero. | Test rendering and physics at the intended travel distance. |
 | General world partition | Core and ScriptCore source inventory | No universal spatial-cell authoring or dependency-aware world streaming was found. Existing scene and asset APIs should be reused when designing one. |
 
-WLD-002 through WLD-005 should specify cell size/ownership, dependency lifetime, generation/upload/unload budgets, persistence consistency and coordinate conversion for the intended game. Validate crossings, teleports, edited terrain reloads and physics at the target distance. Voxel far terrain already exists; do not replace it just to claim generic LOD support. General HLOD remains deferred until a target world demonstrates the need. Actual memory plateaus and frame-time distributions need the [benchmark contract](../Editor/Benchmark-Results.md). The subsequent [coordinate precision investigation](Coordinate-Precision.md) records measured float limits and describes `WorldOrigin`, which keeps large worlds precise.
+WLD-002 through WLD-005 should specify cell size/ownership, dependency lifetime, generation/upload/unload budgets, persistence consistency and coordinate conversion for the intended game. Validate crossings, teleports, edited terrain reloads and physics at the target distance. General HLOD remains deferred until a target world demonstrates the need. Actual memory plateaus and frame-time distributions need the [benchmark contract](../Editor/Benchmark-Results.md). The subsequent [coordinate precision investigation](Coordinate-Precision.md) records measured float limits and describes `WorldOrigin`, which keeps large worlds precise.

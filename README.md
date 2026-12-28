@@ -44,7 +44,7 @@ The editor is drawn by Funke too. Its panels are built with [Funke.UI](Github-Do
 
 <br>
 
-<img src="Github-Docs/Preview/Launcher/launcher.png" width="49%" alt="Funke Launcher: 2D and 3D project templates"> <img src="Github-Docs/Preview/Launcher/launcher2.png" width="49%" alt="Funke Launcher: Asset Library with NeonStack, Voxtau, FunkeBench, Aetherwild and Flat UI Kit">
+<img src="Github-Docs/Preview/Launcher/launcher.png" width="720" alt="Funke Launcher with 2D and 3D project templates">
 
 </details>
 
@@ -62,10 +62,7 @@ The quickest way to learn an engine is to break someone else's game. These proje
 | Project | What's inside |
 | --- | --- |
 | **[NeonStack](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/neon-stack-1.0.0)** | A synthwave falling-block puzzle, played in 3D |
-| **[Voxtau](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/voxtau-1.0.0)** | A fantasy voxel sandbox with villages, kingdoms and caves |
-| **[Aetherwild](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/aetherwild-1.0.1)** | Voxel survival with exploration and building |
 | **[FunkeBench](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/funkebench-1.0.0)** | Benchmarks for pushing entities and rendering to the limit |
-| **[Flat UI Kit](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/flat-ui-kit-1.0.0)** | 116 UI sprites for your own menus |
 
 Made something worth sharing? The [Asset Library](https://github.com/Ben-Scr/Funke-AssetLibrary) takes community projects.
 

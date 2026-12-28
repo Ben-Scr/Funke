@@ -4,7 +4,7 @@ Create a desktop project, move a player into a collectible and export the game. 
 
 For other scripting workflows, see [native C++ scripts](Scripting/Scripting.md#native-c-scripts), [Bolt scripts and desktop SDK setup](Scripting/Bolt.md) or the [C++ application guide](../../Funke-Engine/README.md).
 
-Prefer to explore an existing game? Open the Launcher's **Asset Library** for reference projects such as **NeonStack** and **Voxtau**, plus the **FunkeBench** benchmark sample. These are distributed through the separate [Funke Asset Library](https://github.com/Ben-Scr/Funke-AssetLibrary). The **2D** and **3D** templates are empty starting points: a scene with a camera (plus a directional light in 3D) and the matching physics module. Neither generates starter scripts.
+Prefer to explore an existing game? Open the Launcher's **Asset Library** for the **NeonStack** puzzle game and the **FunkeBench** benchmark. These are distributed through the separate [Funke Asset Library](https://github.com/Ben-Scr/Funke-AssetLibrary). The **2D** and **3D** templates are empty starting points: a scene with a camera (plus a directional light in 3D) and the matching physics module. Neither generates starter scripts.
 
 This tutorial uses built-in APIs to keep setup small. For tilemaps, install **Funke.Tilemap2D**; for input actions and saved rebinding, install **Funke.Input** through the editor's **Package Manager**. See the [package overview](README.md#packages) for links and installation guidance.
 
