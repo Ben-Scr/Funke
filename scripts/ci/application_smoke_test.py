@@ -22,16 +22,22 @@ FORBIDDEN_MARKERS = (
 )
 
 
-def log_snapshot(binary: Path) -> tuple[Path | None, int]:
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA")
+def log_snapshot(binary: Path, environment: dict[str, str] | None = None) -> tuple[Path | None, int]:
+    env = os.environ if environment is None else environment
+    if file := env.get("FUNKE_LOG_FILE"):
+        path = Path(file)
+        return path, path.stat().st_size if path.is_file() else 0
+    if "FUNKE_USER_DATA_ROOT" in env:
+        base = env["FUNKE_USER_DATA_ROOT"]
+    elif os.name == "nt":
+        base = env.get("LOCALAPPDATA")
     elif sys.platform == "darwin":
-        home = os.environ.get("HOME")
+        home = env.get("HOME")
         base = str(Path(home) / "Library" / "Application Support") if home else None
     else:
-        base = os.environ.get("XDG_DATA_HOME")
+        base = env.get("XDG_DATA_HOME")
         if not base:
-            home = os.environ.get("HOME")
+            home = env.get("HOME")
             base = str(Path(home) / ".local" / "share") if home else None
     if not base:
         return None, 0
@@ -146,7 +152,7 @@ def main() -> int:
     originals: dict[Path, bytes] = {}
     ui_editor = args.editor_project and binary.stem == "Funke-Editor"
     # Maximizing needs a window manager, which Xvfb alone does not have.
-    window_manager = shutil.which("openbox") if sys.platform == "linux" else None
+    window_manager = shutil.which("openbox") if ui_editor and sys.platform == "linux" else None
     if ui_editor and (window_manager or sys.platform != "linux"):
         required_markers.append("Smoke test window is maximized")
     if args.editor_project:
@@ -184,25 +190,26 @@ def main() -> int:
     else:
         kwargs["start_new_session"] = True
 
-    log_path, log_offset = log_snapshot(binary)
+    log_path, log_offset = log_snapshot(binary, kwargs.get("env"))
     process = subprocess.Popen(command, **kwargs)
     try:
         output, _ = process.communicate(timeout=max(args.timeout, 1.0))
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as error:
         terminate(process)
+        output = (error.output or b"").decode("utf-8", errors="replace")
+        output += read_log_tail(log_path, log_offset)
         if editor_project:
             editor_project.cleanup()
-        print(f"Application did not exit naturally within {args.timeout:g} seconds.", file=sys.stderr)
+        print(f"Application did not exit naturally within {args.timeout:g} seconds.\n{output}", file=sys.stderr)
         return 1
 
+    output += read_log_tail(log_path, log_offset)
     if editor_project:
         changed = any(not file.is_file() or file.read_bytes() != content for file, content in originals.items())
         editor_project.cleanup()
         if changed:
             print("UIEditor smoke test modified the source project or scene.", file=sys.stderr)
             return 1
-
-    output += read_log_tail(log_path, log_offset)
 
     if process.returncode != 0:
         print(f"Application exited with status {process.returncode}.\n{output}", file=sys.stderr)

@@ -37,16 +37,22 @@ FORBIDDEN_MARKERS = (
 )
 
 
-def log_snapshot(binary: Path) -> tuple[Path | None, int]:
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA")
+def log_snapshot(binary: Path, environment: dict[str, str] | None = None) -> tuple[Path | None, int]:
+    env = os.environ if environment is None else environment
+    if file := env.get("FUNKE_LOG_FILE"):
+        path = Path(file)
+        return path, path.stat().st_size if path.is_file() else 0
+    if "FUNKE_USER_DATA_ROOT" in env:
+        base = env["FUNKE_USER_DATA_ROOT"]
+    elif os.name == "nt":
+        base = env.get("LOCALAPPDATA")
     elif sys.platform == "darwin":
-        home = os.environ.get("HOME")
+        home = env.get("HOME")
         base = str(Path(home) / "Library" / "Application Support") if home else None
     else:
-        base = os.environ.get("XDG_DATA_HOME")
+        base = env.get("XDG_DATA_HOME")
         if not base:
-            home = os.environ.get("HOME")
+            home = env.get("HOME")
             base = str(Path(home) / ".local" / "share") if home else None
     if not base:
         return None, 0

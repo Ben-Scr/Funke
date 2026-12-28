@@ -5,6 +5,8 @@ from __future__ import annotations
 import tempfile
 import io
 import contextlib
+import os
+import subprocess
 import unicodedata
 import unittest
 from pathlib import Path
@@ -15,6 +17,64 @@ from scripts.ci import application_smoke_test, runtime_smoke_test
 
 
 class ApplicationResourcePathTests(unittest.TestCase):
+    def test_linux_launchers_use_xvfb_alone_and_editor_keeps_openbox(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "FunkeAssets").mkdir()
+            for name in ("Funke-Launcher-Legacy", "Funke-Launcher", "Funke-Editor"):
+                binary = root / name
+                binary.touch()
+                editor = name == "Funke-Editor"
+                args = SimpleNamespace(binary=binary, working_directory=None, argument=[], editor_project=editor,
+                                       timeout=1)
+                process = Mock(returncode=0)
+                process.communicate.return_value = (
+                    f"{application_smoke_test.STABLE_MARKER}\n"
+                    f"{application_smoke_test.RESOURCE_MARKER}'{root / 'FunkeAssets'}'\n"
+                    "Editor CI smoke test opened project: CIEditorSmoke; scene: SampleScene", None)
+                with self.subTest(name=name), \
+                        patch.object(application_smoke_test, "parse_args", return_value=args), \
+                        patch.object(application_smoke_test, "os", SimpleNamespace(name="posix", environ={})), \
+                        patch.object(application_smoke_test.sys, "platform", "linux"), \
+                        patch.object(application_smoke_test.shutil, "which", side_effect=lambda tool: tool), \
+                        patch.object(application_smoke_test.subprocess, "Popen", return_value=process) as launch, \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+                    self.assertEqual(application_smoke_test.main(), 1 if editor else 0)
+                    command = launch.call_args.args[0]
+                    self.assertEqual(command[:2], ["xvfb-run", "-a"])
+                    self.assertEqual("openbox" in command, editor)
+                    if editor:
+                        self.assertIn("Smoke test window is maximized", errors.getvalue())
+
+    def test_timeout_reports_partial_output_and_only_new_installer_log_entries(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="Funke Prüfung ") as temporary:
+            root = Path(temporary)
+            binary = root / "Funke-Launcher-Legacy"
+            binary.touch()
+            (root / "FunkeAssets").mkdir()
+            data = root / "Funke data"
+            log = data / "Funke/Logs/Funke-Launcher-Legacy.log"
+            log.parent.mkdir(parents=True)
+            log.write_bytes(b"previous run\n")
+            args = SimpleNamespace(binary=binary, working_directory=None, argument=[], editor_project=False, timeout=1)
+            process = Mock()
+            process.communicate.side_effect = subprocess.TimeoutExpired(str(binary), 1, output=b"startup\n")
+
+            def stop(child):
+                with log.open("ab") as stream:
+                    stream.write(b"last native message\n")
+
+            with patch.dict(os.environ, {"FUNKE_USER_DATA_ROOT": str(data), "FUNKE_LOG_FILE": ""}), \
+                    patch.object(application_smoke_test, "parse_args", return_value=args), \
+                    patch.object(application_smoke_test.subprocess, "Popen", return_value=process), \
+                    patch.object(application_smoke_test, "terminate", side_effect=stop) as terminate, \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(application_smoke_test.main(), 1)
+                terminate.assert_called_once_with(process)
+                self.assertIn("startup", errors.getvalue())
+                self.assertIn("last native message", errors.getvalue())
+                self.assertNotIn("previous run", errors.getvalue())
+
     def test_packaged_and_development_content_roots(self) -> None:
         with tempfile.TemporaryDirectory(prefix="Funke Prüfung ") as temporary:
             root = Path(temporary)
@@ -109,12 +169,21 @@ class ApplicationResourcePathTests(unittest.TestCase):
 
 
 class SmokeLogPathTests(unittest.TestCase):
+    def test_explicit_log_file_takes_precedence_over_private_data_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "smoke.log"
+            log.write_bytes(b"old")
+            env = {"FUNKE_USER_DATA_ROOT": temporary, "FUNKE_LOG_FILE": str(log)}
+            for module in (application_smoke_test, runtime_smoke_test):
+                self.assertEqual(module.log_snapshot(Path("Funke-Runtime"), env), (log, 3))
+
     def test_platform_data_directories_and_existing_log_offsets(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             home = root / "home"
             data = root / "data"
             cases = (
+                ("posix", "linux", {"FUNKE_USER_DATA_ROOT": str(data), "HOME": str(home)}, data),
                 ("nt", "win32", {"LOCALAPPDATA": str(data)}, data),
                 ("posix", "linux", {"XDG_DATA_HOME": str(data), "HOME": str(home)}, data),
                 ("posix", "linux", {"XDG_DATA_HOME": "", "HOME": str(home)}, home / ".local/share"),
