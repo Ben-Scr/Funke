@@ -163,7 +163,8 @@ def main() -> int:
     command = [str(binary), "--ci-smoke-test", *arguments]
     if os.name != "nt" and (xvfb_run := shutil.which("xvfb-run")):
         if window_manager:
-            command = ["sh", "-c", '"$0" >/dev/null 2>&1 & exec "$@"', window_manager, *command]
+            helper = Path(__file__).resolve().with_name("with_openbox.py")
+            command = [sys.executable, str(helper), window_manager, *command]
         command = [xvfb_run, "-a", *command]
 
     kwargs: dict[str, object] = {

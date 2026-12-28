@@ -94,7 +94,8 @@ def verify(installer: Path, root: Path, report: Path, dotnet: Path) -> None:
             raise RuntimeError("Desktop or launcher command integration is missing")
         helper_dir = root / "harness/scripts/ci"
         helper_dir.mkdir(parents=True)
-        for name in ("application_smoke_test.py", "runtime_smoke_test.py", "desktop_export_smoke_test.py"):
+        for name in ("application_smoke_test.py", "with_openbox.py", "runtime_smoke_test.py",
+                     "desktop_export_smoke_test.py"):
             shutil.copyfile(ROOT / "scripts/ci" / name, helper_dir / name)
         python = sys.executable
         run("legacy-launcher", [python, str(helper_dir / "application_smoke_test.py"), "--binary", str(current / "Funke-Launcher-Legacy")])

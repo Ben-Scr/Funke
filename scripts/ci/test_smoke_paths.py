@@ -6,6 +6,7 @@ import tempfile
 import io
 import contextlib
 import os
+import shlex
 import subprocess
 import unicodedata
 import unittest
@@ -13,7 +14,42 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from scripts.ci import application_smoke_test, runtime_smoke_test
+from scripts.ci import application_smoke_test, runtime_smoke_test, with_openbox
+
+
+class OpenboxStartupTests(unittest.TestCase):
+    def test_waits_for_startup_then_propagates_editor_status(self) -> None:
+        command = ["editor with spaces", "--ci-smoke-test"]
+        with patch.object(subprocess, "Popen") as start, patch.object(subprocess, "run") as client, \
+                patch.object(with_openbox.time, "sleep") as pause:
+            wm = start.return_value.__enter__.return_value
+            wm.poll.return_value = None
+            client.return_value.returncode = 17
+
+            def signal_ready(_):
+                client.assert_not_called()
+                args = start.call_args.args[0]
+                tool, marker = shlex.split(args[args.index("--startup") + 1])
+                self.assertEqual(tool, "touch")
+                Path(marker).touch()
+
+            pause.side_effect = signal_ready
+            self.assertEqual(with_openbox.run("openbox", command), 17)
+            pause.assert_called_once()
+            client.assert_called_once_with(command)
+            wm.terminate.assert_called_once()
+
+    def test_failed_or_stalled_openbox_never_launches_editor(self) -> None:
+        for status in (0, 1, None):
+            with self.subTest(status=status), patch.object(subprocess, "Popen") as start, \
+                    patch.object(subprocess, "run") as client, contextlib.redirect_stderr(io.StringIO()) as errors:
+                wm = start.return_value.__enter__.return_value
+                wm.poll.return_value = wm.returncode = status
+                self.assertEqual(with_openbox.run("openbox", ["editor"], timeout=0), 1)
+                self.assertIn("Openbox", errors.getvalue())
+                client.assert_not_called()
+                if status is None:
+                    wm.terminate.assert_called_once()
 
 
 class ApplicationResourcePathTests(unittest.TestCase):
@@ -44,6 +80,7 @@ class ApplicationResourcePathTests(unittest.TestCase):
                     self.assertEqual(command[:2], ["xvfb-run", "-a"])
                     self.assertEqual("openbox" in command, editor)
                     if editor:
+                        self.assertEqual(Path(command[3]).name, "with_openbox.py")
                         self.assertIn("Smoke test window is maximized", errors.getvalue())
 
     def test_timeout_reports_partial_output_and_only_new_installer_log_entries(self) -> None:
