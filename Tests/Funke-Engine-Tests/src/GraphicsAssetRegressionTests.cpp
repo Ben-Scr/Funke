@@ -54,7 +54,8 @@ namespace {
 			MeshLibrary::Clear();
 			MaterialLibrary::Clear();
 			if (const auto* project = ProjectManager::GetCurrentProject()) Previous = std::make_unique<FunkeProject>(*project);
-			Root = std::filesystem::temp_directory_path() / ("FunkeGraphicsAssets_" +
+			// The registry expands Windows short paths and resolves the macOS /var symlink.
+			Root = Path::CanonicalIdentity(std::filesystem::temp_directory_path()) / ("FunkeGraphicsAssets_" +
 				std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 			std::filesystem::create_directories(Root / "Assets");
 			auto project = std::make_unique<FunkeProject>();

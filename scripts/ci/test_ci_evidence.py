@@ -57,6 +57,16 @@ class CoverageEvidenceTests(unittest.TestCase):
         self.assertEqual(report["totals"]["linePercent"], 80)
         self.assertEqual(report["totals"]["functionPercent"], 50)
 
+    def test_native_platform_headers_count_without_admitting_external_sources(self):
+        source = "platforms/Funke.Platform.Android/Native/Payload.hpp"
+        sample = self.SAMPLE.replace("Funke-Engine/src/Core/Memory.cpp", source)
+        report = summarize_lcov(self.SAMPLE + sample, "abc123")
+        self.assertEqual(report["totals"]["linesFound"], 20)
+        self.assertEqual(report["files"][1]["path"], "/repo/" + source)
+        for directory in ("External/platforms", "vendor/platforms", "Tests/platforms", "other"):
+            with self.subTest(directory=directory), self.assertRaises(ValueError):
+                summarize_lcov(sample.replace("platforms", directory), "abc123")
+
     def test_empty_unexecuted_or_third_party_reports_are_not_evidence(self):
         for text in ["", self.SAMPLE.replace("Funke-Engine", "External"),
                      self.SAMPLE.replace("LH:8", "LH:0"), self.SAMPLE.replace("FNH:2", "FNH:0"),

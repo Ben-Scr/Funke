@@ -20,8 +20,11 @@ def summarize_lcov(text: str, commit: str) -> dict:
         if "path" not in record:
             continue
         path = record["path"]
-        if not any(part.startswith("Funke-") for part in path.split("/")) or any(
-                part in {"External", "vendor", "Tests"} for part in path.split("/")):
+        parts = path.split("/")
+        engine = any(part.startswith("Funke-") for part in parts)
+        platform = any(parent == "platforms" and module.startswith("Funke.Platform.")
+                       for parent, module in zip(parts, parts[1:]))
+        if not (engine or platform) or any(part in {"External", "vendor", "Tests"} for part in parts):
             raise ValueError(f"Unexpected source in filtered coverage: {path}")
         for found, hit in [("linesFound", "linesHit"), ("functionsFound", "functionsHit")]:
             if found not in record or hit not in record or not 0 <= record[hit] <= record[found]:
