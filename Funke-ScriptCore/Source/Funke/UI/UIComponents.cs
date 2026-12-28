@@ -770,7 +770,7 @@ public class InputField : Component
         set => InternalCalls.InputField_SetVerticalScrollbarEntity(RequireComponent<InputField>(), value?.ID ?? 0);
     }
 
-    // Text setter alone never raises ValueChanged; this method fans out to subscribers and bumps the dispatcher cache.
+    /// <summary>Sets <see cref="Text"/> and raises <see cref="ValueChanged"/> at once, or not at all with <paramref name="notifyEvent"/> false. Assigning <see cref="Text"/> itself raises it on the next UI update.</summary>
     public void SetValue(string value, bool notifyEvent = true)
     {
         ulong id = RequireComponent<InputField>();
@@ -991,9 +991,18 @@ public class Dropdown : Component
         return InternalCalls.Dropdown_GetOption(RequireComponent<Dropdown>(), index);
     }
 
+    /// <summary>Replaces one option's text; an index out of range does nothing. With <paramref name="ignoreEvent"/> false, <see cref="SelectedIndexChange"/> is raised at once when this changes the text of the selected option.</summary>
     public void SetOption(int index, string text, bool ignoreEvent = true)
     {
+        string? previous = ignoreEvent ? null : SelectedOption;
         InternalCalls.Dropdown_SetOption(RequireComponent<Dropdown>(), index, text ?? "");
+        RaiseIfSelectedOptionChanged(previous);
+    }
+
+    // Null = the caller ignores the event.
+    private void RaiseIfSelectedOptionChanged(string? previous)
+    {
+        if (previous != null && previous != SelectedOption) RaiseSelectedIndexChange();
     }
 
     public void AddOption(string text)
@@ -1020,8 +1029,10 @@ public class Dropdown : Component
             AddOption(opt ?? "");
         }
     }
+    /// <summary>Replaces the options with the value names of an enum; <see cref="SelectedIndex"/> stays. With <paramref name="ignoreEvent"/> false, <see cref="SelectedIndexChange"/> is raised at once when this changes the text of the selected option.</summary>
     public void SetOptions<T>(bool ignoreEvent = true) where T : Enum
     {
+        string? previous = ignoreEvent ? null : SelectedOption;
         ClearOptions();
 
         string[] options = Enum.GetNames(typeof(T));
@@ -1030,6 +1041,7 @@ public class Dropdown : Component
         {
             InternalCalls.Dropdown_AddOption(RequireComponent<Dropdown>(), options[i] ?? "");
         }
+        RaiseIfSelectedOptionChanged(previous);
     }
 
     public Vector4 NormalColor
@@ -1370,12 +1382,14 @@ public class ScrollRect : Component
         set => InternalCalls.ScrollRect_SetVerticalScrollbarVisibility(RequireComponent<ScrollRect>(), (int)value);
     }
 
+    /// <summary>Stored with the scene, but does not change the layout yet: the viewport is never inset for a scrollbar.</summary>
     public float HorizontalScrollbarSpacing
     {
         get => InternalCalls.ScrollRect_GetHorizontalScrollbarSpacing(RequireComponent<ScrollRect>());
         set => InternalCalls.ScrollRect_SetHorizontalScrollbarSpacing(RequireComponent<ScrollRect>(), value);
     }
 
+    /// <summary>Stored with the scene, but does not change the layout yet: the viewport is never inset for a scrollbar.</summary>
     public float VerticalScrollbarSpacing
     {
         get => InternalCalls.ScrollRect_GetVerticalScrollbarSpacing(RequireComponent<ScrollRect>());
@@ -1481,6 +1495,7 @@ public class CircularSlider : Component
         set => InternalCalls.CircularSlider_SetRingThickness(RequireComponent<CircularSlider>(), value);
     }
 
+    /// <summary>Has no visible effect: the ring is drawn as a smooth arc. Stored with the scene, 8 to 256.</summary>
     public int RingSegments
     {
         get => InternalCalls.CircularSlider_GetRingSegments(RequireComponent<CircularSlider>());

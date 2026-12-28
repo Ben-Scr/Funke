@@ -58,6 +58,12 @@ namespace Funke {
 		m_PrerequisiteProbe = std::async(std::launch::async, &ProbePrerequisites);
 	}
 
+	void LauncherController::SaveRegistry() {
+		if (m_Registry.Save()) return;
+		ShowError(m_Registry.GetError());
+		StartProjectValidation();
+	}
+
 	void LauncherController::StartProjectValidation(bool reload) {
 		if (m_ProjectValidation.valid()) {
 			m_ReloadQueued |= reload;
@@ -67,7 +73,7 @@ namespace Funke {
 		// Copy the current revision as well as the entries. Load advances it, invalidating
 		// the view's entry pointers even if the registry file has identical contents.
 		m_ProjectValidation = std::async(std::launch::async, [registry = m_Registry, reload]() mutable {
-			if (reload) registry.Load();
+			if (reload && !registry.Load()) return ProjectScan{ std::move(registry), false };
 			const bool pruned = registry.ValidateAll();
 			return ProjectScan{ std::move(registry), pruned };
 		});
@@ -88,7 +94,8 @@ namespace Funke {
 		}
 		if (scanned.Registry.GetRevision() != m_ValidationRevision) {
 			m_Registry = std::move(scanned.Registry);
-			if (scanned.Pruned) m_Registry.Save();
+			if (!m_Registry.GetError().empty()) ShowError(m_Registry.GetError());
+			else if (scanned.Pruned && !m_Registry.Save()) ShowError(m_Registry.GetError());
 			m_CreatedAtCache.clear();
 			m_EngineVersionCache.clear();
 			for (auto& [_, task] : m_ProjectSizeTasks) {
@@ -175,7 +182,7 @@ namespace Funke {
 				m_IsOpening = false;
 				if (!m_DeferredUpdatePath.empty()) {
 					m_Registry.UpdateLastOpened(m_DeferredUpdatePath);
-					m_Registry.Save();
+					SaveRegistry();
 					m_DeferredUpdatePath.clear();
 				}
 			}

@@ -1,9 +1,14 @@
 #include "pch.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Commands.hpp"
 #include "Commands/SceneSchema.hpp"
 #include "Commands/ProjectPackages.hpp"
 #include "Commands/ScriptFieldChecks.hpp"
 #include "Commands/CommandHelpers.hpp"
+#include "Utils/CharConv.hpp"
+
+#include <charconv>
+#include <cmath>
 
 #include "Animation/AnimationBinding.hpp"
 #include "Animation/AnimationClip.hpp"
@@ -38,18 +43,7 @@ namespace Funke::Cli {
 
 	namespace {
 		std::optional<uint64_t> ParseGuid(const Json::Value& value) {
-			if (value.IsString()) {
-				const std::string text = value.AsStringOr();
-				if (text.empty() || text.find_first_not_of("0123456789") != std::string::npos) return std::nullopt;
-				try {
-					return static_cast<uint64_t>(std::stoull(text));
-				}
-				catch (...) {
-					return std::nullopt;
-				}
-			}
-			if (value.IsNumber()) return value.AsUInt64Or(0);
-			return std::nullopt;
+			return Json::ReadId(value);
 		}
 
 		bool IsMetaPath(const std::filesystem::path& path) {
@@ -112,10 +106,11 @@ namespace Funke::Cli {
 		const SceneSerializationFormat sceneFormat = GameBuilder::ToSceneSerializationFormat(format);
 
 		int converted = 0;
+		std::vector<std::string> completed;
 		std::string failure;
 		if (targets.empty()) {
-			converted = GameBuilder::ConvertSerializedAssets(Path::FromUtf8(project->AssetsDirectory), sceneFormat, {}, &failure);
-			if (!keepSetting && project->AssetSerializationFormat != format) {
+			converted = GameBuilder::ConvertSerializedAssets(Path::FromUtf8(project->AssetsDirectory), sceneFormat, {}, &failure, &completed);
+			if (failure.empty() && !keepSetting && project->AssetSerializationFormat != format) {
 				project->AssetSerializationFormat = format;
 				if (!project->Save()) return Fail("files converted, but project.json could not be saved");
 				Note(std::string("project.json: assetSerializationFormat = ") + FunkeProject::ProjectAssetSerializationFormatToString(format));
@@ -126,10 +121,13 @@ namespace Funke::Cli {
 				const std::filesystem::path path = ResolveProjectPath(*project, target);
 				std::error_code fsError;
 				if (std::filesystem::is_directory(path, fsError)) {
-					converted += GameBuilder::ConvertSerializedAssets(path, sceneFormat, {}, &failure);
+					converted += GameBuilder::ConvertSerializedAssets(path, sceneFormat, {}, &failure, &completed);
 				}
 				else if (GameBuilder::IsSerializedAssetPath(path)) {
-					if (SceneSerializer::ConvertFileFormat(Path::ToUtf8(path), sceneFormat)) ++converted;
+					if (SceneSerializer::ConvertFileFormat(Path::ToUtf8(path), sceneFormat)) {
+						++converted;
+						completed.push_back(Path::ToUtf8(path));
+					}
 					else if (failure.empty()) failure = "failed to convert " + Path::ToUtf8(path);
 				}
 				else {
@@ -138,7 +136,10 @@ namespace Funke::Cli {
 			}
 		}
 		Out("Converted " + std::to_string(converted) + " file(s) to " + FunkeProject::ProjectAssetSerializationFormatToString(format));
-		if (!failure.empty()) return Fail(failure);
+		if (!failure.empty()) {
+			for (const auto& file : completed) Note("Already converted " + file);
+			return Fail(failure);
+		}
 		return k_ExitOk;
 	}
 
@@ -156,10 +157,11 @@ namespace Funke::Cli {
 			explicit Validator(FunkeProject& project) : m_Project(project) {}
 
 			std::vector<Issue> Run() {
+				m_AssetFiles = FilesUnder(Path::FromUtf8(m_Project.AssetsDirectory));
 				// Compiling the shaders needs nothing from the other checks, so it runs beside them.
-				m_ShaderDiagnostics = std::async(std::launch::async, [assets = Path::FromUtf8(m_Project.AssetsDirectory)] {
+				m_ShaderDiagnostics = std::async(std::launch::async, [this] {
 					std::map<std::filesystem::path, std::vector<ShaderDiagnostic>> found;
-					for (const std::filesystem::path& file : FilesUnder(assets)) {
+					for (const std::filesystem::path& file : m_AssetFiles) {
 						if (ToLower(Path::ToUtf8(file.extension())) == ".wgsl") CustomShaderLibrary::ValidateFile(Path::ToUtf8(file), found[file]);
 					}
 					return found;
@@ -255,19 +257,14 @@ namespace Funke::Cli {
 			}
 
 			void IndexMetas() {
-				const std::filesystem::path assets = Path::FromUtf8(m_Project.AssetsDirectory);
-				const std::vector<std::filesystem::path> files = FilesUnder(assets);
-				std::set<std::filesystem::path> assetFiles;
-				for (const std::filesystem::path& file : files) {
-					if (!IsMetaPath(file)) assetFiles.insert(file);
-				}
-
-				for (const std::filesystem::path& file : files) {
+				for (const std::filesystem::path& file : m_AssetFiles) {
 					if (!IsMetaPath(file)) {
 						std::error_code error;
 						std::filesystem::path meta = file;
 						meta += ".meta";
-						if (!std::filesystem::exists(meta, error)) {
+						// Keep the filesystem fallback for differently cased names on case-insensitive volumes.
+						if (!std::binary_search(m_AssetFiles.begin(), m_AssetFiles.end(), meta)
+							&& !std::filesystem::exists(meta, error)) {
 							Warning(file, "no .meta: the engine assigns a random GUID on first scan (`funke assets refresh`)");
 							m_MissingMetas = true;
 						}
@@ -275,7 +272,7 @@ namespace Funke::Cli {
 					}
 					std::filesystem::path asset = file;
 					asset.replace_extension();
-					if (!assetFiles.count(asset)) {
+					if (IsMetaPath(asset) || !std::binary_search(m_AssetFiles.begin(), m_AssetFiles.end(), asset)) {
 						Warning(file, "orphan .meta (its asset is missing)");
 						continue;
 					}
@@ -291,8 +288,7 @@ namespace Funke::Cli {
 					m_MissingMetas = true;
 					return;
 				}
-				const Json::Value* guidValue = root.FindMember("AssetGUID");
-				if (!guidValue) guidValue = root.FindMember("uuid");
+				const Json::Value* guidValue = Json::AssetIdentity(root);
 				const std::optional<uint64_t> guid = guidValue ? ParseGuid(*guidValue) : std::nullopt;
 				if (!guid || *guid == 0) {
 					Error(meta, "missing or invalid AssetGUID (decimal string): the engine would assign a new one");
@@ -700,14 +696,15 @@ namespace Funke::Cli {
 			// Bolt and native C++ Data Asset classes are not in the C# assembly.
 			bool HasOtherLanguageClass(const std::string& type) const {
 				const std::string name = type.substr(type.find_last_of(".:") + 1);
-				for (const std::string& root : { m_Project.AssetsDirectory, m_Project.NativeScriptsDir }) {
-					for (const std::filesystem::path& file : FilesUnder(Path::FromUtf8(root))) {
+				const auto containsClass = [&](const auto& files) {
+					for (const std::filesystem::path& file : files) {
 						const std::string extension = ToLower(Path::ToUtf8(file.extension()));
 						if ((extension == ".bolt" || extension == ".cpp" || extension == ".hpp" || extension == ".h")
 							&& File::ReadAllText(Path::ToUtf8(file)).find(name) != std::string::npos) return true;
 					}
-				}
-				return false;
+					return false;
+				};
+				return containsClass(m_AssetFiles) || containsClass(FilesUnder(Path::FromUtf8(m_Project.NativeScriptsDir)));
 			}
 
 			void CheckScriptFieldReference(const std::filesystem::path& file, const std::string& where, const std::string& type,
@@ -866,9 +863,8 @@ namespace Funke::Cli {
 
 			// User shaders compile here as in the engine (headless device), and materials must point at one.
 			void CheckShaders() {
-				const std::filesystem::path assets = Path::FromUtf8(m_Project.AssetsDirectory);
 				const auto shaderDiagnostics = m_ShaderDiagnostics.get();
-				for (const std::filesystem::path& file : FilesUnder(assets)) {
+				for (const std::filesystem::path& file : m_AssetFiles) {
 					const std::string extension = ToLower(Path::ToUtf8(file.extension()));
 					if (extension == ".wgsl") {
 						const auto found = shaderDiagnostics.find(file);
@@ -908,8 +904,7 @@ namespace Funke::Cli {
 			// .anim tracks need a component and property; .animctrl states must point at clips, transitions at states and
 			// conditions at parameters (the loader drops broken entries silently).
 			void CheckAnimations() {
-				const std::filesystem::path assets = Path::FromUtf8(m_Project.AssetsDirectory);
-				for (const std::filesystem::path& file : FilesUnder(assets)) {
+				for (const std::filesystem::path& file : m_AssetFiles) {
 					const std::string extension = ToLower(Path::ToUtf8(file.extension()));
 					if (extension != k_AnimationClipExtension && extension != k_AnimatorControllerExtension) continue;
 					Json::Value root;
@@ -1115,7 +1110,7 @@ namespace Funke::Cli {
 				const std::filesystem::path assets = Path::FromUtf8(m_Project.AssetsDirectory);
 				std::vector<std::filesystem::path> scenes;
 				std::vector<std::filesystem::path> prefabs;
-				for (const std::filesystem::path& file : FilesUnder(assets)) {
+				for (const std::filesystem::path& file : m_AssetFiles) {
 					if (!GameBuilder::IsSerializedAssetPath(file)) continue;
 					const std::string extension = ToLower(Path::ToUtf8(file.extension()));
 					Json::Value root;
@@ -1127,9 +1122,11 @@ namespace Funke::Cli {
 					if (extension == ".dataasset") {
 						const Json::Value* type = root.FindMember("type");
 						if (!type || !type->IsString() || type->AsStringOr().empty()) Error(file, "missing \"type\" (the C# DataAsset class)");
-						if (const Json::Value* fields = root.FindMember("fields"); fields && fields->IsObject()) {
+						const auto* fields = root.FindMember("fields");
+						if (fields && !fields->IsObject()) Error(file, "fields must be an object");
+						else if (fields) {
 							for (const auto& [name, value] : fields->GetObject()) {
-								if (!value.IsString()) Error(file, "fields." + name + " must be a string (other values load as empty)");
+								if (!value.IsString()) Error(file, "fields." + name + " must be a string");
 								else if (type) m_FieldValues.push_back({ file, "fields." + name, type->AsStringOr(), name, value.AsStringOr(), true });
 							}
 						}
@@ -1185,6 +1182,7 @@ namespace Funke::Cli {
 			}
 
 			FunkeProject& m_Project;
+			std::vector<std::filesystem::path> m_AssetFiles;
 			std::vector<Issue> m_Issues;
 			std::unordered_map<uint64_t, std::string> m_GuidToPath;
 			std::unordered_map<uint64_t, std::string> m_GuidToExtension;
@@ -1340,20 +1338,25 @@ namespace Funke::Cli {
 	// ── sprite ──────────────────────────────────────────────────────────────
 
 	namespace {
-		bool ParsePair(const std::string& value, char separator, int& outA, int& outB) {
-			const std::size_t split = value.find(separator);
-			try {
-				if (split == std::string::npos) {
-					outA = outB = std::stoi(value);
-					return true;
-				}
-				outA = std::stoi(value.substr(0, split));
-				outB = std::stoi(value.substr(split + 1));
-				return true;
-			}
-			catch (...) {
-				return false;
-			}
+		bool ParseSpriteNumber(std::string_view text, int& number) {
+			const auto end = text.data() + text.size();
+			const auto parsed = std::from_chars(text.data(), end, number);
+			return parsed.ec == std::errc{} && parsed.ptr == end && number >= 0;
+		}
+
+		bool ParseSpriteNumber(std::string_view text, float& number) {
+			const auto end = text.data() + text.size();
+			const auto parsed = CharConv::ParseFloat(text.data(), end, number);
+			return parsed.ec == std::errc{} && parsed.ptr == end && std::isfinite(number) && number >= 0 && number <= 1;
+		}
+
+		template<typename T>
+		bool ParsePair(std::string_view value, char separator, T& outA, T& outB) {
+			const auto split = value.find(separator);
+			if (!ParseSpriteNumber(value.substr(0, split), outA)) return false;
+			if (split != value.npos) return ParseSpriteNumber(value.substr(split + 1), outB);
+			outB = outA;
+			return true;
 		}
 
 		std::string SlicesToText(const std::vector<SpriteSlice>& slices) {
@@ -1432,17 +1435,15 @@ namespace Funke::Cli {
 		if (*action == "border") {
 			if (!borderOption) return Fail("--border L,B,R,T is required (texture pixels, 0 clears it)", k_ExitUsage);
 			std::vector<int> values;
-			try {
-				std::size_t start = 0;
-				while (true) {
-					const std::size_t comma = borderOption->find(',', start);
-					values.push_back(std::max(std::stoi(borderOption->substr(start, comma == std::string::npos ? std::string::npos : comma - start)), 0));
-					if (comma == std::string::npos) break;
-					start = comma + 1;
-				}
-			}
-			catch (...) {
-				values.clear();
+			std::string_view remaining(*borderOption);
+			while (true) {
+				const auto comma = remaining.find(',');
+				int edge;
+				if (!ParseSpriteNumber(remaining.substr(0, comma), edge))
+					return Fail("--border expects nonnegative whole pixels", k_ExitUsage);
+				values.push_back(edge);
+				if (comma == remaining.npos) break;
+				remaining.remove_prefix(comma + 1);
 			}
 			if (values.size() == 1) values.assign(4, values[0]);
 			if (values.size() != 4) return Fail("--border expects L,B,R,T or one value for all four", k_ExitUsage);
@@ -1472,16 +1473,12 @@ namespace Funke::Cli {
 		if (padding && !ParsePair(*padding, ',', padX, padY)) return Fail("--padding expects X or X,Y", k_ExitUsage);
 		if (offset && !ParsePair(*offset, ',', offX, offY)) return Fail("--offset expects X or X,Y", k_ExitUsage);
 		float pivotX = 0.5f, pivotY = 0.5f;
-		if (pivot) {
-			const std::size_t comma = pivot->find(',');
-			try {
-				pivotX = std::stof(pivot->substr(0, comma));
-				pivotY = comma == std::string::npos ? pivotX : std::stof(pivot->substr(comma + 1));
-			}
-			catch (...) {
-				return Fail("--pivot expects X,Y (0..1)", k_ExitUsage);
-			}
-		}
+		if (pivot && !ParsePair(*pivot, ',', pivotX, pivotY)) return Fail("--pivot expects X,Y (0..1)", k_ExitUsage);
+		int alphaThreshold = 1, minimum = 1;
+		if (threshold && (!ParseSpriteNumber(*threshold, alphaThreshold) || alphaThreshold > 255))
+			return Fail("--threshold expects an integer from 0 to 255", k_ExitUsage);
+		if (minSize && (!ParseSpriteNumber(*minSize, minimum) || minimum < 1))
+			return Fail("--min-size expects a positive integer", k_ExitUsage);
 
 		std::vector<SpriteSlice> slices = keep ? meta.Sprites : std::vector<SpriteSlice>{};
 		const std::size_t before = slices.size();
@@ -1489,7 +1486,9 @@ namespace Funke::Cli {
 		if (grid) {
 			int cellW = 0, cellH = 0;
 			if (!ParsePair(*grid, 'x', cellW, cellH) || cellW < 1 || cellH < 1) return Fail("--grid expects WxH, e.g. 16x16", k_ExitUsage);
-			SpriteSlicing::ByGridSize(slices, stem, image->Width, image->Height, cellW, cellH, padX, padY, offX, offY);
+			if (SpriteSlicing::ByGridSize(slices, stem, image->Width, image->Height, cellW, cellH, padX, padY, offX, offY) == 0) {
+				return Fail("no complete cell fits the texture. Check --grid, --offset and --padding.");
+			}
 		}
 		else if (count) {
 			int columns = 0, rows = 0;
@@ -1499,14 +1498,6 @@ namespace Funke::Cli {
 			}
 		}
 		else {
-			int alphaThreshold = 1, minimum = 1;
-			try {
-				if (threshold) alphaThreshold = std::clamp(std::stoi(*threshold), 0, 255);
-				if (minSize) minimum = std::max(1, std::stoi(*minSize));
-			}
-			catch (...) {
-				return Fail("--threshold and --min-size expect integers", k_ExitUsage);
-			}
 			SpriteSlicing::ByAlpha(slices, stem, image->Pixels, image->Width, image->Height,
 				static_cast<std::uint8_t>(alphaThreshold), minimum);
 		}

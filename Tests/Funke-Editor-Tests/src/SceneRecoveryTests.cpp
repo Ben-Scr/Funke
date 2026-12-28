@@ -7,6 +7,7 @@
 #include "Scene/SceneDefinition.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Serialization/File.hpp"
+#include "Serialization/StagedFile.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -75,12 +76,19 @@ namespace {
 			CHECK_FALSE(restoreError.empty());
 			CHECK(File::ReadAllText(target.string()) == "existing scene");
 			CHECK_FALSE(std::filesystem::exists(target.string() + ".bak"));
+			for (const auto* invalid : { R"({"name":"Recovery","entities":[null]})",
+				R"({"name":"Recovery","entities":[{"uuid":"101"},{"uuid":"101"}]})" }) {
+				REQUIRE(File::WriteAllText(uiCopy.string(), invalid));
+				CHECK_FALSE(SceneRecovery::RestoreAll(pending, &restoreError));
+				CHECK(File::ReadAllText(uiCopy.string()) == invalid);
+				CHECK(File::ReadAllText(target.string()) == "existing scene");
+				CHECK_FALSE(std::filesystem::exists(target.string() + ".bak"));
+			}
 			REQUIRE(File::WriteAllBytes(uiCopy.string(), original));
-			std::filesystem::create_directory(target.string() + ".tmp");
+			FileTesting::FailNextClose();
 			CHECK_FALSE(SceneRecovery::RestoreAll(pending, &restoreError));
 			CHECK(File::ReadAllText(target.string()) == "existing scene");
 			CHECK(std::filesystem::exists(uiCopy));
-			std::filesystem::remove(target.string() + ".tmp");
 			REQUIRE(SceneRecovery::RestoreAll(pending));
 			CHECK(File::ReadAllText(target.string() + ".bak") == "existing scene");
 			CHECK_FALSE(std::filesystem::exists(uiCopy));
@@ -89,10 +97,9 @@ namespace {
 			CHECK(std::filesystem::exists(snapshot));
 
 			// A failed write keeps the previous copy and says so instead of claiming success.
-			const auto blockedTemporary = snapshot.string() + ".tmp";
-			std::filesystem::create_directory(blockedTemporary);
 			scene->CreateEntity("Unsaved edit");
 			scene->MarkDirty();
+			FileTesting::FailNextClose();
 			result = SceneRecovery::SnapshotDirtyScenes();
 			CHECK(std::filesystem::is_regular_file(snapshot));
 			CHECK(File::ReadAllBytes(snapshot.string()) == original);
@@ -105,7 +112,6 @@ namespace {
 			CHECK(text.find("earlier copy will be offered") != std::string::npos);
 
 			std::error_code error;
-			std::filesystem::remove(blockedTemporary, error);
 			result = SceneRecovery::SnapshotDirtyScenes();
 			CHECK(File::ReadAllBytes(snapshot.string()) != original);
 			CHECK(scene->IsDirty());

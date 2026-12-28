@@ -19,19 +19,20 @@ public struct Vector2 : IEquatable<Vector2>, ISpanFormattable
     public Vector2(float x, float y) { X = x; Y = y; }
     public Vector2(Vector3 v) { X = v.X; Y = v.Y; }
 
-    public float Length() => Mathf.Sqrt(X * X + Y * Y);
+    private double LengthDouble() => Math.Sqrt((double)X * X + (double)Y * Y);
+    public float Length() => (float)LengthDouble();
     public float LengthSquared() => X * X + Y * Y;
 
     public Vector2 Normalized()
     {
-        float len = Length();
-        return len > Mathf.Epsilon ? new Vector2(X / len, Y / len) : Zero;
+        double length = LengthDouble();
+        return length > Mathf.Epsilon ? new Vector2((float)(X / length), (float)(Y / length)) : Zero;
     }
 
     public void Normalize()
     {
-        float len = Length();
-        if (len > Mathf.Epsilon) { X /= len; Y /= len; }
+        double length = LengthDouble();
+        if (length > Mathf.Epsilon) this = new Vector2((float)(X / length), (float)(Y / length));
     }
 
     public static float Dot(Vector2 a, Vector2 b) => a.X * b.X + a.Y * b.Y;
@@ -50,31 +51,33 @@ public struct Vector2 : IEquatable<Vector2>, ISpanFormattable
     public static Vector2 Lerp(Vector2 a, Vector2 b, float t)
     {
         t = Mathf.Clamp01(t);
-        return new Vector2(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
+        return new Vector2(Mathf.LerpUnclamped(a.X, b.X, t), Mathf.LerpUnclamped(a.Y, b.Y, t));
     }
 
+    /// <summary>Moves a point toward the target by at most maxDelta. A negative maxDelta moves away from it; Vector3.MoveTowards throws instead.</summary>
     public static Vector2 MoveTowards(Vector2 current, Vector2 target, float maxDelta)
     {
-        Vector2 diff = target - current;
-        float dist = diff.Length();
-        if (dist <= maxDelta || dist < Mathf.Epsilon) return target;
-        return current + diff / dist * maxDelta;
+        double x = (double)target.X - current.X, y = (double)target.Y - current.Y;
+        double distance = Math.Sqrt(x * x + y * y);
+        if (distance == 0 || distance <= maxDelta) return target;
+        double scale = maxDelta / distance;
+        return new Vector2((float)(current.X + x * scale), (float)(current.Y + y * scale));
     }
 
     public static Vector2 Reflect(Vector2 direction, Vector2 normal)
     {
-        float dot = Dot(direction, normal);
-        return direction - 2.0f * dot * normal;
+        double twice = 2.0 * ((double)direction.X * normal.X + (double)direction.Y * normal.Y);
+        return new Vector2((float)(direction.X - twice * normal.X), (float)(direction.Y - twice * normal.Y));
     }
 
     public static Vector2 Perpendicular(Vector2 v) => new(-v.Y, v.X);
 
     public static float Angle(Vector2 from, Vector2 to)
     {
-        float denom = Mathf.Sqrt(from.LengthSquared() * to.LengthSquared());
-        if (denom < Mathf.Epsilon) return 0.0f;
-        float dot = Mathf.Clamp(Dot(from, to) / denom, -1.0f, 1.0f);
-        return Mathf.Acos(dot) * Mathf.Rad2Deg;
+        double cross = (double)from.X * to.Y - (double)from.Y * to.X;
+        double dot = (double)from.X * to.X + (double)from.Y * to.Y;
+        if (cross == 0 && dot == 0) return 0;
+        return (float)(Math.Atan2(Math.Abs(cross), dot) * Mathf.Rad2Deg);
     }
 
     public void Clamp(Vector2 min, Vector2 max)

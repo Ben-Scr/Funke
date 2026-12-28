@@ -152,6 +152,51 @@ class ManifestMergeTests(unittest.TestCase):
         self.assertEqual(list(root)[-1].tag, "application")
         self.assertNotIn("http://schemas.android.com/tools", ET.tostring(root, encoding="unicode"))
 
+    def test_manifest_values_round_trip_as_literal_xml_text(self) -> None:
+        library = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>
+            <meta-data android:name="Title" android:value="${label}" />
+            <meta-data android:name="Url" android:value='${url}' />
+        </application></manifest>"""
+        values = {"label": """R&D <"Game"> 'demo' &amp;\t\n""", "url": "https://example.test/?a='b'&c=d"}
+        entries = self.merged(library, placeholders=values).findall("application/meta-data")
+        self.assertEqual([entry.get(ANDROID + "value") for entry in entries], list(values.values()))
+
+    def test_removal_rules_belong_to_one_parent_across_libraries(self) -> None:
+        def document(body):
+            return (f'<manifest xmlns:android="{android_manifest.ANDROID}" xmlns:tools="{android_manifest.TOOLS}">'
+                    f'<application>{body}</application></manifest>')
+
+        rules = document("""<activity android:name="A">
+            <meta-data android:name="key" tools:node="remove" /></activity>
+            <activity android:name="B"/><service tools:node="removeAll"/>""")
+        entries = document("""<activity android:name="A">
+            <meta-data android:name="key" android:value="blocked" /></activity>
+            <activity android:name="B"><meta-data android:name="key" android:value="kept" /></activity>
+            <service android:name="First"/><receiver android:name="First"/>""")
+        later = document('<service android:name="Second"/>')
+        for app, libraries in [(rules, [entries, later]), (document(""), [rules, entries, later]),
+                               (document('<activity android:name="A"/><activity android:name="B"/>'),
+                                [rules, entries, later])]:
+            with self.subTest(app=app):
+                merged = android_manifest.merge(app, [("lib", text) for text in libraries], {})
+                root = ET.fromstring(merged).find("application")
+                activities = {item.get(ANDROID + "name"): item for item in root.findall("activity")}
+                self.assertIsNone(activities["A"].find("meta-data"))
+                self.assertEqual(activities["B"].find("meta-data").get(ANDROID + "value"), "kept")
+                self.assertEqual(root.findall("service"), [])
+                self.assertEqual(len(root.findall("receiver")), 1)
+                self.assertNotIn(android_manifest.TOOLS, merged)
+
+    def test_remove_all_clears_existing_and_later_named_children(self) -> None:
+        def library(body):
+            return (f'<manifest xmlns:android="{android_manifest.ANDROID}" xmlns:tools="{android_manifest.TOOLS}">'
+                    f'<application>{body}</application></manifest>')
+
+        services = library('<service android:name="A"/><service android:name="B"/>')
+        app = self.merged(services, library('<service tools:node="removeAll"/>'), services)
+        self.assertEqual(app.findall("application/service"), [])
+        self.assertIsNotNone(app.find("application/activity"))
+
     def test_remove_and_unknown_placeholders_and_min_sdk(self) -> None:
         remover = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
             xmlns:tools="http://schemas.android.com/tools">
@@ -245,6 +290,54 @@ def _write_png(path: Path, size: int, pixel) -> None:
 def _png_size(path: Path) -> tuple[int, int]:
     import struct
     return struct.unpack(">II", path.read_bytes()[16:24])
+
+
+class DexCacheTests(unittest.TestCase):
+    def test_equal_size_updates_and_failed_multidex_are_not_cache_hits(self):
+        spec = importlib.util.spec_from_file_location(
+            "funke_android_builder_dex", REPO_ROOT / "platforms/Funke.Platform.Android/Builder/build.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tc = SimpleNamespace(platform_jar=root / "android.jar", javac="javac", d8="d8", jdk=root)
+            jar = root / "game.jar"
+            contributions = android_libraries.Contributions(libraries=[android_libraries.Library("game", [jar])])
+            calls = []
+            fail = False
+
+            def cache(*parts):
+                output = root.joinpath(*parts)
+                output.mkdir(exist_ok=True, parents=True)
+                return output
+
+            def run(args, label, **kwargs):
+                calls.append(label)
+                if label == "d8":
+                    out = Path(args[args.index("--output") + 1])
+                    (out / "classes.dex").write_bytes(jar.read_bytes())
+                    if fail:
+                        raise BuilderError("interrupted")
+                    (out / "classes2.dex").write_bytes(b"second")
+
+            with unittest.mock.patch.object(build, "platform_cache", cache), unittest.mock.patch.object(build, "run", run):
+                jar.write_bytes(b"AAA")
+                stamp = contributions.stamp()
+                first = build._build_dex(tc, root, [], [jar])
+                self.assertEqual(len(first), 2)
+                self.assertEqual(build._build_dex(tc, root, [], [jar]), first)
+                self.assertEqual(calls, ["javac", "d8"])
+                jar.write_bytes(b"BBB")
+                self.assertNotEqual(contributions.stamp(), stamp)
+                fail = True
+                with self.assertRaises(BuilderError):
+                    build._build_dex(tc, root, [], [jar])
+                fail = False
+                second = build._build_dex(tc, root, [], [jar])
+                self.assertEqual([x.read_bytes() for x in second], [b"BBB", b"second"])
+                second[-1].unlink()
+                self.assertEqual(len(build._build_dex(tc, root, [], [jar])), 2)
+                self.assertEqual(calls, ["javac", "d8"] * 4)
 
 
 class ArchitectureTests(unittest.TestCase):
@@ -356,6 +449,22 @@ class ManifestOptionTests(unittest.TestCase):
     @staticmethod
     def request(**options: str) -> SimpleNamespace:
         return SimpleNamespace(option=lambda name: str(options.get(name, "")))
+
+    def test_manifest_attributes_round_trip_once_with_and_without_libraries(self):
+        request = self.request(orientation="landscape")
+        request.app_name = 'Game @ORIENTATION@ "R&D" <猫>'
+        request.version = '1.0 R&D @APP_NAME@ <beta>'
+        request.options = {}
+        request.icon_path = None
+        text = self.build._render_manifest(request, "com.game.test", 26, None)
+        library = '<manifest package="com.lib"><application/></manifest>'
+        for xml in (text, android_manifest.merge(text, [("lib", library)], {"applicationId": "com.game.test"})):
+            manifest = ET.fromstring(xml)
+            self.assertEqual(manifest.get(ANDROID + "versionName"), request.version)
+            app = manifest.find("application")
+            self.assertEqual(app.get(ANDROID + "label"), request.app_name)
+            self.assertEqual(app.find("activity").get(ANDROID + "label"), request.app_name)
+            self.assertEqual(app.find("activity").get(ANDROID + "screenOrientation"), "landscape")
 
     def permissions(self, **options: str) -> list[str]:
         lines = self.build._permission_lines(self.build._permissions_option(self.request(**options)))

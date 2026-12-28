@@ -15,14 +15,19 @@ public:
     Vector2Int(int scalar = 0) { X = scalar; Y = scalar; }
     Vector2Int(int x, int y) { X = x; Y = y; }
     Vector2Int(Vector3Int v) { X = v.X; Y = v.Y; }
-    float Length() { return Mathf.Sqrt(LengthSquared()); }
+    private static double Magnitude(double x, double y) {
+        return Math.Sqrt<double>(x * x + y * y);
+    }
+    float Length() { return (float)Magnitude(X, Y); }
     int LengthSquared() { return X * X + Y * Y; }
     void Clamp(Vector2Int min, Vector2Int max) {
         X = Mathf.FkClampDouble(X, min.X, max.X);
         Y = Mathf.FkClampDouble(Y, min.Y, max.Y);
     }
     static int Dot(Vector2Int a, Vector2Int b) { return a.X * b.X + a.Y * b.Y; }
-    static float Distance(Vector2Int a, Vector2Int b) { return (a - b).Length(); }
+    static float Distance(Vector2Int a, Vector2Int b) {
+        return (float)Magnitude((double)a.X - b.X, (double)a.Y - b.Y);
+    }
     static Vector2Int Min(Vector2Int a, Vector2Int b) { return Vector2Int(Math.Min<double>(a.X, b.X), Math.Min<double>(a.Y, b.Y)); }
     static Vector2Int Max(Vector2Int a, Vector2Int b) { return Vector2Int(Math.Max<double>(a.X, b.X), Math.Max<double>(a.Y, b.Y)); }
     static Vector2Int operator +(Vector2Int a, Vector2Int b) { return Vector2Int(a.X + b.X, a.Y + b.Y); }

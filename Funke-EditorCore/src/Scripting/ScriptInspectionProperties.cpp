@@ -12,11 +12,11 @@ namespace Funke {
 		return result;
 	}
 
-	std::vector<PropertyDescriptor> GetDataAssetProperties(uint64_t guid) {
+	std::vector<PropertyDescriptor> GetDataAssetProperties(uint64_t guid, bool& writeFailed) {
 		std::vector<PropertyDescriptor> result;
 		const char* fields = DataAssetManager::GetFields(guid);
 		if (fields && *fields)
-			for (const auto& record : ParseEditorFields(fields)) result.push_back(BuildDataAssetFieldDescriptor(record, guid));
+			for (const auto& record : ParseEditorFields(fields)) result.push_back(BuildDataAssetFieldDescriptor(record, guid, writeFailed));
 		return result;
 	}
 

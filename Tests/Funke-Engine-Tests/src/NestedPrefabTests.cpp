@@ -4,6 +4,11 @@
 #include "Components/General/PrefabInstanceComponent.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
+#if FUNKE_WITH_3D
+#include "Components/General/Transform3DComponent.hpp"
+#include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
+#endif
 #include "Components/Tags.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scene/Entity.hpp"
@@ -587,6 +592,76 @@ namespace {
 		~PrefabBakeRun() { App.FinishRunCycle(); }
 	};
 }
+
+#if FUNKE_WITH_3D
+TEST_CASE("Cached mesh prefabs own their renderer settings and start with fresh playback") {
+	PrefabBakeRun run;
+	NestedPrefabProject project;
+	auto source = Scene::CreateDetachedScene("Mesh source");
+	auto target = Scene::CreateDetachedScene("Mesh instances");
+	auto rigid = source->CreateEmptyEntity();
+	rigid.AddComponent<Transform3DComponent>();
+	auto& mesh = rigid.AddComponent<MeshRendererComponent>();
+	mesh.CustomMesh = 654;
+	mesh.MaterialOverrides.Set(mesh.CustomMesh, "name:BrassMaterialOverride", 765);
+	mesh.Color = Color(0.5f, 0.25f, 1.0f, 0.75f);
+	mesh.CastShadows = false;
+	mesh.FarMesh = 753;
+	mesh.LodDistance = 70;
+	REQUIRE(project.Write("mesh.prefab", k_SparkGuid, SceneSerializer::SerializePrefabSource(*source, rigid.GetHandle())));
+	auto animated = source->CreateEmptyEntity();
+	animated.AddComponent<Transform3DComponent>();
+	auto& skin = animated.AddComponent<SkinnedMeshRendererComponent>();
+	skin.Model = 123;
+	skin.MaterialOverrides.Set(skin.Model, "index:0", 456);
+	skin.Clip = "RunningAnimationLoop";
+	skin.RootMotionBone = "ArmatureRootTransform";
+	skin.Speed = 0.75f;
+	skin.SetMorphWeight("ExpressionHappyLeft", 0.25f);
+	skin.SetMorphWeight("Smile", 0.5f);
+	REQUIRE(project.Write("skin.prefab", k_TorchGuid, SceneSerializer::SerializePrefabSource(*source, animated.GetHandle())));
+
+	auto& cache = PrefabTemplateCache::Get();
+	const auto first = SceneSerializer::InstantiatePrefab(*target, k_SparkGuid);
+	const auto firstSkin = SceneSerializer::InstantiatePrefab(*target, k_TorchGuid);
+	REQUIRE(target->HasComponent<MeshRendererComponent>(first));
+	REQUIRE(target->HasComponent<SkinnedMeshRendererComponent>(firstSkin));
+	REQUIRE(cache.Find(k_SparkGuid));
+	CHECK(cache.Find(k_SparkGuid)->bakeable);
+	REQUIRE(cache.Find(k_TorchGuid));
+	CHECK(cache.Find(k_TorchGuid)->bakeable);
+	target->GetComponent<MeshRendererComponent>(first).MaterialOverrides.Set(654, "name:BrassMaterialOverride", 987);
+	auto& original = target->GetComponent<SkinnedMeshRendererComponent>(firstSkin);
+	original.Time = 9;
+	original.Awoken = true;
+	original.DrivenBy = first;
+	cache.CaptureFromLive(k_TorchGuid, *target, firstSkin, 0);
+	original.Clip.clear();
+	original.RootMotionBone.clear();
+	original.SetMorphWeight("Smile", 1.0f);
+	original.MaterialOverrides.Set(123, "index:0", 999);
+
+	const auto second = SceneSerializer::InstantiatePrefab(*target, k_SparkGuid);
+	const auto secondSkin = SceneSerializer::InstantiatePrefab(*target, k_TorchGuid);
+	REQUIRE(target->HasComponent<MeshRendererComponent>(second));
+	REQUIRE(target->HasComponent<SkinnedMeshRendererComponent>(secondSkin));
+	const auto& copy = target->GetComponent<MeshRendererComponent>(second);
+	CHECK(copy.MaterialOverrides == mesh.MaterialOverrides);
+	CHECK(copy.Color.ToArray() == mesh.Color.ToArray());
+	CHECK_FALSE(copy.CastShadows);
+	CHECK(copy.FarMesh == mesh.FarMesh);
+	CHECK(copy.LodDistance == mesh.LodDistance);
+	const auto& skinned = target->GetComponent<SkinnedMeshRendererComponent>(secondSkin);
+	CHECK(skinned.MaterialOverrides == skin.MaterialOverrides);
+	CHECK(skinned.Clip == skin.Clip);
+	CHECK(skinned.RootMotionBone == skin.RootMotionBone);
+	CHECK(skinned.Speed == skin.Speed);
+	CHECK(skinned.MorphWeights == skin.MorphWeights);
+	CHECK(skinned.Time == 0);
+	CHECK_FALSE(skinned.Awoken);
+	CHECK(skinned.DrivenBy == entt::null);
+}
+#endif
 
 TEST_CASE("A prefab with a behavior script is baked and every spawn gets the script with its own values")
 {

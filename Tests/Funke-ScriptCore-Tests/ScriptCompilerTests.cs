@@ -61,10 +61,14 @@ namespace Funke.Tests
             CreateProject();
             WriteScript("Player.cs", "public class Player { public int Speed => 1; }");
 
+            Directory.CreateDirectory(Path.GetDirectoryName(OutputPath)!);
+            File.WriteAllText(OutputPath + ".tmp", "unrelated");
             var first = Compile();
             AssertStatus("compiled", first);
             Assert.True(first.Evaluated);
             Assert.Contains("Player", ReadTypeNames());
+            Assert.Equal("unrelated", File.ReadAllText(OutputPath + ".tmp"));
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(OutputPath)!, ".fnk-*.tmp"));
 
             WriteScript("Player.cs", "public class Player { public int Speed => 2; } public class Enemy { }");
             var second = Compile();
@@ -307,6 +311,114 @@ namespace Funke.Tests
             AssertStatus("compiled", result);
             Assert.True(result.Evaluated);
             Assert.DoesNotContain("B", ReadTypeNames());
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ConditionalPropertiesAndRestoredTimestampsInvalidateEvaluation(bool watcher)
+        {
+            string marker = Path.Combine(m_Root, "toggle");
+            CreateProject(extraTargets: """<PropertyGroup Condition="Exists('toggle')"><DefineConstants>ACTIVE</DefineConstants></PropertyGroup>""");
+            WriteScript("A.cs", """
+                #if ACTIVE
+                public class Enabled { }
+                #else
+                public class Disabled { }
+                #endif
+                """);
+            void Check(string name)
+            {
+                AssertStatus("compiled", Compile(changedPaths: watcher ? [] : null));
+                Assert.Contains(name, ReadTypeNames());
+            }
+            Check("Disabled");
+            Directory.CreateDirectory(marker);
+            Check("Enabled");
+            Directory.Delete(marker);
+            Check("Disabled");
+            File.WriteAllText(marker, "");
+            Check("Enabled");
+            var project = Directory.GetFiles(m_Root, "*.csproj").Single();
+            void Replace(string from, string to)
+            {
+                var stamp = File.GetLastWriteTimeUtc(project);
+                File.WriteAllText(project, File.ReadAllText(project).Replace(from, to));
+                File.SetLastWriteTimeUtc(project, stamp);
+            }
+            Replace("ACTIVE", "PAUSED");
+            Check("Disabled");
+            typeof(CompilerHost).GetMethod("ForgetProjects", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
+            Replace("PAUSED", "ACTIVE");
+            Check("Enabled");
+        }
+
+        [Fact]
+        public void SeparateImportConditionInvalidatesBothCaches()
+        {
+            string settings = Directory.CreateDirectory(Path.Combine(m_Root, "Settings")).FullName;
+            string marker = Path.Combine(settings, "enable.flag");
+            File.WriteAllText(Path.Combine(settings, "Game.props"),
+                "<Project><PropertyGroup><DefineConstants>ACTIVE</DefineConstants></PropertyGroup></Project>");
+            CreateProject(extraTargets: """<ImportGroup Condition="Exists('Settings/enable.flag')"><Import Project="Settings/Game.props" /></ImportGroup>""");
+            WriteScript("A.cs", """
+                #if ACTIVE
+                public class Enabled { }
+                #else
+                public class Disabled { }
+                #endif
+                """);
+            AssertStatus("compiled", Compile());
+            Assert.Contains("Disabled", ReadTypeNames());
+            File.WriteAllText(marker, "");
+            AssertStatus("compiled", Compile(changedPaths: []));
+            Assert.Contains("Enabled", ReadTypeNames());
+            typeof(CompilerHost).GetMethod("ForgetProjects", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
+            File.Delete(marker);
+            AssertStatus("compiled", Compile());
+            Assert.Contains("Disabled", ReadTypeNames());
+        }
+
+        [Fact]
+        public void NestedImportsInvalidateWarmAndPersistedEvaluations()
+        {
+            string settings = Directory.CreateDirectory(Path.Combine(m_Root, "Settings")).FullName;
+            string flags = Path.Combine(settings, "Flags.props");
+            string targets = Path.Combine(settings, "Game.targets");
+            File.WriteAllText(targets,
+                """<Project><Import Project="Flags.props" Condition="Exists('$(MSBuildThisFileDirectory)Flags.props')" /></Project>""");
+            CreateProject(extraTargets: """<Import Project="Settings/Game.targets" Condition="Exists('Settings/Game.targets')" />""");
+            WriteScript("A.cs", """
+                #if FIRST
+                public class One { }
+                #elif SECOND
+                public class Two { }
+                #else
+                public class None { }
+                #endif
+                """);
+            void Check(string type, bool watcher = true)
+            {
+                AssertStatus("compiled", Compile(changedPaths: watcher ? [] : null));
+                Assert.Contains(type, ReadTypeNames());
+            }
+            Check("None");
+            File.WriteAllText(flags, "<Project><PropertyGroup><DefineConstants>FIRST</DefineConstants></PropertyGroup></Project>");
+            Check("One");
+            typeof(CompilerHost).GetMethod("ForgetProjects", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
+            File.WriteAllText(flags, "<Project><PropertyGroup><DefineConstants>SECOND</DefineConstants></PropertyGroup></Project>");
+            File.SetLastWriteTimeUtc(flags, DateTime.UtcNow.AddSeconds(-5));
+            Check("Two");
+            File.Delete(flags);
+            Check("None");
+            File.WriteAllText(targets, "<Project><PropertyGroup><DefineConstants>FIRST</DefineConstants></PropertyGroup></Project>");
+            File.SetLastWriteTimeUtc(targets, DateTime.UtcNow.AddSeconds(-10));
+            Check("One", watcher: false);
+            typeof(CompilerHost).GetMethod("ForgetProjects", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
+            File.Delete(targets);
+            Check("None", watcher: false);
+            File.WriteAllText(targets, "<Project><PropertyGroup><DefineConstants>SECOND</DefineConstants></PropertyGroup></Project>");
+            Check("Two", watcher: false);
         }
 
         [Fact]

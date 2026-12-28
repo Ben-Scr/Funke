@@ -160,6 +160,11 @@ namespace Funke {
 			return shadowDirectory / (sourcePath.stem().string() + "-" + std::to_string(uniqueStamp) + sourcePath.extension().string());
 		}
 
+		// In the registry context, which EnTT destroys after the pools.
+		struct KeptScriptLibraries {
+			std::vector<std::shared_ptr<void>> Libraries;
+		};
+
 		void UnloadLibraryHandle(void* dllHandle)
 		{
 			Platform::UnloadSharedLibrary(dllHandle);
@@ -303,7 +308,10 @@ namespace Funke {
 
 		UnloadDLL();
 
-		m_DllHandle = newDllHandle;
+		m_Library = std::shared_ptr<void>(newDllHandle, [shadowPath](void* handle) {
+			UnloadLibraryHandle(handle);
+			RemoveShadowCopy(shadowPath);
+		});
 		m_CreateFn = newCreateFn;
 		m_DestroyFn = newDestroyFn;
 		m_HasFn = newHasFn;
@@ -356,7 +364,7 @@ namespace Funke {
 		for (const auto& field : GetFieldDefinitions(className)) {
 			auto row = Json::Value::MakeObject();
 			std::string value = field.DefaultValue;
-			if (instance) GetFieldValue(instance, field.Name, value);
+			if (instance && !GetFieldValue(instance, field.Name, value) && className.starts_with("cpp:data:")) return {};
 			row.AddMember("name", field.Name);
 			row.AddMember("type", field.Type == PropertyType::ComponentRef ? "component:" + field.ComponentType : std::string(ToString(field.Type)));
 			row.AddMember("displayName", field.DisplayName);
@@ -412,15 +420,24 @@ namespace Funke {
 		DestroyAllInstances();
 		m_FieldDefinitions.clear();
 
-		UnloadLibraryHandle(m_DllHandle);
-		RemoveShadowCopy(m_LoadedDllPath);
-		m_DllHandle = nullptr;
+		m_Library.reset();
 		m_CreateFn = nullptr;
 		m_DestroyFn = nullptr;
 		m_HasFn = nullptr;
 		m_NameFn = nullptr;
 		m_LoadedDllPath.clear();
 		++m_LoadGeneration;
+	}
+
+	void NativeScriptHost::KeepLibraryFor(Scene& scene) const
+	{
+		if (!m_Library) return;
+		auto& context = scene.GetRegistry().ctx();
+		auto* kept = context.find<KeptScriptLibraries>();
+		if (!kept) kept = &context.emplace<KeptScriptLibraries>();
+		if (std::find(kept->Libraries.begin(), kept->Libraries.end(), m_Library) == kept->Libraries.end()) {
+			kept->Libraries.push_back(m_Library);
+		}
 	}
 
 	bool NativeScriptHost::IsLiveInstance(const NativeScript* script) const

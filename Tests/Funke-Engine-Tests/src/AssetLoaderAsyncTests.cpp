@@ -4,6 +4,7 @@
 #include "Assets/AssetRegistry.hpp"
 #include "Audio/AudioManager.hpp"
 #include "Audio/Backends/MiniaudioBackend.hpp"
+#include "Core/PlatformDetection.hpp"
 #include "Graphics/MeshAsset.hpp"
 #include "Serialization/File.hpp"
 
@@ -181,6 +182,12 @@ TEST_CASE("Async asset publication obeys its per-frame count budget") {
 	AssetLoader::Pump(2.0, 0);
 	for (auto id : requests) CHECK(AssetLoader::GetResult(id).Status == AssetLoadStatus::Pending);
 	size_t completed = 0;
+#if !FNK_PLATFORM_HAS_THREADS
+	// All preparations are deferred. A generous budget lets the count cap decide.
+	AssetLoader::Pump(1000.0, 3);
+	for (auto id : requests) if (AssetLoader::GetResult(id).Succeeded()) ++completed;
+	REQUIRE(completed == 3);
+#endif
 	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
 	while (completed != requests.size() && std::chrono::steady_clock::now() < deadline) {
 		AssetLoader::Pump(0.0, 1);

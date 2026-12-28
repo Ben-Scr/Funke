@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Build/WindowsExecutableIcon.hpp"
+#include "Serialization/Path.hpp"
 
 #ifdef FNK_PLATFORM_WINDOWS
 #include "Graphics/ImageData.hpp"
@@ -147,7 +148,7 @@ namespace Funke::GameBuilder::WindowsExecutableIcon {
 			const std::string& exePath, WORD resType, std::string& outError)
 		{
 			std::vector<ExistingResName> out;
-			HMODULE hMod = ::LoadLibraryExA(exePath.c_str(), nullptr,
+			HMODULE hMod = ::LoadLibraryExW(Path::FromUtf8(exePath).c_str(), nullptr,
 				LOAD_LIBRARY_AS_DATAFILE);
 			if (!hMod) {
 				const DWORD err = ::GetLastError();
@@ -272,7 +273,7 @@ namespace Funke::GameBuilder::WindowsExecutableIcon {
 				EnumerateExistingResources(exePath, 3 /*RT_ICON*/, enumErr);
 			if (!enumErr.empty()) return enumErr;
 
-			HANDLE hUpdate = ::BeginUpdateResourceA(exePath.c_str(), FALSE);
+			HANDLE hUpdate = ::BeginUpdateResourceW(Path::FromUtf8(exePath).c_str(), FALSE);
 			if (!hUpdate) {
 				return "BeginUpdateResource failed (error " +
 					std::to_string(::GetLastError()) + ")";

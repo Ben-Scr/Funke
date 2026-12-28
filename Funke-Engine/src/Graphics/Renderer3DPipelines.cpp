@@ -153,6 +153,10 @@ namespace Funke {
 	std::optional<wgpu::RenderPipeline> Renderer3D::GpuState::FindLitPipeline(const std::unordered_map<uint64_t, wgpu::RenderPipeline>& general,
 		uint64_t key, bool custom) const {
 		const auto found = general.find(key);
+#if defined(FNK_PLATFORM_WEB)
+		// Web validates the general custom pipeline once, without a background specialization.
+		if (custom && found != general.end()) return found->second;
+#endif
 		if (Features != MeshFeature_All) {
 			const auto special = FeaturePipelines.find({ key, Features, custom });
 			if (special != FeaturePipelines.end() && special->second) return special->second;
@@ -168,6 +172,9 @@ namespace Funke {
 		const wgpu::Device device = WebGPUBackend::GetDevice();
 		const wgpu::ConstantEntry features{ .key = "fnk_features", .value = double(Features) };
 		const FeaturePipelineKey featureKey{ key, Features, program != nullptr };
+#if defined(FNK_PLATFORM_WEB)
+		if (program) return CreateCustomPipeline(general, key, desc, *program);
+#endif
 		if (Features != MeshFeature_All && !FeaturePipelines.contains(featureKey)) {
 			// Old shader versions and light setups leave entries behind; the live ones come back in the background.
 			if (FeaturePipelines.size() > 512) FeaturePipelines.clear();
@@ -187,7 +194,11 @@ namespace Funke {
 				Batch->Add(device, desc, store);
 				return nullptr;
 			}
+#if defined(FNK_PLATFORM_WEB)
+			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc);
+#else
 			wgpu::RenderPipeline pipeline = program ? CustomShaderGpu::CreatePipeline(desc, *program) : device.CreateRenderPipeline(&desc);
+#endif
 			++g_PipelineCreations;
 			FeaturePipelines.insert_or_assign(featureKey, pipeline);
 			return pipeline;
@@ -382,12 +393,14 @@ namespace Funke {
 	// opaque output and depth writes even for blended shaders, so the readback holds the nearest drawn fragment.
 	wgpu::RenderPipeline Renderer3D::GpuState::GetCustomPickPipeline(const CustomShaderProgram& program) {
 		if (auto it = CustomPickPipelines.find(program.Id); it != CustomPickPipelines.end()) return it->second;
-		if (CustomPickPipelines.size() > 32) CustomPickPipelines.clear();
 
 		const ShaderDescription& description = program.Description;
 		wgpu::BindGroupLayout customLayout = CustomBindings.GetLayout(description);
-		if (!customLayout) return nullptr;
-		const wgpu::PipelineLayout layout = GetCustomColorPipelineLayout(description, customLayout);
+		const wgpu::PipelineLayout layout = customLayout ? GetCustomColorPipelineLayout(description, customLayout) : nullptr;
+		if (!layout) {
+			CustomPickPipelines.emplace(program.Id, nullptr);
+			return nullptr;
+		}
 		const MeshVertexStreams streams(description);
 		wgpu::ColorTargetState colorTarget{};
 		colorTarget.format = SurfacePick3D::k_ColorFormat;
@@ -417,9 +430,8 @@ namespace Funke {
 		desc.multisample.count = 1;
 		desc.multisample.mask = 0xFFFFFFFF;
 
-		wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
-		CustomPickPipelines.emplace(program.Id, pipeline);
-		return pipeline;
+		++g_PipelineCreations;
+		return CustomShaderGpu::CreateCachedPipeline(CustomPickPipelines, program.Id, desc, program);
 	}
 
 	wgpu::RenderPipeline Renderer3D::GpuState::CreateCustomPipeline(std::unordered_map<uint64_t, wgpu::RenderPipeline>& cache, uint64_t key,
@@ -432,10 +444,8 @@ namespace Funke {
 			});
 			return nullptr;
 		}
-		wgpu::RenderPipeline pipeline = CustomShaderGpu::CreatePipeline(desc, program);
 		++g_PipelineCreations;
-		cache.emplace(key, pipeline);
-		return pipeline;
+		return CustomShaderGpu::CreateCachedPipeline(cache, key, desc, program);
 	}
 
 	void Renderer3D::GpuState::PrepareFramePipelines(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool prepass,
@@ -682,9 +692,9 @@ namespace Funke {
 		const wgpu::DepthStencilState depthState = UntestedDepth();
 		if (depthAttached) desc.depthStencil = &depthState;
 
-		wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
-		CustomSkyPipelines.emplace(key, pipeline);
-		return pipeline;
+		if (!layout) return nullptr;
+		++g_PipelineCreations;
+		return CustomShaderGpu::CreateCachedPipeline(CustomSkyPipelines, key, desc, program);
 	}
 
 	wgpu::RenderPipeline Renderer3D::GpuState::GetLinePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool depthTested, bool grid) {

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -35,6 +34,7 @@ public static unsafe class PlayerPrefs
         fixed (ulong* bits = &number)
         {
             int result = Interop.NativeCallbacks.Bindings.PlayerPrefs_Access(p, (int)op, k, name.Length, bits, text, buffer?.Length ?? 0);
+            if (result == -3) throw new InvalidDataException("Unsupported PlayerPrefs format version.");
             if (result < -1) throw new IOException("Could not access player preferences.");
             return result;
         }
@@ -76,7 +76,7 @@ public static unsafe class PlayerPrefs
     {
         ValidateKey(key);
         if (UseNative) return Access(Operation.HasKey, key) == 1;
-        lock (s_Lock) return Load().ContainsKey(key);
+        lock (s_Lock) return Load(readOnly: true).ContainsKey(key);
     }
 
     public static void DeleteKey(string key)
@@ -196,7 +196,7 @@ public static unsafe class PlayerPrefs
         }
         lock (s_Lock)
         {
-            return Load().TryGetValue(key, out entry) && entry.Kind == kind;
+            return Load(readOnly: true).TryGetValue(key, out entry) && entry.Kind == kind;
         }
     }
 
@@ -205,38 +205,56 @@ public static unsafe class PlayerPrefs
         if (string.IsNullOrEmpty(key)) throw new ArgumentException("PlayerPrefs key must not be empty.", nameof(key));
     }
 
-    private static Dictionary<string, Entry> Load()
+    private static Dictionary<string, Entry> Load(bool readOnly = false)
     {
         if (s_Values != null) return s_Values;
 
-        s_Values = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        var loaded = new Dictionary<string, Entry>(StringComparer.Ordinal);
         string path = GetPath();
-        if (!File.Exists(path)) return s_Values;
+        string json;
+        try
+        {
+            json = File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return s_Values = loaded;
+        }
+        catch (Exception ex) when (readOnly && (ex is IOException or UnauthorizedAccessException))
+        {
+            // Readers can use their defaults. Mutations must retry the read before changing anything.
+            Log.Error($"PlayerPrefs: could not read '{path}': {ex.Message}");
+            return loaded;
+        }
 
         try
         {
-            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject root || root["values"] is not JsonObject values)
+            if (JsonNode.Parse(json) is not JsonObject root) throw new JsonException("expected an object");
+            if (root.TryGetPropertyValue("version", out var version) &&
+                (version is not JsonValue v || !v.TryGetValue<int>(out int number) || number != FormatVersion))
+                throw new InvalidDataException("Unsupported PlayerPrefs format version.");
+            if (root["values"] is not JsonObject values)
                 throw new JsonException("missing 'values' object");
 
             foreach (var (key, node) in values)
             {
                 if (node is not JsonObject typed) continue;
                 if (typed["int"] is JsonValue i && i.TryGetValue(out long l))
-                    s_Values[key] = new Entry(ValueKind.Int, l, 0, null);
+                    loaded[key] = new Entry(ValueKind.Int, l, 0, null);
                 else if (typed["float"] is JsonValue f && f.TryGetValue(out double d))
-                    s_Values[key] = new Entry(ValueKind.Float, 0, d, null);
+                    loaded[key] = new Entry(ValueKind.Float, 0, d, null);
                 else if (typed["string"] is JsonValue t && t.TryGetValue(out string? text) && text != null)
-                    s_Values[key] = new Entry(ValueKind.String, 0, 0, text);
+                    loaded[key] = new Entry(ValueKind.String, 0, 0, text);
             }
         }
-        catch (Exception ex) when (ex is JsonException or IOException or InvalidOperationException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            // Keep the unreadable file for recovery instead of overwriting it on the next save.
-            string backup = path + ".corrupt-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
-            try { File.Move(path, backup, overwrite: true); } catch (IOException) { }
+            string backup = path + ".corrupt-" + Guid.NewGuid().ToString("N");
+            File.Move(path, backup);
+            loaded.Clear();
             Log.Error($"PlayerPrefs: '{path}' was unreadable ({ex.Message}); starting empty, original kept as '{backup}'.");
         }
 
-        return s_Values;
+        return s_Values = loaded;
     }
 }

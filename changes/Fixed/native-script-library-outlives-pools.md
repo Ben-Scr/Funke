@@ -1,0 +1,1 @@
+- **Games with C++ scripts no longer crash on exit.** When a script was the first to add a component type to a scene (for example `MaterialInstanceValuesComponent` for a hit flash), quitting ended with an access violation, because the script library was unloaded before the scene destroyed its component pools. A scene now keeps the library in memory until its pools are gone.

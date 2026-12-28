@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -312,7 +313,7 @@ class StructuredEvidenceTests(unittest.TestCase):
     def test_capture_and_aggregate_cli_write_failure_artifact(self):
         from check_ci_evidence import main
         output = self.root / "report.json"
-        with patch.dict("os.environ", {"CORE_ONLY": "true", "VALIDATION_PLATFORMS": "all", "NEEDS_JSON": "{}"}), \
+        with patch("os.environ", {**os.environ, "CORE_ONLY": "true", "VALIDATION_PLATFORMS": "all", "NEEDS_JSON": "{}"}), \
                 patch("sys.argv", ["evidence", "--summary", str(self.root / "summary.md"),
                                    "--evidence-dir", str(self.root), "--output", str(output)]), \
                 patch("sys.stdout", new_callable=io.StringIO):

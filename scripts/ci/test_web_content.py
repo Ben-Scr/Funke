@@ -52,6 +52,8 @@ class WebContentTests(unittest.TestCase):
         (self.source / "Assets.fbundle").write_bytes(payload)
         manifest = web.stage_browser_content(self.source, self.output, 8)
         chunk = manifest["chunks"]["Assets.fbundle"]
+        self.assertEqual(manifest["fileSizes"], [len(payload)])
+        self.assertEqual(chunk["partBytes"], 8)
         self.assertEqual(chunk["size"], len(payload))
         self.assertEqual([8, 8, 7], [(self.output / p).stat().st_size for p in chunk["parts"]])
         self.assertEqual(payload, b"".join((self.output / p).read_bytes() for p in chunk["parts"]))
@@ -68,6 +70,7 @@ class WebContentTests(unittest.TestCase):
         (self.source / "funke-content.json").write_text("old manifest")
         manifest = web.stage_browser_content(self.source, self.output, 8)
         self.assertEqual(manifest["files"], ["bin/Dist/Game.dll", "empty"])
+        self.assertEqual(manifest["fileSizes"], [8, 0])
         self.assertEqual(manifest["directories"], ["bin", "bin/Dist"])
         self.assertNotIn("chunks", manifest)
         self.assertEqual((self.output / "Licenses/notice").read_text(), "license")

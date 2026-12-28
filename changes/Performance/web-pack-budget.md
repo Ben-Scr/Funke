@@ -1,0 +1,1 @@
+- Single-threaded Web players keep a configurable 64 MiB soft limit on downloaded packs. In Chrome, 16 levels held 64 instead of 128 MiB. Revisits added 80 MiB of traffic with HTTP caching disabled.

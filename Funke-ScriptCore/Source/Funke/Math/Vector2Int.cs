@@ -19,7 +19,9 @@ public struct Vector2Int : IEquatable<Vector2Int>
     public Vector2Int(int x, int y) { X = x; Y = y; }
     public Vector2Int(Vector3Int v) { X = v.X; Y = v.Y; }
 
-    public float Length() => Mathf.Sqrt(LengthSquared());
+    private static float Magnitude(double x, double y) => (float)Math.Sqrt(x * x + y * y);
+
+    public float Length() => Magnitude(X, Y);
     public int LengthSquared() => X * X + Y * Y;
 
     public void Clamp(Vector2Int min, Vector2Int max)
@@ -29,7 +31,8 @@ public struct Vector2Int : IEquatable<Vector2Int>
     }
 
     public static int Dot(Vector2Int a, Vector2Int b) => a.X * b.X + a.Y * b.Y;
-    public static float Distance(Vector2Int a, Vector2Int b) => (a - b).Length();
+    public static float Distance(Vector2Int a, Vector2Int b) =>
+        Magnitude((double)a.X - b.X, (double)a.Y - b.Y);
 
     public static Vector2Int Min(Vector2Int a, Vector2Int b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y));
     public static Vector2Int Max(Vector2Int a, Vector2Int b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));

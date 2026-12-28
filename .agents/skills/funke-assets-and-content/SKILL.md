@@ -99,7 +99,7 @@ A `DataAsset` class defines the schema. Each `.dataasset` file has its own GUID 
 ```csharp
 using Funke;
 
-[CreateDataAsset("Gameplay/Item Data")]   // adds a Create → Data Asset → Gameplay/Item Data menu entry
+[CreateDataAsset("Gameplay/Item Data")]   // adds a Create → Data Assets → Gameplay/Item Data menu entry
 public class ItemData : DataAsset
 {
     public int MaxStack = 99;
@@ -118,7 +118,7 @@ public class RarityData : DataAsset { public string Name = "Common"; public Colo
 
 ### Create & reference
 
-- **Editor:** Asset Browser → right-click → **Create → Data Asset → <your menu path>** → name it → edit fields in the Inspector.
+- **Editor:** Project panel → right-click empty space → **Create → Data Assets → <your menu path>** → name it → edit fields in the Inspector.
 - **From a script (slot):** `public ItemData? Item;` shows a Data Asset picker; reference saved by GUID.
 - **From code:** `AssetManager.Load<ItemData>("Items/Sword.dataasset")` or `AssetManager.FindAll<ItemData>("Items/Weapons")`.
 
@@ -128,7 +128,7 @@ A `.dataasset` stores the class `type` name, a format `version`, and the field v
 File format, list encodings, generator helpers and patterns (enemy types, waves, levels, catalogs): `funke-make-a-game` → `references/data-driven.md`.
 ## Hot reload & purging (editor)
 
-- Editing a `.png`/`.ttf`/`.wav` on disk re-decodes and re-uploads it live; Asset Browser thumbnails refresh. The shipped runtime reads files once (no hot reload).
+- Editing a `.png`/`.ttf`/`.wav` on disk re-decodes and re-uploads it live; Project panel thumbnails refresh. The shipped runtime reads files once (no hot reload).
 - Managers cache loaded assets behind generation-checked handles. Texture purging preserves built-ins, runtime textures, direct scene references, indirect material/3D-particle texture references, and registered reference providers. Runtime textures remain owned by their script `Texture` objects and must be disposed explicitly.
 
 ## Pitfalls

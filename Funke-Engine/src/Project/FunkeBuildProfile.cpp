@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Project/FunkeBuildProfile.hpp"
 #include "Serialization/File.hpp"
+#include "Serialization/Path.hpp"
 #include "Serialization/Json.hpp"
 #include "Core/Log.hpp"
 
@@ -178,7 +179,7 @@ namespace Funke {
 		root.AddMember("assetBundleCompression", std::string(AssetBundle::CompressionName(BundleCompression)));
 
 		std::error_code ec;
-		const std::filesystem::path target(filePath);
+		const auto target = Path::FromUtf8(filePath);
 		if (target.has_parent_path()) {
 			std::filesystem::create_directories(target.parent_path(), ec);
 		}
@@ -187,7 +188,7 @@ namespace Funke {
 
 	FunkeBuildProfile FunkeBuildProfile::Load(const std::string& filePath) {
 		FunkeBuildProfile profile;
-		profile.Name = std::filesystem::path(filePath).stem().string();
+		profile.Name = Path::ToUtf8(Path::FromUtf8(filePath).stem());
 
 		if (!File::Exists(filePath)) {
 			return profile;
@@ -298,7 +299,9 @@ namespace Funke {
 		if (directory.empty()) return 0;
 
 		std::error_code ec;
-		std::filesystem::create_directories(directory, ec);
+		const auto folder = Path::FromUtf8(directory);
+		std::filesystem::create_directories(folder, ec);
+		if (ec) return 0;
 
 		struct DefaultSpec {
 			const char* Name;
@@ -313,25 +316,24 @@ namespace Funke {
 
 		int written = 0;
 		for (const auto& spec : defaults) {
-			const std::filesystem::path target =
-				std::filesystem::path(directory) /
-				(std::string(spec.Name) + std::string(FileExtension));
+			const auto target = folder / (std::string(spec.Name) + std::string(FileExtension));
 
 			// Never clobber an existing file — preserves user edits if this
 			// helper is ever invoked over a project that already has profiles.
-			if (std::filesystem::exists(target, ec)) continue;
+			if (std::filesystem::exists(target, ec) || ec) continue;
+			const auto path = Path::ToUtf8(target);
 
 			FunkeBuildProfile profile;
 			profile.Name = spec.Name;
 			profile.Platform = spec.Platform;
 			profile.RenderBackend = spec.Backend;
-			if (profile.Save(target.string())) {
+			if (profile.Save(path)) {
 				FNK_INFO_TAG("Build", "Seeded default build profile '{}' at '{}'.",
-					profile.Name, target.string());
+					profile.Name, path);
 				++written;
 			} else {
 				FNK_WARN_TAG("Build", "Failed to write default build profile '{}' to '{}'.",
-					profile.Name, target.string());
+					profile.Name, path);
 			}
 		}
 		return written;

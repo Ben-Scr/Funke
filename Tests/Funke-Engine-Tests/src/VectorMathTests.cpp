@@ -150,3 +150,22 @@ TEST_CASE("Random circle helpers reject non-finite radii")
 	CHECK(nanOnCircle.x == 0.0f);
 	CHECK(nanOnCircle.y == 0.0f);
 }
+
+TEST_CASE("Vector lengths and interpolation retain representable results at float extremes")
+{
+	for (float scale : { 1e-30f, 1e20f }) {
+		const Vec2 v{ 3 * scale, 4 * scale };
+		CHECK(Length(v) / scale == doctest::Approx(5.0f));
+		CHECK(Magnitude(v) == Length(v));
+		CHECK(Vector::Distance(v, Zero()) == Length(v));
+		CHECK(Normalized(v).x == doctest::Approx(0.6f));
+		CHECK(Normalized(v).y == doctest::Approx(0.8f));
+	}
+	for (float a : { -2e38f, 2e38f }) {
+		for (float t : { 0.0f, 0.5f, 1.0f }) {
+			const auto expected = a * (1 - 2 * t);
+			CHECK(Funke::Lerp(a, -a, t) == expected);
+			CHECK(Vector::Lerp({ a, 0 }, { -a, 0 }, t).x == expected);
+		}
+	}
+}

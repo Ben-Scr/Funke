@@ -31,6 +31,16 @@ public class GameDataPathTests
         Assert.Equal(Path.Combine("root", "Studio", "GameA"), a);
     }
 
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("\u00a0")]
+    [InlineData("...")]
+    public void NonemptyProfileNeverSelectsPlayerData(string profile)
+    {
+        Assert.Equal(Path.Combine("root", "Profiles", "Test"), Application.WithPrefsProfile("root", profile));
+        Assert.Equal("root", Application.WithPrefsProfile("root", ""));
+    }
+
     [Fact]
     public void MissingCompanyAndNameFallBackToDefaults()
     {
@@ -117,6 +127,48 @@ public class PlayerPrefsTests : IDisposable
         Assert.False(File.Exists(PrefsPath));
     }
 
+    [Theory]
+    [InlineData("99")]
+    [InlineData("null")]
+    [InlineData("1.5")]
+    [InlineData("\"1\"")]
+    public void UnsupportedVersionCannotBeOverwritten(string version)
+    {
+        string json = "{\"version\":" + version + ",\"next\":true,\"values\":{\"key\":{\"list\":[]}}}";
+        File.WriteAllText(PrefsPath, json);
+        Assert.Throws<InvalidDataException>(() => PlayerPrefs.GetInt("coins"));
+        Assert.Throws<InvalidDataException>(() => PlayerPrefs.SetInt("coins", 2));
+        PlayerPrefs.Save();
+        Assert.Equal(json, File.ReadAllText(PrefsPath));
+        Assert.Empty(Directory.GetFiles(m_Dir.Path, "prefs.json.corrupt-*"));
+        File.WriteAllText(PrefsPath, "{\"values\":{\"coins\":{\"int\":77}}}");
+        Assert.Equal(77, PlayerPrefs.GetInt("coins"));
+    }
+
+    [Fact]
+    public void LockedFileIsRetriedBeforeAnyMutation()
+    {
+        PlayerPrefs.SetInt("coins", 77);
+        PlayerPrefs.Save();
+        PlayerPrefs.ResetForTests(PrefsPath);
+
+        using (File.Open(PrefsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal(-1, PlayerPrefs.GetInt("coins", -1));
+            Assert.False(PlayerPrefs.HasKey("coins"));
+            Assert.ThrowsAny<IOException>(() => PlayerPrefs.SetInt("other", 1));
+            Assert.ThrowsAny<IOException>(() => PlayerPrefs.DeleteAll());
+            PlayerPrefs.Save();
+        }
+
+        PlayerPrefs.SetInt("other", 1);
+        PlayerPrefs.Save();
+        PlayerPrefs.ResetForTests(PrefsPath);
+        Assert.Equal(77, PlayerPrefs.GetInt("coins"));
+        Assert.Equal(1, PlayerPrefs.GetInt("other"));
+        Assert.Empty(Directory.GetFiles(m_Dir.Path, "prefs.json.corrupt-*"));
+    }
+
     [Fact]
     public void CorruptFileIsKeptAsBackupAndStoreStartsEmpty()
     {
@@ -142,6 +194,25 @@ public class PlayerPrefsTests : IDisposable
 [Collection("PersistentStorage")]
 public class SaveDataTests : IDisposable
 {
+    public sealed class Validated
+    {
+        public int Count { get; set { ArgumentOutOfRangeException.ThrowIfNegative(value); field = value; } }
+    }
+
+    [Fact]
+    public void RejectedPropertyReturnsFallbackWithoutChangingSlot()
+    {
+        SaveData.Save("old", new { Count = -1 });
+        string path = SaveData.GetPath("old");
+        string original = File.ReadAllText(path);
+        Assert.False(SaveData.TryLoad<Validated>("old", out var value));
+        Assert.Null(value);
+        var fallback = new Validated { Count = 5 };
+        Assert.Same(fallback, SaveData.Load("old", fallback));
+        Assert.Equal(original, File.ReadAllText(path));
+        Assert.Throws<ArgumentException>(() => SaveData.Load("a/b", fallback));
+    }
+
     [Fact]
     public void FailedAtomicPublicationCleansOnlyItsPrivateTemporaryFile()
     {

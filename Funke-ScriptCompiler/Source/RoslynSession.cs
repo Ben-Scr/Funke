@@ -337,13 +337,8 @@ sealed class RoslynSession
     // The editor reads the assembly from bytes, so replacing it is safe; the rename keeps readers from seeing half a file.
     static void WriteAtomically(string path, MemoryStream content)
     {
-        string temporary = path + ".tmp";
-        using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            content.Position = 0;
-            content.CopyTo(file);
-        }
-        File.Move(temporary, path, overwrite: true);
+        content.Position = 0;
+        CompilerOutput.WriteAtomically(path, content.CopyTo);
     }
 }
 

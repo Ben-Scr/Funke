@@ -1,0 +1,2 @@
+- Transferring 1,024 box colliders between 2D bodies with explicit mass took 1.56 ms instead of 65.98 ms. Joining them took 1.54 ms instead of 54.86 ms on Windows x64 Release with a Ryzen 9 7900X.
+- Transferring 512 boxes between spinning bodies took 10.24 ms instead of 17.09 ms on Windows x64 Release with a Ryzen 9 7900X. The measurements include hierarchy propagation and physics synchronization.

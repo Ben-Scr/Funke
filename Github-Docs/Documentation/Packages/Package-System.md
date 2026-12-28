@@ -256,7 +256,7 @@ End users install packages through the editor's **Package Manager**, which reads
 
 Install flow:
 
-1. Fetch the registry `index.json` (atomic write to a cache file).
+1. Fetch the registry `index.json`. Each CLI lookup uses a private directory under the project's `.funke` folder. The package tool closes its own temporary file before replacing the output. If downloading or replacing fails, the previous file remains intact and the CLI stops before planning an install. Concurrent lookups read and clean up their own indexes.
 2. Plan the install: pick the newest release that supports this engine, then the newest fitting release of each dependency that is missing or outside its range. A plan that would push an installed package outside a range another installed package declares is refused, with the reason.
 3. For each release in the plan (dependencies first): download the zip, **verify its SHA-256**, extract it (rejecting path-traversal and zip-bomb tricks), move the single top-level folder into `<project>/Packages/`, and check that it contains the expected name and version.
 4. Add the requested package to the project's allow-list (dependencies load transitively) and update `packages-lock.json`.

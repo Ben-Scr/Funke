@@ -219,7 +219,11 @@ Native callers can use `PreloadSceneAsync`, then `ActivatePreloadedScene(operati
 
 ## Saving scenes: the `.scene` file
 
-Scenes are saved to disk as **`.scene` files** (JSON by default; a compact binary format is also available). A scene file stores:
+Saving and **Save As** both use the project's JSON or binary setting. The copy gets a new scene ID and takes its name from the destination filename. It retains entity IDs and their references, so open it separately from the original. Creating the copy leaves the source file unchanged.
+
+When reading numeric fields in native tools, `Json::Value::AsIntOr`, `AsInt64Or` and `AsUInt64Or` return the caller's fallback for non-finite numbers, including NaN in an in-memory value. Valid fractional numbers are truncated toward zero within the supported range.
+
+A scene file stores:
 
 - the scene's **name** and id, and a format **version**,
 - the scene's **systems** (and any of their saved settings),

@@ -1,4 +1,5 @@
 #pragma once
+#include "Assets/AssetReadBatch.hpp"
 #include "Components/General/EntityMetaDataComponent.hpp"
 #include "Core/Export.hpp"
 #include "Scene/EntityHandle.hpp"
@@ -48,6 +49,7 @@ namespace Funke {
 		static Json::Value SerializeScene(Scene& scene);
 		static bool DeserializeScene(Scene& scene, const Json::Value& root, std::string_view source = {});
 
+		static bool SaveCopyToFile(Scene& scene, const std::string& path);
 		static bool SaveToFile(Scene& scene, const std::string& path);
 		static bool SaveToFile(Scene& scene, const std::string& path, bool logSuccess);
 		static bool SaveToFile(Scene& scene, const std::string& path, SceneSerializationFormat format);
@@ -158,6 +160,7 @@ namespace Funke {
 		// Shared by the whole-DOM load (DeserializeScene) and the streaming binary load: the
 		// parent-link / child-order fixups deferred until every entity exists.
 		struct SceneLoadState {
+			AssetRecoveryScan recoveryScan;
 			std::vector<std::pair<EntityHandle, uint64_t>> pendingParents;
 			std::unordered_map<uint32_t, int> childIndexByEntity;
 			size_t nextEntity = 0;

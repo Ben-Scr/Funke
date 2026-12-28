@@ -34,7 +34,8 @@ public static class SaveData
             value = JsonSerializer.Deserialize<T>(File.ReadAllText(path), CreateOptions());
             return value != null;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException)
+        // Game constructors, setters and converters can also reject stored values.
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
             Log.Error($"SaveData: could not load slot '{slot}': {ex.Message}");
             return false;

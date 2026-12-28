@@ -66,6 +66,12 @@ funke_add_engine(
     WEBGPU_INCLUDE_DIRS ${FUNKE_WEBGPU_INCLUDE_DIRS}
     ${_funke_modules})
 
+# Development players can opt into timestamp queries without linking the desktop profiler.
+if(FUNKE_CONFIGURATION STREQUAL "Development")
+    target_sources(FunkeEngine PRIVATE "${FUNKE_ROOT}/Funke-Engine/src/Profiling/GpuTimer.cpp")
+    target_compile_definitions(FunkeEngine PUBLIC FUNKE_WEB_GPU_TIMING=1)
+endif()
+
 if(FUNKE_WEB_MANAGED)
     add_library(FunkeWeb STATIC
         "${CMAKE_CURRENT_LIST_DIR}/WebMain.cpp"
@@ -95,7 +101,7 @@ target_link_options(index PRIVATE
     "-sFORCE_FILESYSTEM=1"
     "-sENVIRONMENT=web"
     "-lidbfs.js"
-    "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString']")
+    "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString','FS']")
 if(FUNKE_WEB_THREADS)
     # A new Worker only starts once the main thread returns to the browser, so a thread the engine waits for must
     # come from this pool: up to 8 job workers, 4 audio decoders, 4 asset loads and 3 short tasks.

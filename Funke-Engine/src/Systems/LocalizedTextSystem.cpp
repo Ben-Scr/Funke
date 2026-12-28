@@ -12,10 +12,15 @@
 namespace Funke {
 
 	bool LocalizedTextSystem::Apply(LocalizedTextComponent& component, TextRendererComponent& text) {
-		if (component.Key.empty()) return false;
+		if (component.Key.empty()) {
+			component.AppliedKey.clear();
+			text.HasAppliedLocalization = false;
+			return false;
+		}
 		const std::uint32_t revision = GameLocalization::GetRevision();
-		if (component.AppliedRevision == revision && component.AppliedKey == component.Key) return false;
+		if (text.HasAppliedLocalization && component.AppliedRevision == revision && component.AppliedKey == component.Key) return false;
 
+		text.HasAppliedLocalization = true;
 		component.AppliedRevision = revision;
 		component.AppliedKey = component.Key;
 		const std::string& translated = GameLocalization::Get(component.Key);

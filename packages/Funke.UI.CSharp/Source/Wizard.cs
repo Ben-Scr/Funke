@@ -59,8 +59,9 @@ public sealed class Wizard
     public event Action? Cancelled;
 
     public List<WizardStep> Steps { get; } = [];
-    public int Current => current;
-    public bool IsLast => current >= Steps.Count - 1;
+    private int StepCount => Math.Min(Steps.Count, k_MaxSteps);
+    public int Current => Math.Min(current, Math.Max(0, StepCount - 1));
+    public bool IsLast => Current >= StepCount - 1;
     /// <summary>The message the current step's check gave, or empty.</summary>
     public string Error => error;
     public bool IsDone(int step) => done.Contains(step);
@@ -105,7 +106,7 @@ public sealed class Wizard
 
     public WizardStep Add(string title, ContentBuilder? content = null, Func<string?>? validate = null)
     {
-        if (Steps.Count == k_MaxSteps) throw new InvalidOperationException($"A wizard has at most {k_MaxSteps} steps.");
+        if (StepCount >= k_MaxSteps) throw new InvalidOperationException($"A wizard has at most {k_MaxSteps} steps.");
         var step = new WizardStep(title) { Content = content, Validate = validate };
         Steps.Add(step);
         Changed?.Invoke();
@@ -124,7 +125,7 @@ public sealed class Wizard
     /// <summary>Goes to a step without checks, as code may.</summary>
     public void Go(int step)
     {
-        int next = Math.Clamp(step, 0, Math.Max(0, Steps.Count - 1));
+        int next = Math.Clamp(step, 0, Math.Max(0, StepCount - 1));
         error = "";
         if (next == current) { Changed?.Invoke(); return; }
         current = next;
@@ -136,7 +137,8 @@ public sealed class Wizard
     /// <summary>Runs the current step's check and goes on, or finishes on the last step. False when the check refused.</summary>
     public bool TryNext()
     {
-        if (Steps.Count == 0) return false;
+        current = Current;
+        if (StepCount == 0) return false;
         if (readOnly)
         {
             if (IsLast) return false;
@@ -174,9 +176,10 @@ public sealed class Wizard
     private void BuildCore(WidgetTree tree, ulong parent)
     {
         ArgumentNullException.ThrowIfNull(tree);
-        int count = Math.Min(Steps.Count, k_MaxSteps);
-        current = Math.Clamp(current, 0, Math.Max(0, count - 1));
-        bool subtitles = Steps.Exists(s => s.Subtitle.Length > 0);
+        int count = StepCount;
+        current = Current;
+        bool subtitles = false;
+        for (int i = 0; i < count; ++i) subtitles |= Steps[i].Subtitle.Length > 0;
         float label = FontSize * 1.35f, indicatorHeight = CircleSize + 8 + label * (subtitles ? 1.8f : 1);
         tree.Add(new(first, Kind.Column, parent) { Height = ContentHeight == 0 ? 0 : -1, Gap = 20 }).Part("wizard");
         tree.Add(new(Indicator, Kind.Row, first) { Height = indicatorHeight, Gap = 0 }, "",
@@ -268,7 +271,7 @@ public sealed class Wizard
         else if (e.Id >= Step(0) && e.Id < Step(k_MaxSteps) && (e.Id - Step(0)) % 8 == 0)
         {
             int step = (int)((e.Id - Step(0)) / 8);
-            if (step < Steps.Count && (step < current || (AllowJumpToVisited && step <= visited))) Go(step);
+            if (step < StepCount && (step < current || (AllowJumpToVisited && step <= visited))) Go(step);
         }
         return true;
     }

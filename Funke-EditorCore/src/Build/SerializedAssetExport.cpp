@@ -12,14 +12,14 @@ namespace Funke::GameBuilder {
         }
     }
 	bool IsSerializedAssetPath(const std::filesystem::path& path) {
-		std::string ext = path.extension().string();
+		std::string ext = Path::ToUtf8(path.extension());
 		std::transform(ext.begin(), ext.end(), ext.begin(),
 			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 		return ext == ".scene" || ext == ".prefab" || ext == ".dataasset";
 	}
 
 	int ConvertSerializedAssets(const std::filesystem::path& rootDir, SceneSerializationFormat format,
-		const std::function<void(int, int, const std::string&)>& onProgress, std::string* failureMessage)
+		const std::function<void(int, int, const std::string&)>& onProgress, std::string* failureMessage, std::vector<std::string>* completed)
 	{
 		if (!std::filesystem::exists(rootDir)) {
 			if (failureMessage) *failureMessage = "asset directory does not exist";
@@ -62,6 +62,7 @@ namespace Funke::GameBuilder {
 			std::string error;
 			if (SceneSerializer::ConvertFileFormat(Path::ToUtf8(targets[i]), format, error)) {
 				++converted;
+				if (completed) completed->push_back(Path::ToUtf8(targets[i]));
 			}
 			else if (failureMessage && failureMessage->empty()) {
 				*failureMessage = AssetName(targets[i], rootDir) + ": " + error;

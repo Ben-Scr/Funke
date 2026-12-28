@@ -69,7 +69,8 @@ public readonly struct JobHandle
 
     public bool IsCompleted => IsComplete;
     public bool IsFaulted => m_Task?.IsFaulted ?? m_NativeState?.IsFaulted ?? false;
-    public bool IsCanceled => m_Task?.IsCanceled ?? false;
+    /// <summary>True once the job ended because its token was canceled. Such a job is not faulted and has no <see cref="Exception"/>; <see cref="Complete"/> throws an <see cref="OperationCanceledException"/>.</summary>
+    public bool IsCanceled => m_Task?.IsCanceled ?? m_NativeState?.IsCanceled ?? false;
     public Exception? Exception => m_Task?.Exception?.GetBaseException() ?? m_NativeState?.Exception;
 
     public void Complete() => Job.Wait(this);
@@ -96,15 +97,25 @@ internal sealed class NativeJobState
     private ExceptionDispatchInfo? m_Exception;
     internal ulong Handle { get; set; }
     internal bool IsComplete => m_Completion.Task.IsCompleted;
-    internal bool IsFaulted => Volatile.Read(ref m_Exception) != null;
-    internal Exception? Exception => Volatile.Read(ref m_Exception)?.SourceException;
+    internal bool IsCanceled => m_Completion.Task.IsCanceled;
+    internal bool IsFaulted => Exception != null;
+    // Cancellation is not a fault, as for the Task-backed handles.
+    internal Exception? Exception
+        => Volatile.Read(ref m_Exception)?.SourceException is { } exception and not OperationCanceledException ? exception : null;
 
     internal void SetException(Exception exception)
-        => Interlocked.CompareExchange(ref m_Exception, ExceptionDispatchInfo.Capture(exception), null);
+    {
+        ExceptionDispatchInfo captured = ExceptionDispatchInfo.Capture(exception);
+        ExceptionDispatchInfo? first = Interlocked.CompareExchange(ref m_Exception, captured, null);
+        // A batch that failed outranks one that was canceled, or the failure would go unnoticed.
+        if (first?.SourceException is OperationCanceledException && exception is not OperationCanceledException)
+            Interlocked.CompareExchange(ref m_Exception, captured, first);
+    }
 
     internal void Finish()
     {
-        if (m_Exception is { } exception) m_Completion.TrySetException(exception.SourceException);
+        if (m_Exception?.SourceException is OperationCanceledException canceled) m_Completion.TrySetCanceled(canceled.CancellationToken);
+        else if (m_Exception is { } exception) m_Completion.TrySetException(exception.SourceException);
         else m_Completion.TrySetResult();
     }
 
@@ -112,7 +123,8 @@ internal sealed class NativeJobState
     {
         // Wait may steal a callback that recursively completes this same handle.
         if (!IsComplete) Job.WaitNativeHandle(Handle);
-        m_Completion.Task.GetAwaiter().GetResult();
+        try { m_Completion.Task.GetAwaiter().GetResult(); }
+        catch (OperationCanceledException) { } // the job's own exception below has the better stack trace
         Volatile.Read(ref m_Exception)?.Throw();
     }
 
@@ -142,8 +154,20 @@ public static class JobSystem
     /// Web builds with C#: results are the same, but splitting work does not make it faster.
     /// </summary>
     public static bool IsParallel => WorkerCount > 0;
-    public static bool IsCallerWorker => Thread.CurrentThread.IsThreadPoolThread;
-    public static int WorkerIndex => -1;
+    /// <summary>Whether the calling thread runs jobs: an engine worker, or a .NET thread pool thread, which runs Action jobs and jobs with a dependency.</summary>
+    public static bool IsCallerWorker => WorkerIndex >= 0 || Thread.CurrentThread.IsThreadPoolThread;
+    /// <summary>Index of the calling engine worker, starting at 0. -1 on every other thread, including .NET thread pool threads.</summary>
+    public static int WorkerIndex
+    {
+        get
+        {
+            unsafe
+            {
+                var fn = NativeCallbacks.Bindings.JobSystem_GetCallerWorkerIndex;
+                return fn != null ? fn() : -1;
+            }
+        }
+    }
 
     public static void Initialize(JobSystemSpec spec = default)
     {

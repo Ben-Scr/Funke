@@ -1,5 +1,7 @@
 #include "pch.hpp"
 #include "Physics/CompoundColliders2D.hpp"
+#include "Physics/CompoundMass2D.hpp"
+#include "Components/Physics/RestoreColliderProperties2D.hpp"
 #include "Physics/PhysicsScene2D.hpp"
 #include "Physics/PhysicsSystem2D.hpp"
 
@@ -13,11 +15,71 @@
 #include "Scene/Scene.hpp"
 
 #include <algorithm>
+#include <unordered_map>
 #include <vector>
 
 namespace Funke {
 	namespace {
 		constexpr int k_MaxDepth = 1024;
+
+		// Shape setters and construct hooks are synchronous. Limit deferral to the
+		// bodies selected by this refresh, including on early return or exception.
+		struct MassBatch {
+			enum class Update { None, Shapes, Override };
+			struct Owner {
+				EntityHandle Entity;
+				Update Pending = Update::None;
+			};
+			inline static thread_local MassBatch* Current = nullptr;
+			MassBatch* Previous = Current;
+			entt::registry& Registry;
+			std::unordered_map<uint64_t, Owner> Owners;
+			// Siblings typically share a body. Element pointers survive map rehash.
+			uint64_t LastKey = 0;
+			Owner* LastOwner = nullptr;
+
+			explicit MassBatch(entt::registry& registry) : Registry(registry) { Current = this; }
+			MassBatch(const MassBatch&) = delete;
+			MassBatch& operator=(const MassBatch&) = delete;
+
+			void Include(EntityHandle owner, b2BodyId body) {
+				// Box2D adjusts linear velocity at each center shift on a spinning body.
+				const auto key = b2StoreBodyId(body);
+				if (LastOwner && LastKey == key) return;
+				if (b2Body_GetAngularVelocity(body) != 0.0f) return;
+				LastOwner = &Owners.try_emplace(key, Owner{ owner }).first->second;
+				LastKey = key;
+			}
+			static void IncludeForRehome(EntityHandle owner) {
+				if (!Current || !Current->Registry.valid(owner)) return;
+				auto* rb = Current->Registry.try_get<Rigidbody2DComponent>(owner);
+				if (rb && rb->IsValid()) Current->Include(owner, rb->GetBodyHandle());
+			}
+			static Owner* Find(b2BodyId body) {
+				if (!Current) return nullptr;
+				const auto key = b2StoreBodyId(body);
+				if (Current->LastOwner && Current->LastKey == key) return Current->LastOwner;
+				const auto it = Current->Owners.find(key);
+				return it == Current->Owners.end() ? nullptr : &it->second;
+			}
+			void Flush() {
+				for (auto& [key, owner] : Owners) {
+					const auto pending = owner.Pending;
+					if (pending == Update::None) continue;
+					owner.Pending = Update::None;
+					auto* rb = Registry.try_get<Rigidbody2DComponent>(owner.Entity);
+					if (!rb || !rb->IsValid() || b2StoreBodyId(rb->GetBodyHandle()) != key) continue;
+					b2Body_ApplyMassFromShapes(rb->GetBodyHandle());
+					if (pending == Update::Override) rb->ApplyMassFromState();
+				}
+				LastOwner = nullptr;
+				Owners.clear();
+			}
+			~MassBatch() {
+				Current = Previous;
+				Flush();
+			}
+		};
 
 		// Sticky per scene: once a part existed, Refresh keeps running so parts are detached when the flag goes away.
 		struct CompoundUsage2D {
@@ -52,6 +114,21 @@ namespace Funke {
 			auto* state = scene.GetRegistry().ctx().find<std::unique_ptr<PhysicsScene2D>>();
 			return state ? state->get() : nullptr;
 		}
+	}
+
+	bool DeferCompoundMass2D(b2BodyId body) {
+		auto* owner = MassBatch::Find(body);
+		if (!owner) return false;
+		// A later density change recomputes mass even after an explicit override.
+		owner->Pending = MassBatch::Update::Shapes;
+		return true;
+	}
+
+	bool DeferCompoundMassOverride2D(b2BodyId body) {
+		auto* owner = MassBatch::Find(body);
+		if (!owner || owner->Pending == MassBatch::Update::None) return false;
+		owner->Pending = MassBatch::Update::Override;
+		return true;
 	}
 
 	EntityHandle CompoundColliders2D::FindOwner(const Scene& scene, EntityHandle collider) {
@@ -107,6 +184,7 @@ namespace Funke {
 		auto& registry = scene.GetRegistry();
 		part.m_BodyId = registry.get<Rigidbody2DComponent>(owner).GetBodyHandle();
 		part.m_CompoundOwner = owner;
+		MassBatch::IncludeForRehome(owner);
 		StoreFrame(part, ComputeFrame(scene, collider, owner));
 		registry.ctx().emplace<CompoundUsage2D>().Used = true;
 	}
@@ -173,6 +251,7 @@ namespace Funke {
 			if (!anyOwner) return;
 		}
 
+		MassBatch masses(registry);
 		std::vector<EntityHandle> rebind;
 		if (CompoundUsage2D* released = registry.ctx().find<CompoundUsage2D>()) {
 			rebind = std::move(released->Released);
@@ -195,6 +274,7 @@ namespace Funke {
 				const Frame frame = ComputeFrame(scene, entity, owner);
 				if (SameFrame(frame, collider)) continue;
 				StoreFrame(collider, frame);
+				masses.Include(owner, collider.m_BodyId);
 				RebuildGeometry(scene, entity);
 			}
 		};
@@ -205,6 +285,7 @@ namespace Funke {
 		std::sort(rebind.begin(), rebind.end());
 		rebind.erase(std::unique(rebind.begin(), rebind.end()), rebind.end());
 
+		masses.Flush();
 		for (const EntityHandle entity : rebind) Rehome(scene, entity);
 	}
 
@@ -222,6 +303,7 @@ namespace Funke {
 			auto callbacks = owned ? dispatcher.SnapshotCallbacks(collider->m_ShapeId) : CollisionDispatcher::CallbackSnapshot{};
 			const EntityHandle previousOwner = collider->m_CompoundOwner;
 			if (collider->IsCompoundPart()) {
+				MassBatch::IncludeForRehome(previousOwner);
 				if (owned) collider->ReleaseCompoundPart();
 				ForgetForeignIds(*collider);
 				if (registry.valid(previousOwner)) {
@@ -240,7 +322,10 @@ namespace Funke {
 			(physicsScene->*construct)(registry, entity);
 			collider = registry.try_get<TCollider>(entity);
 			if (!collider || !collider->IsValid()) return;
-			collider->RestoreShapeFromState(scene);
+			// The construct hook has already rebuilt a compound part in its new
+			// owner's frame. A standalone shape still has default geometry.
+			if (collider->IsCompoundPart()) RestoreColliderProperties2D(*collider, scene);
+			else collider->RestoreShapeFromState(scene);
 			dispatcher.RestoreCallbacks(collider->m_ShapeId, std::move(callbacks));
 		};
 		rehome.operator()<BoxCollider2DComponent>(&PhysicsScene2D::OnBoxCollider2DComponentConstruct);

@@ -146,6 +146,10 @@ class Lane:
             self.scene_add_script(project, "Thrower")
         elif variant == "loading":
             self.loading_variant(project)
+        elif variant in ("rendering", "native-rendering", "comparison"):
+            self.rendering_variant(project, native=variant == "native-rendering")
+            if variant == "comparison":
+                self.comparison_scenes(project)
         elif variant == "no-runtime":
             # The builder looks for <name>.csproj: renamed, it finds none and links no script runtime.
             replace_in(project / "project.json", '"name": "WebSmoke"', '"name": "WebSmokeNoRuntime"')
@@ -160,6 +164,51 @@ class Lane:
                            '  "entities": [\n    { "name": "Physics3DWanted", "Transform2D": { "posX": 60, "posY": 60, '
                            '"rotation": 0, "scaleX": 1, "scaleY": 1 } },\n')
         return project
+
+    def rendering_variant(self, project: Path, *, native: bool) -> None:
+        source = FIXTURE / "Variants" / ("NativeRendering" if native else "Rendering")
+        assets = project / "Assets"
+        shutil.copy2(source / "SampleScene.scene", assets / "Scenes" / "SampleScene.scene")
+        if native:
+            for script in assets.rglob("*.cs"):
+                script.unlink()  # Keep the generated test project on the native Web player.
+            shutil.copy2(source / "WebSceneProbe.cpp", assets / "Scripts")
+            files = ("Shaders/Moved.wgsl", "Materials/Moved.material", "Materials/Wall.material", "Models/face.glb")
+        else:
+            shutil.copy2(source / "WebRenderingProbe.cs", assets / "Scripts")
+            files = ("Shaders/Write.wgsl", "Shaders/Read.wgsl", "Materials/Output.material", "Shaders/Limits.wgsl")
+        models = REPO / "Tests" / "Funke-Engine-Tests" / "fixtures" / "models"
+        for guid, name in enumerate(files, start=7500000000000000601 if native else 7500000000000000501):
+            target = assets / name
+            target.parent.mkdir(exist_ok=True)
+            shutil.copy2((models if target.suffix == ".glb" else source) / target.name, target)
+            kind = {".material": "Material", ".wgsl": "Shader", ".glb": "Mesh"}[target.suffix]
+            write(Path(str(target) + ".meta"), json.dumps({"AssetGUID": str(guid), "uuid": str(guid), "kind": kind}))
+        data = json.loads((project / "project.json").read_text(encoding="utf-8"))
+        data["modules"] = ["Funke.2D", "Funke.3D"]
+        if not native:
+            data["modules"].append("Funke.Scripting.CSharp")
+        data["splashScreen"] = {"enabled": False}
+        write(project / "project.json", json.dumps(data, indent=2) + "\n")
+
+    def comparison_scenes(self, project: Path) -> None:
+        source = FIXTURE / "Variants" / "Comparison"
+        assets = project / "Assets"
+        kinds = {".wgsl": "Shader", ".material": "Material", ".scene": "Scene"}
+        settings = project / "project.json"
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        for name, guid in json.loads((source / "guids.json").read_text(encoding="utf-8")).items():
+            path = assets / name
+            shutil.copy2(source / name, path)
+            write(Path(str(path) + ".meta"), json.dumps({"AssetGUID": guid, "uuid": guid, "kind": kinds[path.suffix]}))
+            if path.suffix == ".scene":
+                data["buildScenes"].append(path.stem)
+        shutil.copy2(source / "Scenes/Water.lightprobes", assets / "Scenes")
+        write(settings, json.dumps(data, indent=2) + "\n")
+        # All comparison cases use the same content manifest and change one browser response at a time.
+        write(project / "BuildProfiles/Web.build", json.dumps({
+            "name": "Web", "platform": "Web", "platformOptions": {"onDemandAssets": "false"}
+        }))
 
     def loading_variant(self, project: Path) -> None:
         # EDT-024: asynchronous loading without threads. A 300-entity scene, a second scene and a texture to load.

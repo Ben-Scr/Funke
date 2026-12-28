@@ -19,6 +19,7 @@ add_executable(loading-resource-probe Main.cpp ${registration_sources}
 "${FUNKE_ROOT}/Tests/Funke-Engine-Tests/src/SceneMaterializationBudgetTests.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Assets/AssetLoader.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Graphics/Texture2D.cpp"
+"${FUNKE_ROOT}/Funke-Engine/src/Graphics/PngDecoder.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Graphics/TextureManager.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Graphics/Text/Font.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Graphics/Text/FontManager.cpp"

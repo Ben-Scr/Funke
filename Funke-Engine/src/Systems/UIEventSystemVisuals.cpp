@@ -366,6 +366,26 @@ namespace Funke {
 				|| dir == ScrollbarDirection::TopToBottom;
 		}
 
+		namespace {
+			// Content starts at the left and the top, so Value counts backwards on bars that start at the right or the bottom.
+			bool CountsBackwards(ScrollbarDirection dir) {
+				return dir == ScrollbarDirection::RightToLeft || dir == ScrollbarDirection::BottomToTop;
+			}
+		}
+
+		float ScrollbarContentOffset(const ScrollbarComponent& sb) {
+			const float value = std::clamp(sb.Value, 0.0f, 1.0f);
+			return CountsBackwards(sb.Direction) ? 1.0f - value : value;
+		}
+
+		void SetScrollbarContentOffset(ScrollbarComponent& sb, float offset) {
+			sb.Value = CountsBackwards(sb.Direction) ? 1.0f - offset : offset;
+		}
+
+		bool ScrollbarDrivesContent(const ScrollbarComponent& sb, float contentOffset) {
+			return sb.IsDragging || (sb.ValueChangedThisFrame && std::abs(ScrollbarContentOffset(sb) - contentOffset) > 0.0005f);
+		}
+
 		// Round Value to the nearest of (NumberOfSteps - 1) equal divisions.
 		// Pass-through when NumberOfSteps <= 1.
 		float SnapScrollbarValue(float value, int numberOfSteps) {

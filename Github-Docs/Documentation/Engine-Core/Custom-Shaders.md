@@ -45,6 +45,8 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 2. Create a material (**Create → Material**), select it, and pick `Water.wgsl` in its **Shader** field. The Inspector now shows **Shallow**, **Deep**, **Speed** and **Wave Height** instead of the standard PBR fields.
 3. Assign the material to a Mesh Renderer. The surface animates in the Editor View, in Play mode and in the built game.
 
+If the editor cannot save a material, the Inspector reports the material name and restores the saved shader, parameter or texture. Resolve the file error and repeat the edit.
+
 The same idea for a sprite (`@target Sprite2D`):
 
 ```wgsl
@@ -560,7 +562,7 @@ What shaders can rely on, on every platform and in the editor:
 
 In the editor, a shader file is re-read within half a second of being saved, and the change shows immediately in every view. Materials pick up changes the same way.
 
-Errors go to the Console with file and line:
+Errors go to the Log panel with file and line:
 
 ```
 [Shader] Assets/Shaders/WaterSprite.wgsl(11): error: unable to parse right side of + expression
@@ -568,7 +570,7 @@ Errors go to the Console with file and line:
 ```
 
 - A broken edit keeps the last version that compiled, so the game keeps drawing while you fix it.
-- A shader that never compiled draws **magenta** (meshes and sprites) or tints the screen magenta (post effects). The same happens when a material's shader targets something else, for example a Mesh3D shader on a sprite. A warning in the Console says so.
+- A shader that never compiled draws **magenta** (meshes and sprites) or tints the screen magenta (post effects). The same happens when a material's shader targets something else, for example a Mesh3D shader on a sprite. A warning in the Log panel says so.
 - The material's Inspector lists the current errors and warnings under the Shader field.
 - Nothing crashes: header mistakes, WGSL errors and pipeline errors are all caught and reported once per change.
 
@@ -614,7 +616,7 @@ error: Assets/Materials/Lava.material: shader: GUID 123 matches no .meta; the ma
 - Culling, framing and bounds picking use the mesh bounds expanded by the `@displacement` you declare. Editor View clicks use a GPU surface pick for meshes moved by `fn vertex`, with the bounds as fallback ([Picking and culling](#picking-and-culling-with-fn-vertex)).
 - Shaders and their render pipelines compile on first use; a large shader can cause a short hitch the first time it appears. Call `Renderer3D.Prewarm(entity)` on a loading or title screen to compile them (and upload meshes and textures) for an entity tree that is not visible yet, disabled entities included. `Renderer3D.Prewarm(scene)` does the same for every renderer of a loaded scene. Spread big sets over several frames: the work runs synchronously during the scene's next rendered frames, and the log reports what it created and how long it took ([3D](3D.md#rendering)). Pipelines a frame needs at the same time compile in parallel (not on Web). Compiled results are kept on disk, so only the first launch on a machine, or the first after a driver or shader change, pays for them ([Startup processes](Startup-Processes.md)).
 - Compute shaders are covered in [Compute shaders → Limits](#limits-1).
-- Only `.wgsl` files are selectable shaders. Legacy `.vs`, `.fs`, `.vert`, `.frag`, `.glsl`, `.hlsl` and `.shader` files remain editable source files, marked **Source only** in the Asset Browser. Dropping them into a shader slot explains that they must be ported to WGSL; Funke does not modify or convert them automatically.
+- Only `.wgsl` files are selectable shaders. Legacy `.vs`, `.fs`, `.vert`, `.frag`, `.glsl`, `.hlsl` and `.shader` files remain editable source files, marked **Source only** in the Project panel. Dropping them into a shader slot explains that they must be ported to WGSL; Funke does not modify or convert them automatically.
 
 ### Hardware texture budget verification
 

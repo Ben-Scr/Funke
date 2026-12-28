@@ -9,6 +9,7 @@
 #include "Core/Application.hpp"
 #include "Core/Time.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Graphics/Backend/WebValidation.hpp"
 #include "Graphics/Material.hpp"
 #include "Graphics/Texture2D.hpp"
 #include "Graphics/TextureManager.hpp"
@@ -35,6 +36,10 @@ namespace Funke {
 			std::vector<ShaderDiagnostic> Diagnostics;
 			std::unique_ptr<CustomShaderProgram> Program;
 			bool CompilePending = false;
+#if defined(FNK_PLATFORM_WEB)
+			std::shared_ptr<WebValidation> Validation;
+			wgpu::ShaderModule Candidate;
+#endif
             int LastRequestedFrame = -1;
 			std::unordered_set<int> WarnedTargets;
 			Clock::time_point LastLoad{};
@@ -60,6 +65,17 @@ namespace Funke {
 		std::optional<bool> g_HotReloadOverride;
 		uint32_t g_Generation = 1;
 		uint64_t g_NextProgramId = 1;
+#if defined(FNK_PLATFORM_WEB)
+		struct PendingPipeline {
+			const void* Cache;
+			uint64_t Key;
+			uint64_t ProgramId;
+			wgpu::PipelineLayout Layout;
+			wgpu::RenderPipeline Pipeline;
+			std::shared_ptr<WebValidation> Validation;
+		};
+		std::vector<PendingPipeline> g_PendingPipelines;
+#endif
 
 		// Windows editors like to save a UTF-8 BOM, which Tint rejects as an invalid character.
 		std::string ReadShaderSource(const std::string& path) {
@@ -102,6 +118,10 @@ namespace Funke {
 			desc.nextInChain = &source;
 			desc.label = label.c_str();
 
+#if defined(FNK_PLATFORM_WEB)
+			// Asset modules are scoped by CompilePending. Built-in fallbacks are pipeline-checked.
+			return device.CreateShaderModule(&desc);
+#else
 			device.PushErrorScope(wgpu::ErrorFilter::Validation);
 			wgpu::ShaderModule module = device.CreateShaderModule(&desc);
 			std::string scopeError;
@@ -135,6 +155,7 @@ namespace Funke {
 			}
 			if (outErrors.empty() && !scopeError.empty()) outErrors.push_back({ 0, scopeError });
 			return outErrors.empty() ? module : nullptr;
+#endif
 		}
 
 		void AppendCompileErrors(const ComposedShader& composed, const std::vector<CompileMessage>& errors, std::vector<ShaderDiagnostic>& out) {
@@ -178,6 +199,10 @@ namespace Funke {
 
 		void LoadSource(uint64_t guid, ShaderEntry& entry) {
 			entry.CompilePending = false;
+#if defined(FNK_PLATFORM_WEB)
+			entry.Validation.reset();
+			entry.Candidate = nullptr;
+#endif
 			entry.LastLoad = Clock::now();
 			entry.LastPoll = entry.LastLoad;
 			entry.Path = AssetRegistry::ResolvePath(guid);
@@ -223,6 +248,9 @@ namespace Funke {
 
 		void CompilePending(uint64_t guid, ShaderEntry& entry) {
 			if (!entry.CompilePending || !entry.Description || !WebGPUBackend::IsInitialized()) return;
+#if defined(FNK_PLATFORM_WEB)
+			if (entry.Validation && !entry.Validation->Complete) return;
+#endif
 			entry.CompilePending = false;
 			std::vector<ShaderDiagnostic> budgetErrors;
 			if (!CheckTextureBudget(WebGPUBackend::GetDevice(), *entry.Description, budgetErrors)) {
@@ -231,6 +259,25 @@ namespace Funke {
 				if (entry.Program) FNK_WARN_TAG("Shader", "{}: keeping the last version that compiled", DisplayPath(entry.Path));
 				return;
 			}
+#if defined(FNK_PLATFORM_WEB)
+			if (!entry.Validation) {
+				const auto device = WebGPUBackend::GetDevice();
+				const auto composed = ComposeCustomShader(*entry.Description, entry.Source);
+				std::vector<CompileMessage> errors;
+				device.PushErrorScope(wgpu::ErrorFilter::Validation);
+				entry.Candidate = CompileModule(WebGPUBackend::GetInstance(), device, DisplayPath(entry.Path), composed.Wgsl, errors);
+				entry.Validation = WebValidation::End(device);
+				entry.CompilePending = true;
+				return;
+			}
+			auto validation = std::move(entry.Validation);
+			auto module = std::move(entry.Candidate);
+			if (!module || !validation->Error.empty()) {
+				entry.Diagnostics.push_back({ 0, std::string(ShaderTargetToString(entry.Description->Target)) + ": " + validation->Error, true });
+				LogDiagnostics(entry.Path, { entry.Diagnostics.back() });
+				return;
+			}
+#else
 			const ComposedShader composed = ComposeCustomShader(*entry.Description, entry.Source);
 			std::vector<CompileMessage> errors;
 			wgpu::ShaderModule module = CompileModule(WebGPUBackend::GetInstance(), WebGPUBackend::GetDevice(),
@@ -245,6 +292,7 @@ namespace Funke {
 				entry.Diagnostics.insert(entry.Diagnostics.end(), diagnostics.begin(), diagnostics.end());
 				return;
 			}
+#endif
 			auto program = std::make_unique<CustomShaderProgram>();
 			program->Guid = guid;
 			program->Id = g_NextProgramId++;
@@ -254,6 +302,7 @@ namespace Funke {
 			++g_Generation;
 		}
 
+#if !defined(FNK_PLATFORM_WEB)
 		// A private device for `funke validate`, released when the check ends: Dawn objects must not outlive main.
 		struct HeadlessDevice {
 			wgpu::Instance Instance;
@@ -298,7 +347,27 @@ namespace Funke {
 				Instance = nullptr;
 			}
 		};
+#endif
 	}
+
+#if defined(FNK_PLATFORM_WEB)
+	bool CustomShaderLibrary::BeginWebValidation() {
+		if (!WebGPUBackend::IsInitialized()) return false;
+		for (const auto& asset : AssetRegistry::GetAssetsByKind(AssetKind::Shader)) Ensure(asset.Id);
+		return WebValidationPending();
+	}
+
+	bool CustomShaderLibrary::WebValidationPending() {
+		bool pending = false;
+		for (auto& [guid, entry] : Entries()) {
+			CompilePending(guid, entry);
+			pending |= entry.CompilePending;
+			if (entry.Program && entry.Program->Description.Target == ShaderTarget::Compute)
+				pending |= ComputeShaders::PrepareWebPipelines(*entry.Program);
+		}
+		return pending;
+	}
+#endif
 
 	const ShaderDescription* CustomShaderLibrary::GetDescription(uint64_t guid) {
 		ShaderEntry* entry = Ensure(guid);
@@ -352,6 +421,9 @@ namespace Funke {
     }
 
 	void CustomShaderLibrary::Clear() {
+#if defined(FNK_PLATFORM_WEB)
+		g_PendingPipelines.clear();
+#endif
 		ComputeShaders::ReleasePipelines();
 		Entries().clear();
 		for (auto& fallback : Fallbacks()) fallback.reset();
@@ -375,6 +447,10 @@ namespace Funke {
 		outDiagnostics.insert(outDiagnostics.end(), parsed.Diagnostics.begin(), parsed.Diagnostics.end());
 		if (parsed.HasErrors() || !compile) return !parsed.HasErrors();
 
+#if defined(FNK_PLATFORM_WEB)
+		outDiagnostics.push_back({ 0, "Web checks WGSL asynchronously when loading shader assets", false });
+		return !WebGPUBackend::IsInitialized() || CheckTextureBudget(WebGPUBackend::GetDevice(), parsed.Description, outDiagnostics);
+#else
 		const ComposedShader composed = ComposeCustomShader(parsed.Description, source);
 		std::vector<CompileMessage> errors;
 		if (WebGPUBackend::IsInitialized()) {
@@ -399,6 +475,7 @@ namespace Funke {
 		}
 		AppendCompileErrors(composed, errors, outDiagnostics);
 		return errors.empty();
+#endif
 	}
 
 	namespace CustomShaderGpu {
@@ -407,7 +484,13 @@ namespace Funke {
 			std::unique_ptr<CustomShaderProgram>& slot = Fallbacks()[static_cast<size_t>(target)];
 			if (slot) return slot.get();
 
-			const std::string_view source = GetFallbackShaderSource(target);
+			std::string_view source = GetFallbackShaderSource(target);
+#if defined(FNK_PLATFORM_WEB)
+			if (target == ShaderTarget::UI || target == ShaderTarget::Sprite2D)
+				source = "fn surface(in: SurfaceInput) -> SurfaceOutput { var out: SurfaceOutput; out.color = in.texColor * in.color; return out; }";
+			if (target == ShaderTarget::PostProcess)
+				source = "fn surface(in: SurfaceInput) -> SurfaceOutput { var out: SurfaceOutput; out.color = in.screenColor; return out; }";
+#endif
 			ShaderParseResult parsed = ParseCustomShader(source);
 			parsed.Description.Target = target;
 			parsed.Description.Blend = target == ShaderTarget::Sprite2D || target == ShaderTarget::UI ? ShaderBlend::Alpha : ShaderBlend::Opaque;
@@ -451,9 +534,39 @@ namespace Funke {
 		void LogPipelineError(const CustomShaderProgram& program, const std::string& error) {
 			const auto it = Entries().find(program.Guid);
 			const std::string path = it != Entries().end() ? DisplayPath(it->second.Path) : std::string("fallback shader");
-			FNK_ERROR_TAG("Shader", "{}: the render pipeline could not be created: {}", path, error.empty() ? "unknown error" : error);
+			FNK_ERROR_TAG("Shader", "{} ({}): the render pipeline could not be created: {}", path,
+				ShaderTargetToString(program.Description.Target), error.empty() ? "unknown error" : error);
 		}
 
+		wgpu::RenderPipeline CreateCachedPipeline(std::unordered_map<uint64_t, wgpu::RenderPipeline>& cache,
+			uint64_t key, const wgpu::RenderPipelineDescriptor& desc, const CustomShaderProgram& program) {
+#if defined(FNK_PLATFORM_WEB)
+			// Only the next lookup publishes the result. Callbacks never touch a renderer that may have gone away.
+			for (auto it = g_PendingPipelines.begin(); it != g_PendingPipelines.end(); ++it) {
+				if (it->Cache != &cache || it->Key != key || it->ProgramId != program.Id || it->Layout.Get() != desc.layout.Get()) continue;
+				if (!it->Validation->Complete) return nullptr;
+				auto pipeline = std::move(it->Pipeline);
+				if (!it->Validation->Error.empty() || !pipeline) {
+					LogPipelineError(program, it->Validation->Error);
+					pipeline = nullptr;
+				}
+				g_PendingPipelines.erase(it);
+				cache.emplace(key, pipeline);
+				return pipeline;
+			}
+			const auto device = WebGPUBackend::GetDevice();
+			device.PushErrorScope(wgpu::ErrorFilter::Validation);
+			auto pipeline = device.CreateRenderPipeline(&desc);
+			g_PendingPipelines.push_back({ &cache, key, program.Id, desc.layout, std::move(pipeline), WebValidation::End(device) });
+			return nullptr;
+#else
+			auto pipeline = CreatePipeline(desc, program);
+			cache.emplace(key, pipeline);
+			return pipeline;
+#endif
+		}
+
+#if !defined(FNK_PLATFORM_WEB)
 		wgpu::RenderPipeline CreatePipeline(const wgpu::RenderPipelineDescriptor& descriptor, const CustomShaderProgram& program) {
 			wgpu::Device device = WebGPUBackend::GetDevice();
 			wgpu::Instance instance = WebGPUBackend::GetInstance();
@@ -476,6 +589,7 @@ namespace Funke {
 			return pipeline;
 		}
 
+#endif
 		wgpu::BlendState MakeBlendState(ShaderBlend blend) {
 			wgpu::BlendState state{};
 			state.color.operation = wgpu::BlendOperation::Add;

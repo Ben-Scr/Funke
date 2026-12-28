@@ -221,6 +221,46 @@ TEST_CASE("Rigidbody2D batch bindings read and drive many bodies in one call") {
 	CHECK(app.Run() == 0);
 }
 
+TEST_CASE("Rigidbody3D scalar and batch calls skip disabled owners even before the next step") {
+	PhysicsBatchApplication app([](Scene& scene) {
+		Application::SetIsPlaying(true);
+		NativeBindings bindings{};
+		ScriptBindings::PopulateNativeBindings(bindings);
+		auto spawn = [&] {
+			Entity entity = scene.CreateEmptyEntity();
+			entity.AddComponent<Transform3DComponent>();
+			entity.AddComponent<Rigidbody3DComponent>();
+			return entity;
+		};
+		auto first = spawn();
+		const auto id = scene.GetEntityPersistentID(first.GetHandle());
+		bindings.Rigidbody3D_SetVelocity(id, 0, 1, 2, 3);
+		first.SetEnabled(false);
+		float x = 1, y = 1, z = 1;
+		bindings.Rigidbody3D_GetVelocity(id, 0, &x, &y, &z);
+		CHECK(x == 0);
+		CHECK(y == 0);
+		CHECK(z == 0);
+		bindings.Rigidbody3D_SetVelocity(id, 0, 7, 8, 9);
+		bindings.Rigidbody3D_AddForce(id, 0, static_cast<int>(ForceMode3D::VelocityChange), 3, 0, 0, 0, 0, 0);
+		first.SetEnabled(true);
+		bindings.Rigidbody3D_GetVelocity(id, 0, &x, &y, &z);
+		CHECK(x == doctest::Approx(1));
+		first.SetEnabled(false);
+		auto second = spawn();
+		const uint64_t ids[] = { id, scene.GetEntityPersistentID(second.GetHandle()) };
+		const float velocities[] = { 2, 0, 0, 4, 0, 0 };
+		CHECK(bindings.Rigidbody3D_WriteBatch(ids, 2, 0, 0, velocities) == 1);
+		float read[6]{};
+		CHECK(bindings.Rigidbody3D_ReadBatch(ids, 2, nullptr, read, nullptr) == 1);
+		CHECK(read[0] == 0);
+		CHECK(read[3] == doctest::Approx(4));
+		first.SetEnabled(true);
+		CHECK(bindings.Rigidbody3D_WriteBatch(ids, 2, 0, 0, velocities) == 2);
+	});
+	CHECK(app.Run() == 0);
+}
+
 TEST_CASE("Rigidbody3D batch bindings read and drive many bodies in one call") {
 	PhysicsBatchApplication app([](Scene& scene) {
 		Application::SetIsPlaying(true);

@@ -422,6 +422,20 @@ namespace Funke {
 				step.CustomSlot = slot;
 				steps[stepCount++] = step;
 			}
+#if defined(FNK_PLATFORM_WEB)
+			// Walk backwards so the last usable pass always targets the final image format.
+			bool finalTarget = true;
+			for (size_t i = stepCount; i > 0 && steps[i - 1].Type == Step::Kind::Custom; --i) {
+				auto& effect = customEffects[steps[i - 1].CustomSlot];
+				const auto format = finalTarget ? dstFormat : wgpu::TextureFormat::RGBA16Float;
+				if (effect.Program->IsFallback || !GetCustomEffectPipeline(*m_Impl, *effect.Program, format)) {
+					effect.Program = nullptr;
+					std::move(steps.begin() + i, steps.begin() + stepCount, steps.begin() + i - 1);
+					--stepCount;
+				}
+				else finalTarget = false;
+			}
+#endif
 			if (std::any_of(customEffects.begin(), customEffects.end(), [](const CustomEffect& e) { return e.Program != nullptr; })) {
 				if (m_Impl->SceneSubmitSerial == WebGPUBackend::GetFrameSubmitSerial()) WebGPUBackend::FlushCommands();
 				glm::mat4 absoluteView = scene ? scene->View : glm::mat4(1.0f);

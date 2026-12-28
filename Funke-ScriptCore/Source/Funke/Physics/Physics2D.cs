@@ -19,7 +19,8 @@ public struct RaycastHit2D
 // Box2D Physics Checks
 public static class Physics2D
 {
-    public static int MaxPolygonVertices = 8;
+    /// <summary>Most points OverlapPolygon and OverlapPolygonAll accept; a limit of Box2D.</summary>
+    public static readonly int MaxPolygonVertices = 8;
 
     /// <summary>World gravity in world units/s². Starts from Project Settings > Physics on each Play. Applies to every 2D body; scripts can override it for the current run.</summary>
     public static Vector2 Gravity

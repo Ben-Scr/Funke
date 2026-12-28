@@ -3,6 +3,9 @@
 from contextlib import ExitStack
 import importlib.util
 import json
+import plistlib
+import shutil
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -16,6 +19,39 @@ SPEC = importlib.util.spec_from_file_location(
     "funke_ios_builder_tests", ROOT / "platforms/Funke.Platform.iOS/Builder/build.py")
 ios = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ios)
+
+
+class BundleMetadataTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("cmake"), "needs CMake")
+    def test_plist_text_and_orientation_elements(self):
+        ios_root = ROOT / "platforms/Funke.Platform.iOS"
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            script = folder / "test.cmake"
+            script.write_text("""
+set(FUNKE_APP_NAME "R&D <猫>")
+set(FUNKE_VERSION "1.2 & <beta>")
+set(FUNKE_BUILD_NUMBER "73")
+set(FUNKE_BUNDLE_ID "com.example.game")
+set(FUNKE_IOS_ORIENTATIONS "<string>UIInterfaceOrientationLandscapeLeft</string>")
+include("${ios}/Native/BundleMetadata.cmake")
+set(MACOSX_BUNDLE_BUNDLE_NAME "${FUNKE_PLIST_APP_NAME}")
+set(MACOSX_BUNDLE_SHORT_VERSION_STRING "${FUNKE_PLIST_VERSION}")
+set(MACOSX_BUNDLE_BUNDLE_VERSION "${FUNKE_PLIST_BUILD_NUMBER}")
+foreach(name Info VisionInfo)
+    configure_file("${ios}/Template/${name}.plist.in" "${name}.plist")
+endforeach()
+""", encoding="utf-8")
+            subprocess.run(["cmake", f"-Dios={ios_root.as_posix()}", "-P", str(script)], cwd=folder, check=True)
+            for name in ("Info", "VisionInfo"):
+                info = plistlib.loads((folder / f"{name}.plist").read_bytes())
+                self.assertEqual(info["CFBundleName"], "R&D <猫>")
+                self.assertEqual(info["CFBundleDisplayName"], info["CFBundleName"])
+                self.assertEqual(info["CFBundleShortVersionString"], "1.2 & <beta>")
+                self.assertEqual(info["CFBundleVersion"], "73")
+                if name == "Info":
+                    for key in ("UISupportedInterfaceOrientations", "UISupportedInterfaceOrientations~ipad"):
+                        self.assertEqual(info[key], ["UIInterfaceOrientationLandscapeLeft"])
 
 
 class IOSBuilderTests(unittest.TestCase):
@@ -118,6 +154,21 @@ class IOSBuilderTests(unittest.TestCase):
         self.assertIn("-DFUNKE_SCRIPT_LANGUAGES=bolt", command)
         self.assertFalse((self.root / "work/managed").exists())
         self.assertFalse((project / "Managed").exists())
+
+    def test_repeat_export_replaces_only_the_generated_content(self):
+        old = self.content / "Scenes/old.scene"
+        old.parent.mkdir()
+        old.write_bytes(b"scene")
+        project = ios.build(self.request)
+        (project / "notes.txt").write_text("keep")
+        old.rename(self.content / "Scenes/new.scene")
+        (self.content / "Funke-ScriptCore.dll").unlink()
+        self.request.scripting = []
+        self.assertEqual(ios.build(self.request), project)
+        self.assertFalse((project / "Content/Scenes/old.scene").exists())
+        self.assertFalse((project / "Content/Funke-ScriptCore.dll").exists())
+        self.assertEqual((project / "Content/Scenes/new.scene").read_bytes(), b"scene")
+        self.assertEqual((project / "notes.txt").read_text(), "keep")
 
     def test_build_without_csharp_drops_assemblies_of_an_earlier_csharp_build(self):
         project = ios.build(self.request)

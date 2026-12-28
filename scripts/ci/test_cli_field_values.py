@@ -118,6 +118,11 @@ class CliFieldValueTests(unittest.TestCase):
                 report, _ = self.validate(1 if severity == "error" else 0)
                 self.assertEqual([(i["severity"], i["file"], i["message"].split(":")[0]) for i in report["issues"]],
                                  [(severity, "Assets/Data/Skyline.dataasset", where)])
+        for invalid, message in (([], "fields must be an object"), ({"Step": 12}, "fields.Step must be a string")):
+            with self.subTest(invalid=invalid):
+                asset.write_text(json.dumps({**good, "fields": invalid}), encoding="utf-8")
+                report, _ = self.validate(1)
+                self.assertIn(message, [issue["message"] for issue in report["issues"]])
         with self.subTest("unknown class"):
             asset.write_text(json.dumps({**good, "type": "Gone"}), encoding="utf-8")
             report, _ = self.validate()

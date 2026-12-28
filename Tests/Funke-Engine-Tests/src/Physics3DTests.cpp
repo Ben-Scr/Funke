@@ -404,6 +404,77 @@ TEST_CASE("Physics3D: child colliders join their Rigidbody3D ancestor's body") {
 	CHECK(world.GetBodyCount() == 3);
 }
 
+// Opt in because the fixture fills the real Jolt body pool.
+TEST_CASE("Physics3D: shared capacity retries deferred bodies after another scene releases a slot" * doctest::skip()) {
+	auto full = Scene::CreateDetachedScene("Full");
+	auto waiting = Scene::CreateDetachedScene("Waiting");
+	PhysicsWorld3D fill(PhysicsSimulation3D::Common);
+	PhysicsWorld3D overflow(PhysicsSimulation3D::Common);
+	constexpr int capacity = 65536;
+	const auto first = CreateBox(*full, Vec3(0)).GetHandle();
+	for (int i = 1; i < capacity; ++i)
+		CreateBox(*full, Vec3(float(i % 256) * 2, 0, float(i / 256) * 2));
+	Transform3DHierarchySystem::Propagate(*full);
+	fill.SyncFromScene(*full, k_Dt);
+	REQUIRE(fill.GetBodyCount() == capacity);
+
+	const auto a = CreateBox(*waiting, Vec3(0, 5, 0)).GetHandle();
+	const auto b = CreateBox(*waiting, Vec3(2, 5, 0)).GetHandle();
+	Transform3DHierarchySystem::Propagate(*waiting);
+	overflow.SyncFromScene(*waiting, k_Dt);
+	REQUIRE(overflow.GetBodyCount() == 0);
+	overflow.SyncFromScene(*waiting, k_Dt);
+	CHECK(overflow.GetBodyCount() == 0);
+	full->GetRegistry().emplace<DisabledTag>(first);
+	fill.SyncFromScene(*full, k_Dt);
+	REQUIRE(fill.GetBodyCount() == capacity - 1);
+	for (int i = 0; i < 1000; ++i)
+		REQUIRE_FALSE(overflow.EnsureBody(*waiting, i % 2 ? a : b));
+	overflow.SyncFromScene(*waiting, k_Dt);
+	REQUIRE(overflow.GetBodyCount() == 1);
+
+	// Replacing a live body must still work when all other slots are taken.
+	const auto live = overflow.HasBody(a) ? a : b;
+	waiting->GetRegistry().get<BoxCollider3DComponent>(live).Size = Vec3(3);
+	overflow.SyncFromScene(*waiting, k_Dt);
+	CHECK(overflow.HasBody(live));
+	CHECK(overflow.GetBodyCount() == 1);
+}
+
+TEST_CASE("Physics3D: missing and disabled bodies do not trigger scene synchronization") {
+	auto scene = Scene::CreateDetachedScene("Disabled bodies");
+	auto parent = CreateBox(*scene, Vec3(0));
+	auto child = CreateBox(*scene, Vec3(2, 0, 0));
+	child.AddComponent<Rigidbody3DComponent>();
+	child.SetParent(parent);
+	parent.SetEnabled(false);
+	auto active = CreateBox(*scene, Vec3(4, 0, 0));
+	auto plain = scene->CreateEmptyEntity();
+	plain.AddComponent<Transform3DComponent>();
+	PhysicsWorld3D world;
+	Transform3DHierarchySystem::Propagate(*scene);
+	world.SyncFromScene(*scene, k_Dt);
+	REQUIRE(world.GetLastSyncStats().BodyDescriptionsRebuilt == 1);
+	// Any intervening sync would reset the stats and create the new body's record.
+	auto fresh = CreateBox(*scene, Vec3(6, 0, 0));
+	fresh.AddComponent<Rigidbody3DComponent>();
+	for (int i = 0; i < 1000; ++i) {
+		CHECK_FALSE(world.EnsureBody(*scene, child.GetHandle()));
+		CHECK_FALSE(world.EnsureBody(*scene, parent.GetHandle()));
+		CHECK_FALSE(world.EnsureBody(*scene, plain.GetHandle()));
+	}
+	CHECK(world.GetLastSyncStats().BodyDescriptionsRebuilt == 1);
+	CHECK_FALSE(world.HasBody(fresh.GetHandle()));
+	REQUIRE(world.EnsureBody(*scene, fresh.GetHandle()));
+	parent.SetEnabled(true);
+	REQUIRE(world.EnsureBody(*scene, child.GetHandle()));
+	child.SetEnabled(false);
+	CHECK_FALSE(world.EnsureBody(*scene, child.GetHandle()));
+	child.SetEnabled(true);
+	CHECK(world.EnsureBody(*scene, child.GetHandle()));
+	CHECK(world.HasBody(active.GetHandle()));
+}
+
 TEST_CASE("Physics3D: forces, velocities and body rebuilds") {
 	auto scene = Scene::CreateDetachedScene("Physics3DForces");
 	Entity ball = scene->CreateEmptyEntity();

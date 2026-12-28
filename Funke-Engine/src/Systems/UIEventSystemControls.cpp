@@ -555,22 +555,21 @@ namespace Funke {
 					: ((contentH > 0.0f) ? std::clamp(viewportH / contentH, 0.05f, 1.0f) : 1.0f);
 				sb->Size = visible;
 				const float target = isHorizontal ? sr.NormalizedPosition.x : (1.0f - sr.NormalizedPosition.y);
-				// If the user is dragging the scrollbar, let it drive
-				// the content instead of the other way around.
-				if (sb->IsDragging) {
+				// A dragged handle or a click on the track moves the content instead of the other way around.
+				if (ScrollbarDrivesContent(*sb, target)) {
+					const float driven = ScrollbarContentOffset(*sb);
 					if (isHorizontal && maxScrollX > 0.0f) {
-						const float driven = std::clamp(sb->Value, 0.0f, 1.0f);
 						contentRect.AnchoredPosition.x = -driven * maxScrollX;
+						sr.Velocity.x = 0.0f;
 					}
 					else if (!isHorizontal && maxScrollY > 0.0f) {
-						// No `1 - driven`: a previous inversion caused double-flip and snapped the handle to the top on the next tick.
-						const float driven = std::clamp(sb->Value, 0.0f, 1.0f);
 						contentRect.AnchoredPosition.y = driven * maxScrollY;
+						sr.Velocity.y = 0.0f;
 					}
 				}
-				else if (std::abs(sb->Value - target) > 0.0005f) {
-					sb->Value = target;
-					sb->LastObservedValue = target;
+				else if (std::abs(ScrollbarContentOffset(*sb) - target) > 0.0005f) {
+					SetScrollbarContentOffset(*sb, target);
+					sb->LastObservedValue = sb->Value;
 				}
 			};
 			syncScrollbar(sr.HorizontalScrollbar, true);

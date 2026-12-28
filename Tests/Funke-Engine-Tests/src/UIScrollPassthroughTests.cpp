@@ -47,6 +47,14 @@ TEST_CASE("A press on a button inside a scroll rect can become a scroll drag")
 
 	const EntityHandle outside = MakeChild(registry, entt::null);
 	CHECK_FALSE(UIEventSystem::CanScrollRectTakeOverPress(registry, outside, list));
+
+	// The handle of the list's own scrollbar, or of a slider in a row, keeps its drag.
+	const EntityHandle bar = MakeChild(registry, list);
+	registry.emplace<ScrollbarComponent>(bar);
+	CHECK_FALSE(UIEventSystem::CanScrollRectTakeOverPress(registry, MakeChild(registry, bar), list));
+	const EntityHandle slider = MakeChild(registry, row);
+	registry.emplace<SliderComponent>(slider);
+	CHECK_FALSE(UIEventSystem::CanScrollRectTakeOverPress(registry, MakeChild(registry, slider), list));
 }
 
 TEST_CASE("Widgets that drag on their own keep their press inside a scroll rect")

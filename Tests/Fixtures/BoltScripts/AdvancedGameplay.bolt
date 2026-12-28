@@ -114,8 +114,18 @@ public class AdvancedGameplay : EntityScript {
         }
         commands.Clear();
         JobContext frame=JobContext.ForFrame(commands.AsParallelWriter(),123u);
+        JobContext automatic=JobContext.ForFrame(commands.AsParallelWriter());
+        if (frame.FrameNumber != 2 || frame.BaseSeed != 123u || automatic.BaseSeed != 2027808453u) return;
         JobHandle record=Job.ScheduleParallelFor(3,(int i)=>{
             var random=frame.GetRng();
+            var seeded=automatic.GetRng();
+            JobContext prior=JobContext(automatic.Ecb,automatic.DeltaTime,1,0u);
+            var previous=prior.GetRng();
+            var replay=automatic.GetRng();
+            uint first=seeded.NextUInt();
+            if (first==0u || first==previous.NextUInt() || first!=replay.NextUInt()) return;
+            var explicitSeed=JobRandom.ForCurrentWorker(123u,2);
+            if (random.NextUInt()!=explicitSeed.NextUInt()) return;
             var e=frame.Ecb.Create();
             PathSample item;item.Point.Sequence=20u+(uint)i;item.Valid=(byte)random.NextInt(1,2);
             frame.Ecb.AddComponent<PathSample>(e,item);

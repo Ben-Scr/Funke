@@ -190,8 +190,9 @@ namespace Funke {
 		}
 
 		// Decodes up to the end of one compressed block. The reader's state lives in locals: writes through `to` could alias it.
+		template <bool sliced>
 		bool InflateBlock(BitReader& reader, const uint8_t* begin, uint8_t*& position, uint8_t* end,
-			const uint32_t* lengthTable, const uint32_t* distanceTable) {
+			const uint32_t* lengthTable, const uint32_t* distanceTable, uint8_t* stop, bool& inBlock) {
 			constexpr uint32_t k_LengthMask = (1u << k_LengthBits) - 1, k_DistanceMask = (1u << k_DistanceBits) - 1;
 			uint64_t bits = reader.Bits;
 			int count = reader.Count;
@@ -220,6 +221,9 @@ namespace Funke {
 				return value;
 			};
 			while (true) {
+				if constexpr (sliced) {
+					if (out >= stop && stop < end) break;
+				}
 				refill();
 				uint32_t entry = lengthTable[bits & k_LengthMask];
 				// Four short literals fit into one refill.
@@ -259,6 +263,7 @@ namespace Funke {
 				}
 				if (kind & k_Special) {
 					if ((entry & ~0xFFu) != k_EndOfBlock) return false;
+					inBlock = false;
 					break;
 				}
 				const size_t length = (entry >> 16) + take(kind);
@@ -302,46 +307,107 @@ namespace Funke {
 			return true;
 		}
 
-		// Fills `out` with exactly `size` bytes; k_Slack more must be writable. A zlib stream without checksum test, as in stb_image.
-		bool Inflate(std::span<const uint8_t> data, uint8_t* out, size_t size) {
-			if (data.size() < 2 || (data[0] & 15) != 8 || (data[0] * 256 + data[1]) % 31 != 0 || (data[1] & 32)) return false;
-			BitReader in{ data.data() + 2, data.data() + data.size() };
-			uint8_t* const begin = out;
-			uint8_t* const end = out + size;
-			auto tables = std::make_unique_for_overwrite<Tables>();
-			for (bool last = false; !last;) {
-				in.Refill();
-				last = in.Take(1) != 0;
-				const uint32_t type = in.Take(2);
-				if (type == 3 || in.Exhausted()) return false;
-				if (type == 0) {
-					in.Skip(in.Count & 7);
-					in.Refill();
-					const uint32_t length = in.Take(16), inverse = in.Take(16);
-					if (length != (~inverse & 0xFFFF) || in.Exhausted() || size_t(end - out) < length) return false;
-					// Hand the whole bytes that were read ahead back.
-					in.In -= (in.Count - in.Overrun) / 8;
-					in.Bits = 0;
-					in.Count = in.Overrun = 0;
-					if (size_t(in.End - in.In) < length) return false;
-					std::memcpy(out, in.In, length);
-					in.In += length;
-					out += length;
-					continue;
-				}
-				if (!(type == 1 ? FixedTables(*tables) : ReadTables(in, *tables))) return false;
-				if (!InflateBlock(in, begin, out, end, tables->Length.data(), tables->Distance.data())) return false;
+		// A slice can end inside a compressed block. Preserve its tables and bit
+		// position until the end marker. Stored blocks are at most 65535 bytes.
+		struct InflateState {
+			BitReader Input{};
+			std::unique_ptr<Tables> Codes;
+			size_t Written = 0;
+			bool Last = false;
+			bool InBlock = false;
+
+			bool Begin(std::span<const uint8_t> data) {
+				if (data.size() < 2 || (data[0] & 15) != 8 || (data[0] * 256 + data[1]) % 31 != 0 || (data[1] & 32)) return false;
+				Input = { data.data() + 2, data.data() + data.size() };
+				Codes = std::make_unique_for_overwrite<Tables>();
+				return true;
 			}
-			return out == end;
+
+			bool Finished() const { return Last && !InBlock; }
+
+			template <bool sliced>
+			bool Next(uint8_t* begin, size_t capacity, size_t limit) {
+				auto& in = Input;
+				auto* out = begin + Written;
+				auto* end = begin + capacity;
+				if (!InBlock) {
+					in.Refill();
+					Last = in.Take(1) != 0;
+					const uint32_t type = in.Take(2);
+					if (type == 3 || in.Exhausted()) return false;
+					if (type == 0) {
+						in.Skip(in.Count & 7);
+						in.Refill();
+						const uint32_t length = in.Take(16), inverse = in.Take(16);
+						if (length != (~inverse & 0xFFFF) || in.Exhausted() || size_t(end - out) < length) return false;
+						// Hand the whole bytes that were read ahead back.
+						in.In -= (in.Count - in.Overrun) / 8;
+						in.Bits = 0;
+						in.Count = in.Overrun = 0;
+						if (size_t(in.End - in.In) < length) return false;
+						std::memcpy(out, in.In, length);
+						in.In += length;
+						Written += length;
+						return true;
+					}
+					if (!(type == 1 ? FixedTables(*Codes) : ReadTables(in, *Codes))) return false;
+					InBlock = true;
+				}
+				if (!InflateBlock<sliced>(in, begin, out, end, Codes->Length.data(), Codes->Distance.data(), begin + limit, InBlock)) return false;
+				Written = size_t(out - begin);
+				return true;
+			}
+		};
+
+		// Fills `out` with exactly `size` bytes; k_Slack more must be writable.
+		bool Inflate(std::span<const uint8_t> data, uint8_t* out, size_t size) {
+			InflateState state;
+			if (!state.Begin(data)) return false;
+			while (!state.Finished()) if (!state.Next<false>(out, size, size)) return false;
+			return state.Written == size;
 		}
 
 		// ── Row filters ─────────────────────────────────────────────────────
 		uint8_t Paeth(int a, int b, int c) {
-			const int pa = std::abs(b - c), pb = std::abs(a - c), pc = std::abs(a + b - 2 * c);
-			return uint8_t(pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+			// Compare a+b-c to the midpoints between the three predictors.
+			const int low = std::min(a, b), high = std::max(a, b);
+			const int threshold = 3 * c - a - b;
+			return uint8_t(threshold <= low ? high : threshold >= high ? low : c);
 		}
 
-#if defined(FNK_PNG_SSE2)
+#if !defined(FNK_PNG_SSE2)
+		// Add four bytes modulo 256 without carries between channels.
+		uint32_t AddRgba(uint32_t a, uint32_t b) {
+			constexpr uint32_t high = 0x80808080u;
+			return ((a & ~high) + (b & ~high)) ^ ((a ^ b) & high);
+		}
+
+		void UnfilterRgba(int filter, const uint8_t* row, const uint8_t* above, uint8_t* out, size_t bytes) {
+			if (filter == 0) {
+				std::memmove(out, row, bytes);
+				return;
+			}
+			if (filter == 4) {
+				for (size_t j = 0; j < 4; ++j) out[j] = uint8_t(row[j] + above[j]);
+				for (size_t i = 4; i < bytes; i += 4) {
+					for (size_t j = i; j < i + 4; ++j) {
+						const int a = out[j - 4], b = above[j], c = above[j - 4];
+						out[j] = uint8_t(row[j] + Paeth(a, b, c));
+					}
+				}
+				return;
+			}
+			uint32_t left = 0;
+			for (size_t i = 0; i < bytes; i += 4) {
+				uint32_t encoded, up;
+				std::memcpy(&encoded, row + i, 4);
+				std::memcpy(&up, above + i, 4);
+				const uint32_t average = (left & up) + (((left ^ up) & 0xfefefefeu) >> 1);
+				left = AddRgba(encoded, filter == 1 ? left : filter == 2 ? up : average);
+				std::memcpy(out + i, &left, 4);
+			}
+		}
+#else
 		__m128i LoadPixel(const uint8_t* p) {
 			int32_t v;
 			std::memcpy(&v, p, 4);
@@ -398,6 +464,10 @@ namespace Funke {
 			}
 			}
 		}
+		void UnfilterRgba(int filter, const uint8_t* row, const uint8_t* above, uint8_t* out, size_t bytes) {
+			if (filter == 0) std::memmove(out, row, bytes);
+			else UnfilterToRgba<4>(filter, row, above, out, bytes / 4);
+		}
 #endif
 
 		// `above` is a row of zeros for the first row.
@@ -420,115 +490,250 @@ namespace Funke {
 		constexpr uint32_t Tag(const char (&name)[5]) {
 			return uint32_t(uint8_t(name[0])) << 24 | uint32_t(uint8_t(name[1])) << 16 | uint32_t(uint8_t(name[2])) << 8 | uint8_t(name[3]);
 		}
+
+		struct PngSource {
+			uint32_t w = 0, h = 0;
+			int colorType = 0, channels = 0;
+			size_t rowBytes = 0, stride = 0;
+			std::array<uint8_t, 256 * 4> palette{};
+			uint32_t paletteCount = 0;
+			std::span<const uint8_t> packed;
+			std::vector<std::span<const uint8_t>> parts;
+			size_t nextPart = 0;
+			std::vector<uint8_t> joined;
+			std::vector<uint8_t> zeros;
+
+			bool Parse(std::span<const uint8_t> bytes);
+			bool Join(size_t budget);
+			bool Restore(uint8_t* rows, uint8_t* rgba, uint32_t first, uint32_t last, bool flipVertical) const;
+		};
+
+		bool PngSource::Parse(std::span<const uint8_t> bytes) {
+			static constexpr uint8_t k_Signature[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+			if (bytes.size() < 45 || std::memcmp(bytes.data(), k_Signature, 8) != 0) return false;
+			if (ReadBig(bytes.data() + 8) != 13 || ReadBig(bytes.data() + 12) != Tag("IHDR")) return false;
+			const uint8_t* header = bytes.data() + 16;
+			w = ReadBig(header);
+			h = ReadBig(header + 4);
+			colorType = header[9];
+			if (w == 0 || h == 0 || w > (1u << 24) || h > (1u << 24) || uint64_t(w) * h > (uint64_t(1) << 29)) return false;
+			if (header[8] != 8 || header[10] != 0 || header[11] != 0 || header[12] != 0) return false;
+			channels = colorType == 0 || colorType == 3 ? 1 : colorType == 2 ? 3 : colorType == 4 ? 2 : colorType == 6 ? 4 : 0;
+			if (channels == 0) return false;
+
+			size_t packedSize = 0;
+			bool hasData = false;
+			bool ended = false;
+			for (size_t at = 33; !ended;) {
+				if (bytes.size() - at < 12) return false;
+				const uint32_t length = ReadBig(bytes.data() + at), tag = ReadBig(bytes.data() + at + 4);
+				if (length > bytes.size() - at - 12) return false;
+				const auto chunk = bytes.subspan(at + 8, length);
+				at += size_t(length) + 12;
+				if (tag == Tag("IDAT")) {
+					if (colorType == 3 && paletteCount == 0) return false;
+					hasData = true;
+					if (chunk.empty()) continue;
+					if (packed.empty()) packed = chunk;
+					else {
+						if (parts.empty()) parts.push_back(packed);
+						parts.push_back(chunk);
+					}
+					packedSize += length;
+				}
+				else if (tag == Tag("PLTE")) {
+					if (length > 768 || length % 3 != 0 || hasData) return false;
+					paletteCount = length / 3;
+					for (uint32_t i = 0; i < paletteCount; ++i) {
+						std::memcpy(&palette[i * 4], &chunk[i * 3], 3);
+						palette[i * 4 + 3] = 255;
+					}
+				}
+				else if (tag == Tag("tRNS")) {
+					// A single transparent colour is rare; stb_image handles it.
+					if (colorType != 3 || length > paletteCount || hasData) return false;
+					for (uint32_t i = 0; i < length; ++i) palette[i * 4 + 3] = chunk[i];
+				}
+				else if (tag == Tag("IEND")) ended = true;
+				// Unknown chunks a decoder must not ignore, Apple's CgBI among them.
+				else if (!(tag & (1u << 29))) return false;
+			}
+			if (packed.empty()) return false;
+
+			rowBytes = size_t(w) * channels;
+			stride = rowBytes + 1;
+			// Deflate reaches 1032:1 at best: do not allocate for a header that lies about the size.
+			if (stride * h / 1032 > packedSize + 1) return false;
+			if (!parts.empty()) joined.reserve(packedSize);
+			if (channels >= 3) zeros.resize(size_t(w) * 4);
+			return true;
+		}
+
+		// A single IDAT already points into the input. Multiple IDATs form one
+		// zlib stream, and even a single part can exceed the remaining copy budget.
+		bool PngSource::Join(size_t budget) {
+			if (parts.empty()) return true;
+			while (nextPart < parts.size() && budget) {
+				auto& part = parts[nextPart];
+				const size_t n = std::min(budget, part.size());
+				joined.insert(joined.end(), part.data(), part.data() + n);
+				part = part.subspan(n);
+				if (part.empty()) ++nextPart;
+				budget -= n;
+			}
+			if (nextPart != parts.size()) return false;
+			packed = joined;
+			return true;
+		}
+
+		bool PngSource::Restore(uint8_t* rows, uint8_t* rgba, uint32_t first, uint32_t last, bool flipVertical) const {
+			if (channels == 4) {
+				for (uint32_t y = first; y < last; ++y) {
+					const uint8_t* row = rows + stride * y;
+					const int filter = *row++;
+					if (filter > 4) return false;
+					uint8_t* out = rgba + size_t(flipVertical ? h - 1 - y : y) * rowBytes;
+					const uint8_t* above = y == 0 ? zeros.data() : flipVertical ? out + rowBytes : out - rowBytes;
+					UnfilterRgba(filter, row, above, out, rowBytes);
+				}
+				return true;
+			}
+
+			for (uint32_t y = first; y < last; ++y) {
+				uint8_t* const row = rows + stride * y + 1;
+				unsigned char* out = rgba + size_t(flipVertical ? h - 1 - y : y) * w * 4;
+#if defined(FNK_PNG_SSE2)
+				if (channels == 3) {
+					if (row[-1] > 4) return false;
+					const uint8_t* above = y == 0 ? zeros.data() : flipVertical ? out + size_t(w) * 4 : out - size_t(w) * 4;
+					UnfilterToRgba<3>(row[-1], row, above, out, w);
+					continue;
+				}
+#endif
+				if (!Unfilter(row[-1], row, row - stride, rowBytes, channels)) return false;
+				if (channels == 3) {
+					for (uint32_t x = 0; x < w; ++x) {
+						// Reads one byte of the next pixel, which the alpha then covers.
+						std::memcpy(out + size_t(x) * 4, row + size_t(x) * 3, 4);
+						out[size_t(x) * 4 + 3] = 255;
+					}
+				}
+				else if (colorType == 3) {
+					for (uint32_t x = 0; x < w; ++x) {
+						if (row[x] >= paletteCount) return false;
+						std::memcpy(out + size_t(x) * 4, &palette[size_t(row[x]) * 4], 4);
+					}
+				}
+				else {
+					for (uint32_t x = 0; x < w; ++x) {
+						const uint8_t gray = row[size_t(x) * channels];
+						unsigned char* px = out + size_t(x) * 4;
+						px[0] = px[1] = px[2] = gray;
+						px[3] = channels == 2 ? row[size_t(x) * 2 + 1] : 255;
+					}
+				}
+			}
+			return true;
+		}
+
+		struct CooperativePng final : PngDecodeJob {
+			PngSource Source;
+			InflateState Stream;
+			std::vector<uint8_t> Raw;
+			uint32_t NextRow = 0;
+
+			bool Failed() {
+				Pixels.clear();
+				return true;
+			}
+
+			bool Step() override {
+				if (!Stream.Codes) {
+					if (!Source.Join(256 * 1024)) return false;
+					if (!Stream.Begin(Source.packed)) return Failed();
+				}
+				const auto& png = Source;
+				const size_t size = png.stride * png.h;
+				const bool compact = png.channels == 4;
+				if (!Stream.Finished()) {
+					// A back-reference starting before the limit may expand by 258 bytes.
+					const size_t limit = std::min(size, Stream.Written + 128 * 1024);
+					const size_t capacity = std::min(size, limit + 258);
+					auto& buffer = compact ? Pixels : Raw;
+					const size_t prefix = compact ? 0 : png.stride;
+					buffer.resize(prefix + capacity + k_Slack);
+					if (!Stream.Next<true>(buffer.data() + prefix, capacity, limit)) return Failed();
+					if (Stream.Finished() && Stream.Written != size) return Failed();
+					return false;
+				}
+
+				// Deflate can refer to any of the last 32 KiB. Only modify rows once
+				// the entire stream has finished, then restore a bounded group at a time.
+				const uint32_t rows = std::max(1u, (64u * 1024) / (png.w * 4));
+				const uint32_t last = std::min(NextRow + rows, png.h);
+				if (!compact) Pixels.resize(size_t(last) * png.w * 4);
+				auto* data = compact ? Pixels.data() : Raw.data() + png.stride;
+				if (!png.Restore(data, Pixels.data(), NextRow, last, false)) return Failed();
+				NextRow = last;
+				if (last != png.h) return false;
+				Pixels.resize(size_t(png.w) * png.h * 4);
+				return true;
+			}
+		};
+	}
+
+	std::unique_ptr<PngDecodeJob> PngDecodeJob::Start(std::span<const uint8_t> bytes, int width, int height) {
+		auto job = std::make_unique<CooperativePng>();
+		auto& png = job->Source;
+		if (!png.Parse(bytes) || int(png.w) != width || int(png.h) != height) return {};
+		job->Width = width;
+		job->Height = height;
+		if (png.channels == 4) job->Pixels.reserve(png.stride * png.h + k_Slack);
+		else {
+			job->Raw.reserve(png.stride * (png.h + 1) + k_Slack);
+			job->Pixels.reserve(size_t(png.w) * png.h * 4);
+		}
+		return job;
 	}
 
 	bool DecodePngFast(std::span<const uint8_t> bytes, bool flipVertical, std::vector<unsigned char>& rgba, int& width, int& height) {
-		static constexpr uint8_t k_Signature[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
-		if (bytes.size() < 45 || std::memcmp(bytes.data(), k_Signature, 8) != 0) return false;
-		if (ReadBig(bytes.data() + 8) != 13 || ReadBig(bytes.data() + 12) != Tag("IHDR")) return false;
-		const uint8_t* header = bytes.data() + 16;
-		const uint32_t w = ReadBig(header), h = ReadBig(header + 4);
-		const int colorType = header[9];
-		if (w == 0 || h == 0 || w > (1u << 24) || h > (1u << 24) || uint64_t(w) * h > (uint64_t(1) << 29)) return false;
-		if (header[8] != 8 || header[10] != 0 || header[11] != 0 || header[12] != 0) return false;
-		const int channels = colorType == 0 || colorType == 3 ? 1 : colorType == 2 ? 3 : colorType == 4 ? 2 : colorType == 6 ? 4 : 0;
-		if (channels == 0) return false;
-
-		std::array<uint8_t, 256 * 4> palette{};
-		uint32_t paletteCount = 0;
-		std::span<const uint8_t> packed;
-		std::vector<uint8_t> joined;
-		int parts = 0;
-		bool ended = false;
-		for (size_t at = 33; !ended;) {
-			if (bytes.size() - at < 12) return false;
-			const uint32_t length = ReadBig(bytes.data() + at), tag = ReadBig(bytes.data() + at + 4);
-			if (length > bytes.size() - at - 12) return false;
-			const auto chunk = bytes.subspan(at + 8, length);
-			at += size_t(length) + 12;
-			if (tag == Tag("IDAT")) {
-				if (colorType == 3 && paletteCount == 0) return false;
-				if (parts++ == 0) packed = chunk;
-				else {
-					if (parts == 2) {
-						joined.reserve(bytes.size());
-						joined.assign(packed.begin(), packed.end());
-					}
-					joined.insert(joined.end(), chunk.begin(), chunk.end());
-				}
-			}
-			else if (tag == Tag("PLTE")) {
-				if (length > 768 || length % 3 != 0 || parts != 0) return false;
-				paletteCount = length / 3;
-				for (uint32_t i = 0; i < paletteCount; ++i) {
-					std::memcpy(&palette[i * 4], &chunk[i * 3], 3);
-					palette[i * 4 + 3] = 255;
-				}
-			}
-			else if (tag == Tag("tRNS")) {
-				// A single transparent colour is rare; stb_image handles it.
-				if (colorType != 3 || length > paletteCount || parts != 0) return false;
-				for (uint32_t i = 0; i < length; ++i) palette[i * 4 + 3] = chunk[i];
-			}
-			else if (tag == Tag("IEND")) ended = true;
-			// Unknown chunks a decoder must not ignore, Apple's CgBI among them.
-			else if (!(tag & (1u << 29))) return false;
-		}
-		if (parts == 0) return false;
-		if (parts > 1) packed = joined;
-
-		const size_t rowBytes = size_t(w) * channels, stride = rowBytes + 1;
-		// Deflate reaches 1032:1 at best: do not allocate for a header that lies about the size.
-		if (stride * h / 1032 > packed.size() + 1) return false;
-		// One zero row in front stands in for the row above the first.
-		auto raw = std::make_unique_for_overwrite<uint8_t[]>(stride + stride * h + k_Slack);
-		std::memset(raw.get(), 0, stride);
-		uint8_t* const rows = raw.get() + stride;
-		if (!Inflate(packed, rows, stride * h)) return false;
-		std::memset(rows + stride * h, 0, k_Slack);
-
-		rgba.resize(size_t(w) * h * 4);
-#if defined(FNK_PNG_SSE2)
-		const std::vector<unsigned char> zeros(channels >= 3 ? size_t(w) * 4 : 0);
-#endif
-		for (uint32_t y = 0; y < h; ++y) {
-			uint8_t* const row = rows + stride * y + 1;
-			unsigned char* out = rgba.data() + size_t(flipVertical ? h - 1 - y : y) * w * 4;
-#if defined(FNK_PNG_SSE2)
-			if (channels >= 3) {
-				if (row[-1] > 4) return false;
-				const unsigned char* above = y == 0 ? zeros.data() : flipVertical ? out + size_t(w) * 4 : out - size_t(w) * 4;
-				if (channels == 4) UnfilterToRgba<4>(row[-1], row, above, out, w);
-				else UnfilterToRgba<3>(row[-1], row, above, out, w);
-				continue;
-			}
-#endif
-			if (!Unfilter(row[-1], row, row - stride, rowBytes, channels)) return false;
-			if (channels == 4) std::memcpy(out, row, rowBytes);
-			else if (channels == 3) {
-				for (uint32_t x = 0; x < w; ++x) {
-					// Reads one byte of the next pixel, which the alpha then covers.
-					std::memcpy(out + size_t(x) * 4, row + size_t(x) * 3, 4);
-					out[size_t(x) * 4 + 3] = 255;
-				}
-			}
-			else if (colorType == 3) {
-				for (uint32_t x = 0; x < w; ++x) {
-					if (row[x] >= paletteCount) return false;
-					std::memcpy(out + size_t(x) * 4, &palette[size_t(row[x]) * 4], 4);
-				}
-			}
-			else {
-				for (uint32_t x = 0; x < w; ++x) {
-					const uint8_t gray = row[size_t(x) * channels];
-					unsigned char* px = out + size_t(x) * 4;
-					px[0] = px[1] = px[2] = gray;
-					px[3] = channels == 2 ? row[size_t(x) * 2 + 1] : 255;
-				}
+#if defined(__EMSCRIPTEN__)
+		// In Wasm, growing the output alongside inflation also helps synchronous
+		// loads. Drain the same job here without waiting for another frame.
+		if (!flipVertical && bytes.size() >= 24) {
+			const uint32_t w = ReadBig(bytes.data() + 16), h = ReadBig(bytes.data() + 20);
+			if (uint64_t(w) * h >= PngDecodeJob::MinPixels) {
+				auto job = PngDecodeJob::Start(bytes, int(w), int(h));
+				if (!job) return false;
+				while (!job->Step()) {}
+				if (job->Pixels.empty()) return false;
+				rgba = std::move(job->Pixels);
+				width = job->Width;
+				height = job->Height;
+				return true;
 			}
 		}
-		width = int(w);
-		height = int(h);
+#endif
+		PngSource png;
+		if (!png.Parse(bytes) || !png.Join(bytes.size())) return false;
+		const size_t size = png.stride * png.h;
+		// In unflipped RGBA images each decoded row fits before the next filter byte.
+		const bool compact = png.channels == 4 && !flipVertical;
+		std::unique_ptr<uint8_t[]> raw;
+		if (compact) rgba.resize(size + k_Slack);
+		else {
+			raw = std::make_unique_for_overwrite<uint8_t[]>(png.stride + size + k_Slack);
+			std::memset(raw.get(), 0, png.stride);
+		}
+		uint8_t* const rows = compact ? rgba.data() : raw.get() + png.stride;
+		if (!Inflate(png.packed, rows, size)) return false;
+		std::memset(rows + size, 0, k_Slack);
+		const size_t pixelBytes = size_t(png.w) * png.h * 4;
+		if (!compact) rgba.resize(pixelBytes);
+		if (!png.Restore(rows, rgba.data(), 0, png.h, flipVertical)) return false;
+		if (compact) rgba.resize(pixelBytes);
+		width = int(png.w);
+		height = int(png.h);
 		return true;
 	}
 

@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Project/EngineSdk.hpp"
 #include "Project/FunkeProject.hpp"
 #if FUNKE_WITH_SCRIPTING
@@ -251,17 +252,7 @@ namespace Funke {
 			return true;
 		}
 
-		uint64_t ParseUInt64String(std::string_view value, uint64_t fallback = 0) {
-			if (value.empty()) return fallback;
-			try {
-				size_t parsed = 0;
-				uint64_t result = std::stoull(std::string(value), &parsed, 10);
-				return parsed == value.size() ? result : fallback;
-			}
-			catch (...) {
-				return fallback;
-			}
-		}
+
 	}
 
 	static bool IsKnownProjectMember(std::string_view name) {
@@ -1529,9 +1520,7 @@ namespace Funke {
 				if (const Json::Value* v = root.FindMember("activeBuildProfile"))
 					project.ActiveBuildProfileName = v->AsStringOr();
 				if (const Json::Value* v = root.FindMember("defaultFontAsset")) {
-					project.DefaultFontAssetId = v->IsString()
-						? ParseUInt64String(v->AsStringOr(), k_DefaultFontAssetId)
-						: v->AsUInt64Or(k_DefaultFontAssetId);
+					project.DefaultFontAssetId = Json::ReadId(*v).value_or(k_DefaultFontAssetId);
 					if (project.DefaultFontAssetId == 0) {
 						project.DefaultFontAssetId = k_DefaultFontAssetId;
 					}
@@ -1539,7 +1528,7 @@ namespace Funke {
 				if (const auto* values = root.FindMember("fontFallbackAssets"); values && values->IsArray()) {
                     project.FontFallbackAssets.clear();
                     for (const auto& value : values->GetArray()) {
-                        const auto id = value.IsString() ? ParseUInt64String(value.AsStringOr(), 0) : value.AsUInt64Or(0);
+                        const auto id = Json::ReadId(value).value_or(0);
                         if (id && std::find(project.FontFallbackAssets.begin(), project.FontFallbackAssets.end(), id) == project.FontFallbackAssets.end())
                             project.FontFallbackAssets.push_back(id);
                         if (project.FontFallbackAssets.size() == 16) break;

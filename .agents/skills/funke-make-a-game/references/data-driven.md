@@ -23,7 +23,7 @@ Ground truth: `Funke-ScriptCore/Source/Funke/Scene/DataAsset.cs`, `Interop/Scrip
 // Assets/Scripts/Data/EnemyData.cs
 using Funke;
 
-[CreateDataAsset("Game/Enemy")]                 // Asset Browser: Create > Data Asset > Game/Enemy
+[CreateDataAsset("Game/Enemy")]                 // Project panel: Create > Data Assets > Game/Enemy
 public class EnemyData : DataAsset
 {
     public string Id = "";                      // stable id for saves and logs (renaming the file keeps the GUID, not the meaning)

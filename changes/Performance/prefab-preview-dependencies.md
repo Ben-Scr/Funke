@@ -1,0 +1,1 @@
+- Editing an OBJ with twelve models and twelve prefabs visible reduced Project panel preview work across 18 frames from 20.11 to 4.42 ms in Windows Release on a Ryzen 9 7900X and Radeon RX 7800 XT.

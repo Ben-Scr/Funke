@@ -233,7 +233,7 @@ bool has = Entity.HasComponent<Health>(); Entity.RemoveComponent<Health>();
 
 ## Only the components an entity needs
 
-An entity that is never drawn, moved or looked up by name (an `AudioManager`, a `GameState` holder, a spawner that only runs a script) gets no `Transform2D`/`Transform3D`. Drop `NameComponent` as well when nothing finds it by name. In scene JSON, simply omit `"name"` and the transform (C# `Entity.Create()` always adds a transform; it skips the name when you pass none). The Hierarchy then shows "Unnamed Entity (<id>)", so keep a name on anything a human will look for in the Editor.
+An entity that is never drawn, moved or looked up by name (an `AudioManager`, a `GameState` holder, a spawner that only runs a script) gets no `Transform2D`/`Transform3D`. Drop `NameComponent` as well when nothing finds it by name. In scene JSON, simply omit `"name"` and the transform (C# `Entity.Create()` always adds a transform; it skips the name when you pass none). The Entities panel then shows "Unnamed Entity (<id>)", so keep a name on anything a human will look for in the Editor.
 
 ## Anti-patterns (reject in review)
 - A `GameManager`/`GameSystem` with unrelated responsibilities.

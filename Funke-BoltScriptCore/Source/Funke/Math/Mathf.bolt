@@ -83,14 +83,18 @@ public:
 
     static float Clamp01(float value) { return Clamp(value, 0.0f, 1.0f); }
 
-    static float Lerp(float a, float b, float t) { return a + (b - a) * Clamp01(t); }
+    static float Lerp(float a, float b, float t) { return LerpUnclamped(a, b, Clamp01(t)); }
 
-    static float LerpUnclamped(float a, float b, float t) { return a + (b - a) * t; }
+    static float LerpUnclamped(float a, float b, float t) {
+        if (t == 0) return a;
+        if (t == 1) return b;
+        return (float)(a + ((double)b - a) * t);
+    }
 
     static float InverseLerp(float a, float b, float value)
     {
-        if (Abs(b - a) < Epsilon) return 0.0f;
-        return Clamp01((value - a) / (b - a));
+        if (a == b) return 0.0f;
+        return (float)FkClampDouble(((double)value - a) / ((double)b - a), 0.0, 1.0);
     }
 
     static float MoveTowards(float current, float target, float maxDelta)
@@ -103,10 +107,22 @@ public:
     {
         t = Clamp01(t);
         t = t * t * (3.0f - 2.0f * t);
-        return a + (b - a) * t;
+        return LerpUnclamped(a, b, t);
     }
 
     static bool Approximately(float a, float b) { return Abs(a - b) < Epsilon; }
+    static void FkValidateRandomRange(double min, double max) {
+        if (!Mathf.FkFinite(min)) throw System.ArgumentOutOfRangeException("min");
+        if (!Mathf.FkFinite(max) || max <= min) throw System.ArgumentOutOfRangeException("max");
+    }
+    static float FkRandomFloat(float min, float max, float t) {
+        // A checked subtraction can overflow even with finite endpoints.
+        float value = min < 0 && max > 3.402823466e38f + min ? (1 - t) * min + t * max : min + t * (max - min);
+        if (value < max) return value;
+        if (max == 0) return Reinterpret<float>(2147483649u);
+        uint bits = Reinterpret<uint>(max);
+        return Reinterpret<float>(max > 0 ? bits - 1u : bits + 1u);
+    }
     static bool FkFinite(double value) { return value == value && value <= double.MaxValue && value >= -double.MaxValue; }
     static double FkClampDouble(double value, double min, double max) { return value < min ? min : (value > max ? max : value); }
     static float FkDeltaAngle(float a, float b) { float angle = Repeat(b - a, 360.0f); return angle > 180.0f ? angle - 360.0f : angle; }
@@ -119,6 +135,17 @@ public:
             scale *= 0.5;
         }
         return value < 0.0 ? -rest : rest;
+    }
+    // A quaternion returns to the same sign after two turns.
+    static float FkHalfRadians(float degrees) {
+        return (float)Remainder(degrees, 720.0) * (PI / 360.0f);
+    }
+    static float FkShortestDelta(float current, float target, double period) {
+        if (!(period > 0.0) || !FkFinite(current) || !FkFinite(target)) throw System.ArgumentOutOfRangeException("angle");
+        double delta = Remainder(Remainder(target, period) - Remainder(current, period), period);
+        if (delta <= -period / 2.0) delta += period;
+        if (delta > period / 2.0) delta -= period;
+        return (float)delta;
     }
     static float Repeat(float value, float length) {
         if (!Mathf.FkFinite(value)) throw System.ArgumentOutOfRangeException("value");

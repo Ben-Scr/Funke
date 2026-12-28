@@ -215,9 +215,10 @@ namespace Funke::UIEditor::ProjectPackages {
 			if (project.RootDirectory != m_Root) return "The active project changed during installation.";
 			m_Packages = project.Packages;
 			m_Modules = project.Modules;
-			m_Transaction.CaptureFile(Path::FromUtf8(PackageLock::GetPath(m_Root)));
-			m_Transaction.CaptureFile(m_Directory / "FunkePackages.props");
-			if (!project.CsprojPath.empty()) m_Transaction.CaptureFile(Path::FromUtf8(project.CsprojPath));
+			if (!m_Transaction.CaptureFile(Path::FromUtf8(PackageLock::GetPath(m_Root)))
+				|| !m_Transaction.CaptureFile(m_Directory / "FunkePackages.props")
+				|| !m_Transaction.CaptureFile(Path::FromUtf8(project.CsprojPath)))
+				return "Could not back up the package references.";
 			m_Applied = true;
 			const auto& name = m_Request.Name;
 			const auto operation = m_Request.Operation;
@@ -249,7 +250,8 @@ namespace Funke::UIEditor::ProjectPackages {
 			}
 			if (!Installer::UpdateLock(project, m_Hints)) return "Could not update packages-lock.json.";
 			// Adding and removing a direct reference already regenerated the imports.
-			if (m_Packages == project.Packages) Installer::RegeneratePackageReferences(project);
+			if (m_Packages == project.Packages && !Installer::RegeneratePackageReferences(project))
+				return "Could not update FunkePackages.props or its project import.";
 			return {};
 		}
 

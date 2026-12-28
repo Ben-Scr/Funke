@@ -51,6 +51,8 @@ The first build for a platform compiles SDL3, Dawn and the engine for that targe
 
 ## Android
 
+The Android builder checks JAR contents when it looks up cached DEX files. Replacing a library with a file of the same size triggers a rebuild. The builder publishes the output after D8 succeeds and checks that every numbered file is present and nonempty before reuse.
+
 Requirements: Python 3.10+, CMake, Ninja, the Android SDK with build-tools and the API 36 platform for the current target, the Android NDK, and JDK 17+. Android Studio supplies these tools. A Unity installation's bundled tools can also be used when their versions satisfy the builder's checks.
 
 | Option | Meaning |
@@ -139,6 +141,8 @@ The compiler (`Microsoft.NETCore.App.Runtime.AOT.<host>.Cross.android-arm64`, sa
 
 ## iOS
 
+The iOS and visionOS builder replaces `Content` on each export. Keep custom project files outside this directory. The Xcode copy phase mirrors `Content` into the app’s `game` directory so renamed or deleted files disappear on incremental builds.
+
 Requirements: a Mac with Xcode, CMake and Python 3.10+. Builds for devices (arm64).
 
 | Option | Meaning |
@@ -152,8 +156,12 @@ iOS forbids JIT compilation, so C# runs in Mono's interpreter.
 
 Requirements: Python 3.10+, CMake, Ninja, and a browser/device combination with WebGPU enabled.
 
+See [Web rendering support and limits](../Engine-Core/Web-Rendering.md) for tested effects, browser diagnostics and features that require a desktop player.
+
 - **Games without C# scripts** need the [Emscripten SDK](https://emscripten.org) 4.0.3 or newer (`EMSDK`, or `<engine>/vendor/emsdk`).
 - **Games with C# scripts** need the **.NET 11 SDK** with the WebAssembly workload: `dotnet workload install wasm-tools`. The engine is compiled with that SDK's own Emscripten and linked together with the Mono runtime by `dotnet publish`, because WebAssembly cannot create the native/managed call bridges at runtime — they are generated from your assemblies at build time. Point `FUNKE_DOTNET_WASM_SDK` (or the `dotnetSdk` option) at the SDK if it is not the `dotnet` on your `PATH`.
+
+Both native and C# Web exports use the app name as plain text in the browser tab title. Enter the name as you want it displayed. For example, `R&D &copy; 2026` keeps the literal `&copy;` in the title.
 
 The output is a folder with `index.html`. Serve it through `http://localhost` for development, for example with `python -m http.server`, or publish it on an HTTPS static host. WebGPU requires a secure context; an ordinary remote HTTP origin or `file://` is insufficient.
 
@@ -167,6 +175,28 @@ The output is a folder with `index.html`. Serve it through `http://localhost` fo
 | `threads` | Games without C#. `true` also builds a player with worker threads; see [Worker threads](#worker-threads). Off by default. |
 | `optimizeSize` | `true` compiles the engine with `-Os` instead of `-O3`. The engine `.wasm` becomes about 16 % smaller (UI showcase: 14.5 MB to 12.2 MB, 3.0 MB to 2.7 MB with Brotli), and engine code runs somewhat slower. The first export with this option builds the engine once more into its own cache. |
 | `precompress` | C# games. `true` writes `.br` and `.gz` copies next to every `_framework` file, for servers that serve precompressed files (nginx `gzip_static`/`brotli_static`, IIS, ASP.NET static files). It adds about two minutes to the export, and the browser only gets the smaller download if the server is set up for it. |
+| `gzipDownloads` | C# games on static hosts. When enabled, the exporter replaces large compressible WebAssembly files, DLLs and the asset registry with `.gzip.bin` files. The loader accepts gzip bytes or content already decoded by the browser. It checks the original file size and retries interrupted runtime downloads before compilation. Takes precedence over `precompress`. Off by default. |
+| `onDemandAssets` | Defaults to `true` for single-threaded Web players. Set it to `false` to include all game assets in the startup download. |
+| `deferAssetPatterns` | Optional semicolon-separated, case-sensitive glob patterns relative to `Assets/`, such as `Meshes/Decor/*;Audio/Music/*`. These also defer matching assets referenced only by scripts. A wildcard can span subdirectories. Startup scene dependencies remain eager. |
+| `assetPackCacheMiB` | Soft limit for downloaded on-demand packs in whole MiB. Defaults to `64`. Set `0` to keep every fetched pack until reload. |
+
+### On-demand assets on the Web
+
+A startup prefab variant can refer to its base by GUID or asset path in `PrefabRef`. The exporter follows the chain for both loose and bundled assets. For scene, prefab and material texture references, the exporter treats `"000200"`, `200` and `200.0` as the same asset ID. Use decimal strings for large GUIDs to avoid floating-point rounding. If it cannot resolve the base, it keeps assets in the initial download.
+
+The Web exporter compares the startup scene with the other scenes listed in the build. It follows references through nested prefabs and material texture slots, including custom texture properties. It uses the source GUIDs and the staged asset registry to group textures, audio, fonts and meshes used by later scenes into files under `web-assets/`. Bundled and loose assets keep their runtime paths. Upload the complete export, including this directory. The total upload stays about the same.
+
+If one pack fails, the scene stops waiting for the other packs. A later error from an abandoned download no longer fails the next load. Other scenes and individual assets still waiting for that pack can receive its error.
+
+Use asynchronous scene loading or `PreloadSceneAsync` when moving between levels. The browser starts fetching material textures during scene preparation and waits for their packs before marking the scene ready. Scene and asset requests share a limit of four parallel downloads. Asynchronous requests for the same pack share a download. After three failed attempts, each request still waiting for that download receives the failure on its next poll. A new request can retry immediately, even while another caller has yet to collect the old failure. A successful synchronous read also clears the failure, so an evicted pack can be downloaded again.
+
+When over budget, the player drops the least recently read packs between frames. It waits for downloads to finish and protects packs used by loaded or pending scenes (including preloads), retained assets, pending asset loads and recent reads. A shared pack stays resident while any owner needs it. Protected packs can exceed the limit. The limit excludes startup data, Wasm memory, decoded assets and GPU allocations.
+
+Revisiting a level can require another download. Increase the budget for frequent backtracking or set it to zero if previously loaded packs must remain available offline. An explicit synchronous read after eviction can block again. See the [Chrome memory and network measurements](../Engine-Core/Platform-Loading-Measurements-2026-12.md#web-pack-cache).
+
+Wait for preload completion before reading the asset synchronously. An uncached synchronous read blocks the main thread and requires synchronous XMLHttpRequest support. It can satisfy a request queued in the same JavaScript turn, but may duplicate a download already in flight. See the [Chrome pack measurements](../Engine-Core/Loading-and-Tools-Measurements-2026-12.md#web-pack-reads). If an embedding host blocks those requests, use the asynchronous APIs or disable `onDemandAssets`.
+
+Assets with no known scene references stay in the initial download unless selected by `deferAssetPatterns`. Use the patterns only for assets that scripts can load later. Startup dependencies, metadata and the beginning of a bundle needed for header reads stay eager. A build with threads, missing scene or referenced prefab or material sources, an unavailable registry, an unknown bundle format or more than 512 packs keeps the eager loading path. Check the browser network panel for `web-assets/` requests when entering a new level.
 
 ### Precompiled C# on the Web
 
@@ -224,7 +254,8 @@ Things to know about Web builds:
 - `Application.Quit` stops the game and shows a message; a browser tab cannot close itself.
 - A frame-rate cap (`Application.TargetFrameRate`) applies when VSync is off, as on desktop, but cannot exceed the display's refresh rate.
 - A C# game ships only the parts of the .NET library it uses; see [Download size of C# games](#download-size-of-c-games).
-- C# Web exports split runtime content files larger than 128 MiB into download parts under `game/__funke_parts/`. The loader reconstructs the original files using `funke-content.json` before starting the engine; asset bundle compression stays unchanged. This avoids itch.io's 200 MB limit per extracted file. Upload a ZIP with `index.html` at its root, and still check the host's total-size, file-count and path-length limits. Native-only Web exports do not use this content loader.
+- C# Web exports start downloading game content while .NET initializes. The loading percentage tracks game content bytes, excluding the .NET runtime. Loose files and bundle parts share a limit of 16 simultaneous requests. The loader uses the sizes in `game/funke-content.json` to stream parts directly into their positions in the original file. Export again to get the updated loader and manifest together. Native-only Web exports use Emscripten's separate preload path.
+- C# Web exports split runtime content files larger than 128 MiB into download parts under `game/__funke_parts/` without changing bundle compression. This avoids itch.io's 200 MB limit per extracted file. Upload a ZIP with `index.html` at its root, and still check the host's total-size, file-count and path-length limits.
 - While a text field is edited, a hidden text area holds the page's focus, so IME composition, pasted text (Ctrl+V), emoji pickers and phone on-screen keyboards reach the field. Copying (Ctrl+C, `Application.ClipboardString`) also writes to the system clipboard; reading it only sees text pasted into the game. On phones the keyboard opens when the field is tapped.
 - `VideoPlayer` uses the browser's `<video>` element; see [Video files](../Scripting/Scripting.md).
 - The game runs on the browser's frame loop. Jobs run one after another on the main thread, except in games without C# exported with [worker threads](#worker-threads). `Schedule` has then already done the work when it returns, so `Complete()`, dependencies and awaiting a handle work unchanged.

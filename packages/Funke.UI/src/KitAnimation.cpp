@@ -73,6 +73,30 @@ namespace Funke::UI::Kit {
 			return w;
 		}
 		bool Contains(const std::vector<KeyRef>& keys, KeyRef ref) { return std::find(keys.begin(), keys.end(), ref) != keys.end(); }
+
+		// Track only selected rows. Indices may refer to an earlier version of the tracks.
+		class KeySelection {
+		public:
+			template<class Tracks>
+			KeySelection(const Tracks& tracks, const std::vector<KeyRef>& keys) {
+				if (keys.size() == 1) m_Single = keys.front();
+				if (keys.size() < 2) return;
+				m_Rows.resize(tracks.size());
+				for (const KeyRef& ref : keys) {
+					const size_t row = size_t(ref.Row), key = size_t(ref.Key);
+					if (row >= tracks.size() || key >= tracks[row].Keys.size()) continue;
+					if (m_Rows[row].empty()) m_Rows[row].resize(tracks[row].Keys.size());
+					m_Rows[row][key] = true;
+				}
+			}
+			bool Has(size_t row, size_t key) const {
+				return (size_t(m_Single.Row) == row && size_t(m_Single.Key) == key)
+					|| (row < m_Rows.size() && key < m_Rows[row].size() && m_Rows[row][key]);
+			}
+		private:
+			KeyRef m_Single;
+			std::vector<std::vector<bool>> m_Rows;
+		};
 	}
 
 	float EvaluateCurve(std::span<const CurveKey> keys, float time) {
@@ -286,6 +310,7 @@ namespace Funke::UI::Kit {
 		}
 		const float r = KeyRadius();
 		std::string keys, chosen, summary;
+		const KeySelection selected(Rows, m_Selection);
 		for (size_t row = 0; row < Rows.size(); ++row) {
 			const DopesheetRow& data = Rows[row];
 			const float y = (float(row) + .5f) * RowHeight;
@@ -302,7 +327,7 @@ namespace Funke::UI::Kit {
 			for (size_t k = 0; k < data.Keys.size(); ++k) {
 				const float x = TimeToX(data.Keys[k]);
 				if (x < -r || x > width + r) continue;
-				std::string& out = IsSelected(int(row), int(k)) ? chosen : keys;
+				std::string& out = selected.Has(row, k) ? chosen : keys;
 				if (data.Discrete) Square(out, x, y, r * .75f);
 				else Diamond(out, x, y, r);
 			}
@@ -557,12 +582,13 @@ namespace Funke::UI::Kit {
 				if (m_Moved) {
 					const float x0 = std::min(m_DownX, m_BoxX), x1 = std::max(m_DownX, m_BoxX);
 					const float y0 = std::min(m_DownY, m_BoxY), y1 = std::max(m_DownY, m_BoxY);
+					const KeySelection selected(Rows, m_Selection);
 					for (size_t r = 0; r < Rows.size(); ++r) {
 						const float yc = (float(r) + .5f) * RowHeight;
 						if (Rows[r].Group || yc < y0 || yc > y1) continue;
 						for (size_t k = 0; k < Rows[r].Keys.size(); ++k) {
 							const float kx = TimeToX(Rows[r].Keys[k]);
-							if (kx >= x0 && kx <= x1 && !IsSelected(int(r), int(k))) m_Selection.push_back({ int(r), int(k) });
+							if (kx >= x0 && kx <= x1 && !selected.Has(r, k)) m_Selection.push_back({ int(r), int(k) });
 						}
 					}
 					if (SelectionChanged) SelectionChanged();
@@ -733,6 +759,7 @@ namespace Funke::UI::Kit {
 
 	void CurveEditor::SortKeys() {
 		std::vector<KeyRef> remapped;
+		const KeySelection selected(Curves, m_Selection);
 		for (size_t c = 0; c < Curves.size(); ++c) {
 			auto& keys = Curves[c].Keys;
 			std::vector<size_t> order(keys.size());
@@ -742,7 +769,7 @@ namespace Funke::UI::Kit {
 			sorted.reserve(keys.size());
 			for (size_t i = 0; i < order.size(); ++i) {
 				sorted.push_back(keys[order[i]]);
-				if (IsSelected(int(c), int(order[i]))) remapped.push_back({ int(c), int(i) });
+				if (selected.Has(c, order[i])) remapped.push_back({ int(c), int(i) });
 			}
 			keys = std::move(sorted);
 		}
@@ -797,6 +824,7 @@ namespace Funke::UI::Kit {
 		}
 		const int curves = std::min(int(Curves.size()), 500);
 		std::string chosen;
+		const KeySelection selected(Curves, m_Selection);
 		for (int c = 0; c < curves; ++c) {
 			const CurveTrack& track = Curves[size_t(c)];
 			const uint32_t color = track.Color ? track.Color : SelectedKeyColor;
@@ -807,7 +835,7 @@ namespace Funke::UI::Kit {
 			for (size_t k = 0; k < track.Keys.size(); ++k) {
 				const float x = TimeToX(track.Keys[k].Time), y = ValueToY(track.Keys[k].Value);
 				if (x < -KeyRadius || x > width + KeyRadius) continue;
-				if (IsSelected(c, int(k))) Circle(chosen, x, y, KeyRadius + 1);
+				if (selected.Has(size_t(c), k)) Circle(chosen, x, y, KeyRadius + 1);
 				else Circle(dots, x, y, KeyRadius);
 			}
 			Widget curve = Make(m_First + 256 + Funke::UI::Key(c) * 2, Kind::Path, m_First);

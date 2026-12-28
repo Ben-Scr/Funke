@@ -18,7 +18,7 @@ public struct CoroutineAwaiter : INotifyCompletion
     private readonly WaitKind m_Kind;
     private readonly float m_Seconds;
     private readonly int m_Frames;
-    private readonly Func<bool>? m_Predicate;
+    private readonly CoroutineScheduler.ConditionEntry? m_Condition;
     private readonly CancellationToken m_Token;
 
     internal CoroutineAwaiter(WaitKind kind, float seconds, int frames, Func<bool>? predicate, CancellationToken token)
@@ -26,7 +26,9 @@ public struct CoroutineAwaiter : INotifyCompletion
         m_Kind = kind;
         m_Seconds = seconds;
         m_Frames = frames;
-        m_Predicate = predicate;
+        m_Condition = kind == WaitKind.Condition
+            ? new CoroutineScheduler.ConditionEntry { Predicate = predicate!, Token = token }
+            : null;
         m_Token = token;
     }
 
@@ -47,12 +49,16 @@ public struct CoroutineAwaiter : INotifyCompletion
                 CoroutineScheduler.RegisterFixedUpdate(continuation, m_Token);
                 break;
             case WaitKind.Condition:
-                CoroutineScheduler.RegisterCondition(continuation, m_Token, m_Predicate!);
+                CoroutineScheduler.RegisterCondition(continuation, m_Condition!);
                 break;
         }
     }
 
-    public void GetResult() => m_Token.ThrowIfCancellationRequested();
+    public void GetResult()
+    {
+        m_Condition?.Error?.Throw();
+        m_Token.ThrowIfCancellationRequested();
+    }
 }
 
 internal static class CoroutineContext

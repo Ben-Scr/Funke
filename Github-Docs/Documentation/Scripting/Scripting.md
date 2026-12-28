@@ -32,7 +32,7 @@ Pick the smallest scope that fits. Most gameplay is `EntityScript`; reach for `S
 
 ## Your first script
 
-In the Asset Browser, choose **Create > C# Scripting > EntityScript**. This example moves an entity with a Transform 2D using WASD.
+In the Project panel, choose **Create > C# Scripting > EntityScript**. This example moves an entity with a Transform 2D using WASD.
 
 ```csharp
 using Funke;
@@ -122,6 +122,8 @@ enemy.GetComponent<EnemyAI>()!.Target = player;   // not null, also in the same 
 **GlobalSystem** (whole app) starts with `OnInitialize()` instead of Awake/Start, then `OnUpdate` / `OnFixedUpdate`. It is created at startup and persists across scene loads.
 
 All three also receive application events like `OnApplicationPaused`, `OnApplicationQuit`, and `OnFocusChanged(bool focused)`.
+
+In C# scripts, `await new WaitForNextFrame()` resumes on the next gameplay update. `WaitForFrames(n)` counts subsequent updates, even when the wait starts inside a callback posted to the main thread. If the predicate in `WaitUntil` throws, the exception reaches the `await` site. Catch it there or let the task fail. Other waits continue normally.
 
 Static fields and static classes keep their values across Play sessions in the editor, because scripts are not reloaded when Play stops. Code that keeps state there (a service, a package) resets it in `Application.PlayModeExited`, which the editor raises after it has restored the scenes.
 
@@ -276,7 +278,7 @@ Application.TargetFrameRate = 240;     // frame cap while VSync is off (0 = unca
 float fps = Application.Fps;           // read-only current FPS, independent of Time.TimeScale
 ```
 
-Window changes only apply in the built game: in the editor the game view lives inside the editor's own window, so these calls are ignored there (the Console says so once per call type). With VSync off on Direct3D 12 the game may tear; that is what lets it run above the monitor's refresh rate.
+Window changes only apply in the built game: in the editor the game view lives inside the editor's own window, so these calls are ignored there (the Log panel says so once per call type). With VSync off on Direct3D 12 the game may tear; that is what lets it run above the monitor's refresh rate.
 
 `Window.TitlebarColor` currently affects the native Windows title bar. Alpha `0` restores the OS default; focus-specific native title-bar colors can override the base color. With no window, the getter returns transparent black and the setter does nothing. `Application.Fps` is the reciprocal of the last unscaled frame duration, returns `0` until a positive duration exists, and measures the editor loop when running inside the editor.
 
@@ -387,6 +389,12 @@ if (SaveData.TryLoad("slot1", out Inventory? inv)) { ... }
 
 Writes are atomic: a crash while saving leaves the previous file intact. Each write uses its own uniquely named sibling temporary file. A handled publication failure attempts to remove only that private file; another writer's staging file is never reused or deleted. An abrupt process termination can still leave a private temporary file. Concurrent successful writes have last-publication-wins semantics; this is not a compare-and-swap transaction.
 
+If another process blocks the first read of `prefs.json`, release the lock and retry. The managed fallback can return the caller's default for a read. Native access and attempts to change an unreadable store report an I/O error. Neither store caches the failed read as empty. A malformed file starts a fresh store only after the original has been moved to a separate `.corrupt-*` backup.
+
+Both the native and managed PlayerPrefs stores accept version 1 and older files with a `values` object and no version. An unsupported version raises `InvalidDataException` in C# and leaves the original `prefs.json` intact. Use a compatible build or migrate the file before writing.
+
+If a constructor, property setter or converter rejects a saved value, `SaveData.TryLoad` returns `false` and the default value for the requested type. `Load` returns the supplied fallback. The slot stays unchanged. Invalid slot names are still argument errors.
+
 For an opt-in game-specific schema, use `SaveData.SaveVersioned("slot1", inventory, schemaVersion: 2)` and `TryLoadVersioned`. Existing `Save` / `TryLoad` slots stay plain JSON and are never automatically upgraded. The envelope has `$funkeSave: 1`, `schemaVersion`, and `payload`; the application schema version is independent of the engine version.
 
 ```csharp
@@ -485,6 +493,10 @@ if (video != null)
 // Width/Height/AspectRatio size the image; HasFrame turns true once a frame is in the texture (also after a seek)
 video?.Dispose();                                // e.g. in OnDestroy; leaving Play mode closes every player
 ```
+
+<a id="video-seeking"></a>
+
+**Seeking while paused.** Setting `Time` or calling `Stop()` clears `HasFrame` immediately. Wait for it to turn true before showing the new picture. The texture can still contain the previous picture until the upload succeeds. A paused player needs no extra `Play()` call. Native background updates retain a pending picture until rendering resumes. A later seek replaces that request. The browser waits for the video element to finish seeking before copying the frame.
 
 `VideoPlayer.OpenAudio(path)` opens only the sound of a file, for example to listen to a downloaded video like a podcast: no picture is decoded and `Texture` is null. With `Audio.PlayInBackground = true` (and the Android build option `backgroundAudio`) players keep playing with the screen off and still report `IsAtEnd`, so a queue can move on to the next file; pair it with `MediaSession` for the notification and lock-screen controls.
 
@@ -673,7 +685,7 @@ if (Application.GetPermissionState("android.permission.READ_MEDIA_AUDIO") == Per
 
 The permission must also be declared in the APK with the Android build profile's `permissions` option ([Platform Packages](../Editor/Platform-Packages.md#android)). Every other platform reports `Granted` right away.
 
-**Logging** — prints to the editor Console:
+**Logging** — prints to the editor's Log panel:
 
 ```csharp
 Log.Info("Hello");
@@ -692,6 +704,20 @@ foreach (ref var t in Scene.QueryRef<NativeTransform2D>())
 ```
 
 **Math** — `Vector2/3/4`, `Quaternion`, `Color`, `Mathf` (sin, cos, clamp, lerp, `ToRadians`/`ToDegrees`…), `Graph` (an Inspector-editable curve: `Evaluate(t01)`; a new one is a 0 → 1 ramp, `Graph.Constant(1f)` a flat line), and `Random`. `Vector3` includes `MoveTowards`, `ClampMagnitude` and `SmoothDamp(current, target, ref velocity, smoothTime, deltaTime, maxSpeed)`. See [3D movement and coordinate utilities](../Engine-Core/3D.md#c-movement-and-coordinate-utilities) for current-world transforms, local/world movement and [mouse picking](../Engine-Core/3D.md#c-mouse-picking). Palette colors go in as written: `Color.FromHex("#3A7BD5")` (also `#RRGGBBAA`, `#RGB`, `#RGBA`; `TryFromHex` doesn't throw, `ToHex()` writes one back).
+
+A serialized C# `Graph` needs at least two keys with strictly increasing X positions. Each key stores six finite numbers for the position and both tangent offsets. `funke validate` reports the zero-based index of an invalid key. Loading a malformed curve uses the default ramp for the entire field.
+
+`Ray.TryIntersectSphere` in C# and Bolt counts a tangent as a hit. It returns the distance to the contact point in world units, independent of the length of the direction passed to the ray constructor.
+
+`Graph.Evaluate(t01)` and the native `Curve::Evaluate(t01)` return the stored value exactly when `t01` matches a key’s X coordinate, even with a vertical tangent. Between keys they interpolate along the Bézier curve. Outside the key range they return the nearest endpoint value.
+
+`Vector2`, `Vector3` and `Vector4` compute lengths with double-precision intermediates. `Vector2` and `Vector3` use that precision for both `Normalize()` and `Normalized()`. `Vector2.Angle` returns the unsigned angle in degrees independent of vector scale, or zero if either vector is zero.
+
+`Vector2Int`, `Vector3Int` and `Vector4Int` compute `Length()` with double-precision intermediates. The two- and three-dimensional `Distance` methods also widen before subtracting. The result is a float. Use `Length()` directly for large coordinates because `LengthSquared()` still returns a 32-bit integer.
+
+`Mathf.Lerp`, `SmoothStep`, vector and color interpolation return the exact endpoints at 0 and 1. `LerpUnclamped` also extrapolates. `InverseLerp` returns 0 for equal endpoints and handles the full finite float range in either direction.
+
+**Seeded random sequences.** Bounded byte and integer draws reject the incomplete group before reducing to the requested range. This changes sequences from earlier versions, including callers such as `NextString`. Use the same engine version and draw order for reproducible replays. `Random`, `RandomHandler`, `ParallelRandom` and their generic overloads use an inclusive minimum and exclusive maximum. Floating-point bounds must be finite and strictly increasing. Invalid bounds throw `ArgumentOutOfRangeException`. Adjacent representable bounds always produce the lower value. The same floating-point rules apply to `JobRandom.NextFloat`. Job integer draws also use rejection sampling and retain their existing empty-range result.
 
 **UI text:** labels use `Funke.TextRenderer` (`using Funke;`), the same component used for world text. Import `using Funke.UI;` for widgets such as `Button` and `InputField`.
 
@@ -910,7 +936,7 @@ With 2,000 dynamic bodies, reading positions and velocities and writing velociti
 
 On Windows, opening a C++ source or header in Visual Studio uses `NativeScripts/build/<target>-NativeScripts.sln`, separately from the C# solution. If the first native rebuild is still generating that solution, the editor waits in the background for up to 30 seconds before opening it. It never substitutes the C# solution for a missing native solution. If generation fails or takes longer, check the native compilation errors, rebuild scripts, and open the file again. Closing the editor cancels pending waits.
 
-Create a native script with **Asset Browser → Create → C++ Scripting → C++ Script**. The `.cpp` file lives in the selected `Assets/` folder. Double-click it to edit that same file in your configured external editor. Save it, wait for the native compilation indicator to finish, then attach its class with **Add Component** or drag the file onto an entity's Inspector. Press Play to run it. Compiler errors appear in the Console.
+Create a native script with **Project → Create → C++ Scripting → C++ Script**. The `.cpp` file lives in the selected `Assets/` folder. Double-click it to edit that same file in your configured external editor. Save it, wait for the native compilation indicator to finish, then attach its class with **Add Component** or drag the file onto an entity's Inspector. Press Play to run it. Compiler errors appear in the Log panel.
 
 A native script inherits from `NativeScript` and registers its class with `REGISTER_SCRIPT`. The generated entity script includes the gameplay umbrella and empty lifecycle callbacks. For example, fill in `Update` like this (2D module):
 
@@ -939,7 +965,7 @@ Availability follows the linked engine's `FUNKE_WITH_APPLICATION`, `_RENDER`, `_
 
 Specialized APIs still use explicit headers, for example `<Physics/Physics2D.hpp>`, `<Assets/AssetLoader.hpp>`, `<Audio/AudioManager.hpp>` or `<Jobs/JobSystem.hpp>`. The umbrella does not explicitly include editor UI, renderer backends or component registration code. The existing scene/registry API does bring some engine infrastructure transitively.
 
-Call `Print("Started")` inside a native script to log an Info message to the editor Console and engine log. `Update()` and `FixedUpdate()` take no arguments. `Time::GetDeltaTime()` and `Time::GetFixedDeltaTime()` are available through the umbrella. Existing overrides with a `float` parameter must be updated and the native scripts recompiled.
+Call `Print("Started")` inside a native script to log an Info message to the editor's Log panel and the engine log. `Update()` and `FixedUpdate()` take no arguments. `Time::GetDeltaTime()` and `Time::GetFixedDeltaTime()` are available through the umbrella. Existing overrides with a `float` parameter must be updated and the native scripts recompiled.
 
 `GetEntity()` returns the script's owning, scene-aware `Entity`, for example `GetEntity().GetParent()`. It throws `FunkeException(InvalidHandle)` before host binding or after entity destruction. Like `GetScene()`, a const script can obtain a writable entity handle; const component access uses the const overloads below. Scene interaction belongs in lifecycle callbacks, not metadata-only constructors.
 
@@ -955,6 +981,12 @@ auto& audio = GetOrAddComponent<AudioSourceComponent>();
 `GetOrAddComponent<T>(args...)` returns the existing ECS component without modifying it or logging a duplicate-add warning; otherwise it uses the normal `AddComponent` path, including mutation guards, construction hooks and conflict validation. It returns a reference for data components and `void` for empty tags. Constructor arguments are forwarded only on insertion, but C++ still evaluates argument expressions before the call. An invalid entity throws for these ECS operations.
 
 For a registered class derived from `NativeScript`, `AddComponent<T>`, `GetComponent<T>`, `HasComponent<T>`, `TryGetComponent<T>`, `GetOrAddComponent<T>` and `RemoveComponent<T>` use the native script host on both APIs. They never store a script object as an EnTT data component. Get/add operations return a nullable script pointer; const get/try operations return `const T*`. Missing registration, an invalid entity or creation failure returns null. `GetOrAddComponent` reuses a live script without calling `Start()` again, or follows the existing attach/start lifecycle when absent. These APIs do not resolve C# script types. Borrowed native script pointers expire on removal or reload.
+
+### Native file and event helpers
+
+`File::ReadObject<T>(path)` returns `std::optional<T>`. Check for a value before dereferencing it. A missing file or short read returns `std::nullopt`, while a complete zero value is valid. `File::WriteObject` returns a success flag. Use these helpers only for trusted, trivially copyable data with the same native representation on both sides. Reading also requires a default-constructible type.
+
+An `Event` callback may call `HasListeners()` on itself or another event, including during nested dispatch. The current thread reuses the protection held by the outer invocation. Calling `Add`, `Remove` or `Clear` on the same event inside its callback throws `std::logic_error`. Removing a listener on another thread waits for active callbacks to finish.
 
 ### Keep state across a rebuild
 
@@ -1076,7 +1108,7 @@ For physics, override `OnCollisionEnter2D(const ScriptHostContact& contact)` or 
 
 ### C++ editor templates
 
-| Asset Browser template | Registration | Where to use it |
+| Project panel template | Registration | Where to use it |
 |---|---|---|
 | C++ Script | `REGISTER_SCRIPT(Player)` | Attach to an entity or prefab |
 | Script Component | `REGISTER_SCRIPT(Health)` | An attached script with an editable field and no generated callbacks |
@@ -1130,7 +1162,7 @@ Use handles for nonempty ECS component types; `NativeScript` subclasses and empt
 
 Use these handles on the runtime main thread; they do not provide synchronization or keep an entity or scene alive. A pointer borrowed from `TryGet()` or reference from `Get()` still expires on a structural change, so keep the handle between frames. A `const ComponentRef<T>` behaves like a const pointer variable and still permits modifying `T`; use `ComponentRef<const T>` for read-only component access. Calling `GetComponentRef<T>()` on a const entity or const native script returns a read-only handle. There is no implicit conversion to a raw pointer. Handles are runtime state and cannot be registered with `FNK_NATIVE_FIELDS` or saved as Inspector fields. The example destroys its spawned entity in `OnDestroy()` so a script reload does not leave another copy behind.
 
-Script and managed-component class names must be unique on each entity, including across C# and C++. Conflicting attachments are rejected with a Console warning because their saved field keys would overlap. Use distinct class names or qualified namespaces, such as `REGISTER_SCRIPT(NativeGame::Player)`.
+Script and managed-component class names must be unique on each entity, including across C# and C++. Conflicting attachments are rejected with a warning in the Log panel because their saved field keys would overlap. Use distinct class names or qualified namespaces, such as `REGISTER_SCRIPT(NativeGame::Player)`.
 
 Native builds require CMake, a compatible desktop C++ compiler and matching Funke engine headers/libraries. `FUNKE_DIR` selects the engine root when it cannot be found from the project. On Windows the editor can also find CMake bundled with Visual Studio's C++ tools; `FUNKE_CMAKE_PATH` can override its location. `NativeScripts/Source/` remains available for manually maintained sources, while newly created assets compile directly from `Assets/` without a second editable copy. The native library uses the same build configuration as its engine.
 
@@ -1207,7 +1239,7 @@ Malformed schemas, invalid scalar values and duplicate keys leave the previous c
 
 ## Hot reload
 
-C# scripts can reload **without restarting** the editor. The defaults are **Auto-recompile on file changes: on**, **Recompile before Play Mode: off**, and **Exit Play Mode on Recompilation: on**. With automatic recompilation off, use the manual compile action or enable compilation before Play. A Play request waits for an already running build; a failed build or assembly swap blocks entry and keeps its diagnostics in the Console.
+C# scripts can reload **without restarting** the editor. The defaults are **Auto-recompile on file changes: on**, **Recompile before Play Mode: off**, and **Exit Play Mode on Recompilation: on**. With automatic recompilation off, use the manual compile action or enable compilation before Play. A Play request waits for an already running build; a failed build or assembly swap blocks entry and keeps its diagnostics in the Log panel.
 
 | Situation | Effect |
 |---|---|
@@ -1215,7 +1247,7 @@ C# scripts can reload **without restarting** the editor. The defaults are **Auto
 | Script edit during Play, stop-on-recompile enabled | Play stops when recompilation begins; the pre-Play scene is restored. |
 | Script edit during Play, stop-on-recompile disabled | A successful reload replaces instances while Play continues. Unselected runtime field values are lost; opt-in `IHotReloadState` values are restored separately from saved Inspector values. |
 | Compiler error | No replacement is loaded. If Play already stopped for the rebuild, it stays stopped. |
-| Candidate rejected during preflight | The currently loaded assembly and still-live instances remain intact; the Console reports the validation failure. |
+| Candidate rejected during preflight | The currently loaded assembly and still-live instances remain intact; the Log panel reports the validation failure. |
 | Failure after the swap boundary | The exchange failed. Keeping an assembly does not guarantee that old instances or their state survived. |
 
 A successful exchange cancels old coroutines and recreates script instances; their normal Awake/Enable/Start lifecycle runs again (Start can be deferred to the next update). Tasks, call stacks and arbitrary resources are not resumed. Inspector values and running instance fields are different kinds of state: Edit-mode exposed values can be restored, but Play-mode runtime edits are discarded on Stop.
@@ -1224,11 +1256,11 @@ For example, an authored `Health = 100` changed to `34` during Play stays `100` 
 
 Static game fields can survive Stop and the next Play session when the assembly was not replaced. Use `Application.PlayModeExited` for an explicit cleanup/reset hook; no automatic reset of all statics is promised. An assembly replacement creates new game static state, but does not reset every external library.
 
-Compiler errors **and warnings** include their diagnostic code and available source location in Console. Double-click a diagnostic to open its source line. The fast Roslyn path runs compiler diagnostics and source generators, but deliberately skips regular analyzers; use a full `dotnet build` for analyzer diagnostics. Each build produces its own output; old Console entries remain history until cleared. Build diagnostics are bounded to 200 lines (errors first), with an omitted-count notice for the rest.
+Compiler errors **and warnings** include their diagnostic code and available source location in the Log panel. Double-click a diagnostic to open its source line. The fast Roslyn path runs compiler diagnostics and source generators, but deliberately skips regular analyzers; use a full `dotnet build` for analyzer diagnostics. Each build produces its own output; old Log entries remain history until cleared. Build diagnostics are bounded to 200 lines (errors first), with an omitted-count notice for the rest.
 
-A failed Play request preserves those diagnostics, including when Play was waiting for a background build. Missing last-build details can be restored after clearing the Console; repeated Play requests do not append duplicate copies of already visible diagnostics. The usual Console clearing occurs only when Play actually starts successfully.
+A failed Play request preserves those diagnostics, including when Play was waiting for a background build. Missing last-build details can be restored after clearing the Log panel; repeated Play requests do not append duplicate copies of already visible diagnostics. Starting Play does not clear the Log panel.
 
-The replacement assembly is loaded and its type signatures and native component contracts checked **before managed scene instances are torn down**. A rejected candidate leaves the working assembly and its registrations intact; the Console and rebuild status report failure. The validated assembly bytes are retained until the swap, so a file change between preflight and teardown cannot substitute an unchecked assembly. A first load with no working assembly requires a successful build. Failures after a successful preflight can still recreate instances.
+The replacement assembly is loaded and its type signatures and native component contracts checked **before managed scene instances are torn down**. A rejected candidate leaves the working assembly and its registrations intact; the Log panel and rebuild status report failure. The validated assembly bytes are retained until the swap, so a file change between preflight and teardown cannot substitute an unchecked assembly. A first load with no working assembly requires a successful build. Failures after a successful preflight can still recreate instances.
 
 The engine's *core* scripting library cannot be reloaded mid-session. If the ScriptCore DLL next to the candidate or at the running core's path has a different module identity (MVID), reload is refused even when the assembly version is unchanged. Stop the editor, build Funke-Engine and Funke-ScriptCore together, deploy matching binaries, then restart.
 
@@ -1260,10 +1292,11 @@ The positional NativeBindings/ManagedCallbacks tables retain their existing size
 
 When you save a script, the editor compiles it **in-process** with Roslyn, the C# compiler from your installed .NET SDK, instead of starting `dotnet build`. Editing an existing script usually compiles in well under a second.
 
-* The editor asks MSBuild once for the exact compiler settings `dotnet build` would use (references, defines, `Nullable`, language version, analyzer config, source generators) and reuses them. MSBuild runs again (about 1 s) only after you **add or delete** a `.cs` file or change the active build configuration or defines.
+* The editor reuses the references, defines, language version, nullable settings, analyzer configuration and source generators that MSBuild selected. Both the in-memory and on-disk caches check nested project imports, including conditional paths that were missing during evaluation. Creating, editing or removing an imported file triggers a fresh evaluation even if the file watcher reports no changes. If an import uses a wildcard or a property the cache cannot resolve, the editor asks MSBuild to evaluate the project again.
+* The compiler checks the contents of the project and imported files, so an edit with the same byte count and modification time invalidates both caches. For `Exists(...)` and `!Exists(...)` conditions on properties, items and imports, it also checks whether the marker file or directory appeared or disappeared. If the compiler cannot track the file condition, it asks MSBuild to evaluate the project again.
 * A change to the `.csproj`, a `.props`/`.targets` file, `global.json` or an installed package still triggers one full `dotnet build`, because MSBuild may need to copy new dependencies into `bin/`. The reload after that is in-process again.
 * Source generators (for example `[GeneratedRegex]`, `[LibraryImport]`, `[JsonSerializable]`) run as usual. Analyzer warnings (`CAxxxx`) appear only in a full `dotnet build` or your IDE.
-* Compile errors appear in the Console in the usual `File.cs(line,col): error CSxxxx` format.
+* Compile errors appear in the Log panel in the usual `File.cs(line,col): error CSxxxx` format.
 * If the in-process compiler can't reproduce the build (an unusual project setup, a different .NET SDK, the compiler isn't installed next to the editor), the editor falls back to `dotnet build` and logs why under **ScriptSystem**. Set the environment variable `FUNKE_SCRIPT_COMPILER=dotnet` before starting the editor to always use `dotnet build`.
 
 ---

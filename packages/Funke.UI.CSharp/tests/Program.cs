@@ -8,6 +8,35 @@ static void Check(bool success, [System.Runtime.CompilerServices.CallerArgumentE
     if (!success) throw new Exception($"Funke.UI bridge assertion failed for {expression}");
 }
 
+// Limit changes update the view without emitting user input events.
+{
+    var span = new RangeSlider(1) { Max = 10 };
+    var dial = new CircularSlider(101, 0, 100, 75) { Max = 10 };
+    var number = new NumberField(201, 75) { Max = 10 };
+    var date = new DatePicker(301, new DateTime(2026, 1, 1)) { Max = new DateTime(2025, 1, 1) };
+    Check(span.High == 10 && dial.Fraction == 1 && number.Value == 10 && date.Date.Year == 2025);
+    int refresh = 0, limitEdits = 0;
+    span.Changed += () => refresh++;
+    span.RangeChanged += (_, _) => limitEdits++;
+    dial.Changed += () => refresh++;
+    dial.ValueChanged += _ => limitEdits++;
+    number.Changed += () => refresh++;
+    number.ValueChanged += _ => limitEdits++;
+    date.Changed += () => refresh++;
+    date.DateChanged += _ => limitEdits++;
+    span.Max = 5;
+    dial.Max = 5;
+    number.Max = 5;
+    date.Max = new DateTime(2024, 12, 31);
+    Check(refresh == 4 && limitEdits == 0);
+    Check(span.High == 5 && dial.Value == 5 && number.Value == 5 && date.Shown == (2024, 12));
+    span.MinGap = 9;
+    span.Min = 3;
+    Check(span.Low == 3 && span.High == 5 && limitEdits == 0);
+    var gap = new RangeSlider(501, 20, 25) { MinGap = 10 };
+    Check(gap.High - gap.Low >= 10);
+}
+
 using var canvas = WidgetCanvas.CreatePreview();
 Check(!WidgetScene.UnmountAll() && !WidgetScene.RestoreAuthored());
 canvas.SetTheme(new Theme { FontSize = 22 });
@@ -907,6 +936,21 @@ using (var dockCanvas = WidgetCanvas.CreatePreview())
     Pull(grip, (grip.X, H - 10));
     Settle();
     Check(!sheet.IsOpen && sheetClosed == 2);
+    sheet.Open(1);
+    sheet.Detents.Clear();
+    sheet.Build(new WidgetTree(), 1);
+    Check(sheet.Detent == 0 && sheet.Detents.Count == 1);
+    sheet.Detents.Clear();
+    sheet.SetDetent(1);
+    Check(sheet.Detent == 0 && sheet.Detents[0] == .5f);
+    sheet.Detents.Add(.8f);
+    sheet.SetDetent(1);
+    Check(sheet.Detent == 1);
+    sheet.Close();
+    sheet.Detents.Clear();
+    sheet.Build(new WidgetTree(), 1);
+    Check(sheet.Detent == 0);
+    Settle();
 
     // Toasts: the oldest make room, they time out, an action runs and dismisses its toast, sticky ones stay.
     var toaster = new Toaster(340_000) { MaxVisible = 3 };
@@ -1025,10 +1069,10 @@ using (var dockCanvas = WidgetCanvas.CreatePreview())
     Press(Mid(Find("June")));
     Check(calendar.Shown == (2027, 6));
     calendar.Min = new DateTime(2027, 6, 10);
-    redo = true;
+    Check(redo && calendar.Date == new DateTime(2027, 6, 10));
     Step();
     Press(Mid(Find("Wednesday, 9 June 2027")));
-    Check(calendar.Date == new DateTime(2027, 3, 17));
+    Check(calendar.Date == new DateTime(2027, 6, 10) && picked == new DateTime(2027, 3, 17));
     Press(Mid(Find("Friday, 11 June 2027")));
     Check(calendar.Date == new DateTime(2027, 6, 11));
     // As a button with a popover: choosing a day closes it.

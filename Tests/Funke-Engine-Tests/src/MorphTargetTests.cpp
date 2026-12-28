@@ -22,6 +22,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
+#include <limits>
 #include <filesystem>
 #include <cstdlib>
 #include <string>
@@ -44,7 +45,7 @@ namespace {
 	// A triangle (0,0) (1,0) (0,2); the top vertex follows the joint Spine, which "Bend" turns 90 degrees about Z.
 	// Target "smile" lifts the top vertex by 1, the sparse target "blink" pushes vertex 1 to z = 2. "Talk" (linear) and
 	// "Spline" (cubic) animate both weights; the mesh starts with blink at 0.25.
-	std::string FaceJson(bool withSkin = true, const char* blinkCount = "3") {
+	std::string FaceJson(bool withSkin = true, const char* blinkCount = "3", float start = 0, float end = 1) {
 		std::vector<uint8_t> buffer;
 		std::string views, accessors;
 		int view = 0;
@@ -62,7 +63,7 @@ namespace {
 		const uint8_t joints[] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 };
 		const float weights[] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 };
 		const float inverseBind[] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1 };
-		const float times[] = { 0, 1 };
+		const float times[] = { start, end };
 		const float rotations[] = { 0, 0, 0, 1, 0, 0, s, s };
 		const float smile[] = { 0, 0, 0, 0, 0, 0, 0, 1, 0 };
 		const float talk[] = { 0, 0.5f, 1, -1 };
@@ -132,6 +133,28 @@ namespace {
 		CAPTURE(actual.x); CAPTURE(actual.y); CAPTURE(actual.z);
 		CHECK(glm::length(actual - expected) < 1e-3f);
 	}
+}
+
+TEST_CASE("glTF rejects invalid animation times without separating keys and tangents") {
+	for (float end : { 0.0f, 1.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN() }) {
+		const auto json = FaceJson(true, "3", 1, end);
+		MeshAsset asset;
+		std::string error;
+		CHECK_FALSE(ParseGltf({ reinterpret_cast<const uint8_t*>(json.data()), json.size() }, nullptr, asset, &error));
+		CHECK_MESSAGE(error.find("strictly increasing") != std::string::npos, error);
+	}
+	const auto asset = Face();
+	REQUIRE(asset.Skin);
+	const auto& clips = asset.Skin->Clips;
+	REQUIRE(clips.size() == 3);
+	REQUIRE(clips[1].MorphChannels.size() == 1);
+	CHECK(clips[1].MorphChannels[0].Times == std::vector<float>{0, 1});
+	CHECK(clips[1].MorphChannels[0].Values == std::vector<float>{0, 0, 0, 0, 2, 0, 0, 0, 1, 2, 0, 0});
+	REQUIRE(clips[2].Channels.size() == 1);
+	CHECK(clips[2].Channels[0].Times == std::vector<float>{0, 1});
+	REQUIRE(clips[2].Channels[0].Values.size() == 2);
+	CHECK(clips[2].Channels[0].Values[0].w == 1.0f);
+	CHECK(clips[2].Channels[0].Values[1].z == doctest::Approx(0.707107f));
 }
 
 TEST_CASE("glTF morph targets import names, default weights and sparse deltas") {

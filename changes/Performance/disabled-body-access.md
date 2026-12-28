@@ -1,0 +1,1 @@
+- Reading or writing a disabled Rigidbody3D skips a full physics world sync. A Windows Release test with 1,024 active bodies and 32 disabled queries dropped from 1.25 to 0.038 ms including the regular sync.

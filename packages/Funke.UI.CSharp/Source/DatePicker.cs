@@ -50,8 +50,29 @@ public sealed class DatePicker
             Changed?.Invoke();
         }
     }
-    public DateTime? Min { get; set; }
-    public DateTime? Max { get; set; }
+    private DateTime? min, max;
+    public DateTime? Min
+    {
+        get => min;
+        set
+        {
+            if (min == value?.Date) return;
+            min = value?.Date;
+            if (max < min) max = min;
+            Date = date;
+        }
+    }
+    public DateTime? Max
+    {
+        get => max;
+        set
+        {
+            if (max == value?.Date) return;
+            max = value?.Date;
+            if (min > max) min = max;
+            Date = date;
+        }
+    }
     public DayOfWeek FirstDayOfWeek { get; set; } = DayOfWeek.Monday;
     /// <summary>The day marked as today; null uses the device's date.</summary>
     public DateTime? Today { get; set; }

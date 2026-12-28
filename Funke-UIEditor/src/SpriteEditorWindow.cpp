@@ -284,15 +284,17 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 				switch (s_Options.Method) {
 				case SliceMode::Manual: return;
 				case SliceMode::Size:
-					SpriteSlicing::ByGridSize(slices, stem, w, h, v[0], v[1], v[4], v[5], v[6], v[7]);
-					break;
-				case SliceMode::Count:
-					if (SpriteSlicing::ByGridCount(slices, stem, w, h, v[2], v[3], v[4], v[5]) < 0) {
+				case SliceMode::Count: {
+					const int added = s_Options.Method == SliceMode::Size
+						? SpriteSlicing::ByGridSize(slices, stem, w, h, v[0], v[1], v[4], v[5], v[6], v[7])
+						: SpriteSlicing::ByGridCount(slices, stem, w, h, v[2], v[3], v[4], v[5]);
+					if (added <= 0) {
 						m_Message = "This grid does not fit the texture.";
 						m_Rebuild = true;
 						return;
 					}
 					break;
+				}
 				case SliceMode::Auto:
 					SpriteSlicing::ByAlpha(slices, stem, m_Preview->Pixels->Pixels, w, h, uint8_t(v[8]), v[9]);
 					break;

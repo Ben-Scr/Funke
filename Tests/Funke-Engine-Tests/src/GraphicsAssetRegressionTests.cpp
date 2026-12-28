@@ -1,6 +1,14 @@
 #include <doctest/doctest.h>
+#include "Components/Graphics/MeshRenderer2DComponent.hpp"
+#include "Components/Graphics/TextRendererComponent.hpp"
 
+#include "Animation/AnimationClip.hpp"
+#include "Animation/AnimatorController.hpp"
+#include "Animation/JsonAssetCache.hpp"
 #include "Assets/AssetRegistry.hpp"
+#include "Project/FunkeBuildProfile.hpp"
+#include "Scripting/ScriptBindings.hpp"
+#include "Jobs/JobSystem.hpp"
 #include "Components/Graphics/Camera3DComponent.hpp"
 #include "Components/Graphics/ImageComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
@@ -21,7 +29,9 @@
 #include "Graphics/SpriteUVResolver.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scene/Scene.hpp"
+#include "Serialization/Directory.hpp"
 #include "Serialization/File.hpp"
+#include "Serialization/StagedFile.hpp"
 #include "Serialization/FileStamp.hpp"
 #include "Serialization/Path.hpp"
 
@@ -347,6 +357,11 @@ TEST_CASE("Material texture ownership follows live scene references instead of l
 	Entity mesh = scene->CreateEmptyEntity();
 	mesh.AddComponent<MeshRendererComponent>().Material = materialId;
 	mesh.AddComponent<DisabledTag>();
+	std::vector<uint64_t> referenced;
+	MaterialLibrary::CollectMaterialReferences(*scene, [&](uint64_t id) { referenced.push_back(id); }, true);
+	CHECK(referenced.empty());
+	MaterialLibrary::CollectMaterialReferences(*scene, [&](uint64_t id) { referenced.push_back(id); });
+	CHECK(referenced == std::vector<uint64_t>{ materialId });
 	CHECK(MaterialTextures(*scene) == std::unordered_set<uint64_t>{ 1001, 1002 });
 	scene->DestroyEntity(mesh);
 	CHECK(MaterialTextures(*scene).empty());
@@ -414,7 +429,9 @@ TEST_CASE("Material hot reload is independent of other file readers and saves") 
 		REQUIRE(MaterialLibrary::SaveToFile(path, replacement));
 		std::filesystem::last_write_time(Path::FromUtf8(path), oldTime + std::chrono::seconds(2));
 	}
-	CHECK(MaterialLibrary::ReloadChangedFromDisk() == 1);
+	std::vector<uint64_t> changed;
+	CHECK(MaterialLibrary::ReloadChangedFromDisk(&changed) == 1);
+	CHECK(changed == std::vector<uint64_t>{ guid });
 	CHECK(MaterialLibrary::Get(guid) == live);
 	CHECK(*live == replacement);
 	CHECK(MaterialLibrary::ReloadChangedFromDisk() == 0);
@@ -676,6 +693,595 @@ TEST_CASE("Mesh cache retries failed assets after idle eviction") {
 	CHECK(MeshLibrary::Get(guid)->BoundsMax.y == doctest::Approx(4.0f));
 }
 
+TEST_CASE("Asset registry cold reads preserve GUIDs and repair duplicate sidecars before the warm scan") {
+	GraphicsAssetProject fixture;
+	const bool ownPool = !JobSystem::IsInitialized();
+	if (ownPool) JobSystem::Initialize(JobSystemSpec{ 3 });
+	struct Cleanup {
+		bool OwnPool;
+		~Cleanup() { if (OwnPool) JobSystem::Shutdown(); }
+	} cleanup{ ownPool };
+
+	constexpr uint64_t base = 0x7138000000000a00ull;
+	const auto assets = fixture.Root / "Assets";
+	bool nested = false;
+	SUBCASE("flat directory") {}
+	SUBCASE("two subtrees and a file at the root") {
+		nested = true;
+		std::filesystem::create_directories(assets / "A" / "Nested");
+		std::filesystem::create_directories(assets / "Z");
+	}
+	const auto path = [&](int i) {
+		auto folder = assets;
+		if (nested && i != 48) folder /= (i < 48 ? "A/Nested" : "Z");
+		return folder / (std::to_string(i) + ".prefab");
+	};
+	for (int i = 0; i < 96; ++i) REQUIRE(GraphicsAssetProject::WriteAsset(path(i), base + i));
+	REQUIRE(GraphicsAssetProject::WriteAsset(path(96), base));
+	REQUIRE(File::WriteAllText(Path::ToUtf8(path(97)), "{}"));
+	if (nested) REQUIRE(GraphicsAssetProject::WriteAsset(path(48), base));
+
+	// The first claimant in the platform's traversal order owns the original GUID.
+	std::filesystem::path owner;
+	for (const auto& entry : std::filesystem::recursive_directory_iterator(assets)) {
+		if (entry.path() == path(0) || entry.path() == path(96) || (nested && entry.path() == path(48))) {
+			owner = entry.path();
+			break;
+		}
+	}
+	REQUIRE_FALSE(owner.empty());
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	std::vector<uint64_t> ids;
+	std::unordered_set<uint64_t> unique;
+	for (int i = 0; i < 98; ++i) {
+		const auto id = AssetRegistry::GetOrCreateAssetUUID(Path::ToUtf8(path(i)));
+		REQUIRE(id != 0);
+		CHECK(unique.insert(id).second);
+		if (i > 0 && i < 96 && !(nested && i == 48)) CHECK(id == base + i);
+		ids.push_back(id);
+	}
+	CHECK(AssetRegistry::ResolvePath(base) == Path::ToUtf8(Path::CanonicalIdentity(owner)));
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	for (int i = 0; i < 98; ++i)
+		CHECK(AssetRegistry::ResolvePath(ids[i]) == Path::ToUtf8(Path::CanonicalIdentity(path(i))));
+}
+
+TEST_CASE("Asset registry rechecks a flat directory when the file count stays constant") {
+	GraphicsAssetProject fixture;
+	const bool ownPool = !JobSystem::IsInitialized();
+	if (ownPool) JobSystem::Initialize(JobSystemSpec{ 3 });
+	struct Cleanup {
+		bool OwnPool;
+		~Cleanup() { if (OwnPool) JobSystem::Shutdown(); }
+	} cleanup{ ownPool };
+
+	constexpr uint64_t base = 0x7138000000000c00ull;
+	const auto folder = fixture.Root / "Assets" / "Flat";
+	std::filesystem::create_directories(folder);
+	for (int i = 0; i < 80; ++i)
+		REQUIRE(GraphicsAssetProject::WriteAsset(folder / (std::to_string(i) + ".prefab"), base + i));
+	const auto original = folder / "7.prefab";
+	const auto renamed = folder / "nested" / "renamed.PNG";
+	const auto sidecar = Path::ToUtf8(original) + ".meta";
+	// The GUID is beyond the small-file buffer.
+	REQUIRE(File::WriteAllText(sidecar, std::string(5000, ' ') + "{\"AssetGUID\":\"" + std::to_string(base + 7) + "\"}"));
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	CHECK(AssetRegistry::PeekKind(base + 7) == AssetKind::Prefab);
+	REQUIRE(AssetRegistry::ResolvePath(base + 200).empty());
+	CHECK(AssetRegistry::ResolvePath(base + 7) == Path::ToUtf8(Path::CanonicalIdentity(original)));
+
+	std::filesystem::create_directories(renamed.parent_path());
+	std::filesystem::rename(original, renamed);
+	const auto movedMeta = Path::ToUtf8(renamed) + ".meta";
+	std::filesystem::rename(Path::FromUtf8(sidecar), Path::FromUtf8(movedMeta));
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	CHECK(AssetRegistry::PeekKind(base + 7) == AssetKind::Texture);
+	CHECK(AssetRegistry::ResolvePath(base + 7) == Path::ToUtf8(Path::CanonicalIdentity(renamed)));
+
+	REQUIRE(File::WriteAllText(movedMeta, "{\"AssetGUID\":\"" + std::to_string(base + 200) + "\"}"));
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	CHECK(AssetRegistry::PeekKind(base + 7) == AssetKind::Unknown);
+	CHECK(AssetRegistry::PeekKind(base + 200) == AssetKind::Texture);
+	CHECK(AssetRegistry::ResolvePath(base + 200) == Path::ToUtf8(Path::CanonicalIdentity(renamed)));
+
+	// Loading a trusted snapshot can change the maps' iteration order.
+	// A later miss must leave the unchanged snapshot alone.
+	const auto snapshot = fixture.Root / ".funke" / "asset-registry.cache";
+	REQUIRE(std::filesystem::is_regular_file(snapshot));
+	const auto bytes = File::ReadAllText(Path::ToUtf8(snapshot));
+	std::filesystem::last_write_time(snapshot, std::filesystem::last_write_time(snapshot) - std::chrono::seconds(10));
+	const auto stamp = std::filesystem::last_write_time(snapshot);
+	AssetRegistry::SetAssetsImmutable(true);
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	const auto scans = AssetRegistry::GetRebuildCount();
+	CHECK(AssetRegistry::ResolvePath(base + 201).empty());
+	CHECK(AssetRegistry::GetRebuildCount() == scans + 1);
+	CHECK(File::ReadAllText(Path::ToUtf8(snapshot)) == bytes);
+	CHECK(std::filesystem::last_write_time(snapshot) == stamp);
+}
+
+TEST_CASE("Asset registry frame aliases follow project changes and explicit sync") {
+	GraphicsAssetProject fixture;
+	constexpr uint64_t id = 0x7138000000000b00ull;
+	const auto other = fixture.Root / "Other";
+	std::filesystem::create_directories(other);
+	REQUIRE(GraphicsAssetProject::WriteAsset(fixture.Root / "Assets" / "first.prefab", id));
+	REQUIRE(GraphicsAssetProject::WriteAsset(other / "second.prefab", id));
+	struct StopFrames {
+		~StopFrames() { AssetRegistry::NotifyFramesStopped(); }
+	} stopFrames;
+	AssetRegistry::NotifyFrame();
+	auto& root = ProjectManager::GetCurrentProject()->AssetsDirectory;
+	root = Path::ToUtf8(fixture.Root / "." / "Assets");
+	CHECK(AssetRegistry::ResolvePath(id).ends_with("first.prefab"));
+	CHECK(AssetRegistry::GetKind(id) == AssetKind::Prefab);
+	root = Path::ToUtf8(fixture.Root / "." / "Other");
+	CHECK(AssetRegistry::ResolvePath(id).ends_with("second.prefab"));
+	AssetRegistry::NotifyFrame();
+	CHECK(AssetRegistry::ResolvePath(id).ends_with("second.prefab"));
+	root = Path::ToUtf8(fixture.Root / "." / "Assets");
+	AssetRegistry::Sync();
+	CHECK(AssetRegistry::ResolvePath(id).ends_with("first.prefab"));
+}
+
+TEST_CASE("Animation cache reloads external edits independently of inspector reads and failed parses") {
+	GraphicsAssetProject fixture;
+	auto exercise = [&]<class Library, class Asset>(const char* name, Asset before, Asset after, auto value) {
+		Library::Clear();
+		const auto path = fixture.PathTo(name);
+		REQUIRE(Library::SaveToFile(path, before));
+		const auto id = AssetRegistry::GetOrCreateAssetUUID(path);
+		REQUIRE(id != 0);
+		const auto first = Library::Get(id);
+		REQUIRE(first);
+		const auto original = File::ReadAllText(path);
+		REQUIRE(Library::SaveToFile(path, after));
+		Asset inspected;
+		REQUIRE(Library::LoadFromFile(path, inspected));
+		CHECK(value(inspected) == value(after));
+		CHECK(Library::ReloadChangedFromDisk() == 1);
+		CHECK(Library::ReloadChangedFromDisk() == 0);
+		const auto second = Library::Get(id);
+		REQUIRE(second);
+		CHECK(value(*second) == value(after));
+		CHECK(value(*first) == value(before));
+
+		const auto revision = AnimationClipLibrary::GetRevision();
+		REQUIRE(File::WriteAllText(path, "{"));
+		CHECK(Library::ReloadChangedFromDisk() == 0);
+		CHECK(Library::ReloadChangedFromDisk() == 0);
+		CHECK(Library::Get(id) == second);
+		CHECK(AnimationClipLibrary::GetRevision() == revision);
+		REQUIRE(File::WriteAllText(path, original));
+		CHECK(Library::ReloadChangedFromDisk() == 1);
+		REQUIRE(Library::Get(id));
+		CHECK(value(*Library::Get(id)) == value(before));
+		REQUIRE(Library::Save(id, after));
+		CHECK(Library::ReloadChangedFromDisk() == 0);
+		CHECK(value(*Library::Get(id)) == value(after));
+		Library::Clear();
+	};
+
+	AnimationClip longer;
+	longer.Length = 222.0f;
+	exercise.operator()<AnimationClipLibrary>("walk.anim", AnimationClip{}, longer, [](const auto& clip) { return clip.Length; });
+	AnimatorController controller;
+	controller.States.resize(1);
+	controller.States.front().Name = "Run";
+	exercise.operator()<AnimatorControllerLibrary>("hero.animctrl", AnimatorController{}, controller,
+		[](const auto& c) { return c.States.size(); });
+}
+
+TEST_CASE("Animation cache throttles retries only for the unchanged broken version") {
+	GraphicsAssetProject fixture;
+	const auto path = fixture.PathTo("bad.anim");
+	REQUIRE(File::WriteAllText(path, "{"));
+	const auto id = AssetRegistry::GetOrCreateAssetUUID(path);
+	REQUIRE(id != 0);
+	static int attempts;
+	attempts = 0;
+	JsonAssetCache<int> cache([](const std::string&, int& out) {
+		out = ++attempts;
+		return attempts > 1;
+	});
+	CHECK_FALSE(cache.Get(id));
+	CHECK(cache.ReloadChangedFromDisk() == 0);
+	CHECK_FALSE(cache.Get(id));
+	CHECK(attempts == 1);
+	REQUIRE(File::WriteAllText(path, "{}"));
+	CHECK(cache.ReloadChangedFromDisk() == 1);
+	REQUIRE(cache.Get(id));
+	CHECK(*cache.Get(id) == 2);
+}
+
+TEST_CASE("Default profiles preserve existing settings in a Unicode directory") {
+	GraphicsAssetProject fixture;
+	const auto folder = fixture.Root / std::filesystem::path(u8"試験");
+	const auto file = Path::ToUtf8(folder / "Windows.build");
+	FunkeBuildProfile original;
+	original.Name = "Edited";
+	original.IsolatedPrefs = true;
+	REQUIRE(original.Save(file));
+	const auto bytes = File::ReadAllBytes(file);
+	REQUIRE_FALSE(bytes.empty());
+	CHECK(FunkeBuildProfile::WriteDefaultProfiles(Path::ToUtf8(folder)) == 2);
+	CHECK(FunkeBuildProfile::WriteDefaultProfiles(Path::ToUtf8(folder)) == 0);
+	CHECK(File::ReadAllBytes(file) == bytes);
+	CHECK(FunkeBuildProfile::Load(file).IsolatedPrefs);
+	CHECK(File::Exists(Path::ToUtf8(folder / "macOS.build")));
+	CHECK(File::Exists(Path::ToUtf8(folder / "Linux.build")));
+}
+
+TEST_CASE("Immediate imports reconcile moved folders and reused paths") {
+	GraphicsAssetProject fixture;
+	const auto oldDir = fixture.PathTo("old");
+	const auto newDir = fixture.PathTo("new");
+	const auto a = Path::ToUtf8(Path::FromUtf8(oldDir) / "a.png");
+	const auto b = Path::ToUtf8(Path::FromUtf8(newDir) / "a.png");
+	std::filesystem::create_directories(Path::FromUtf8(oldDir));
+	REQUIRE(fixture.WriteAsset(Path::FromUtf8(a), 101));
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	SUBCASE("Folder rename and copy are different") {
+		REQUIRE(Directory::Rename(oldDir, "new"));
+		CHECK(AssetRegistry::ImportAssetPathIncremental(b) == 101);
+		AssetRegistry::MarkDirty();
+		AssetRegistry::Sync();
+		CHECK(AssetRegistry::ResolvePath(101) == b);
+		std::filesystem::create_directories(Path::FromUtf8(oldDir));
+		REQUIRE(fixture.WriteAsset(Path::FromUtf8(a), 101));
+		const auto copy = AssetRegistry::ImportAssetPathIncremental(a);
+		CHECK(copy != 0);
+		CHECK(copy != 101);
+	}
+	SUBCASE("An external rename beats the watcher") {
+		std::filesystem::rename(Path::FromUtf8(oldDir), Path::FromUtf8(newDir));
+		AssetRegistry::MarkDirty();
+		CHECK(AssetRegistry::ImportAssetPathIncremental(b) == 101);
+	}
+	SUBCASE("Folder deletion releases children") {
+		REQUIRE(Directory::Delete(oldDir));
+		std::filesystem::create_directories(Path::FromUtf8(oldDir));
+		REQUIRE(File::WriteAllText(a, "another"));
+		const auto id = AssetRegistry::ImportAssetPathIncremental(a);
+		CHECK(id != 0);
+		CHECK(id != 101);
+		CHECK(File::Exists(a + ".meta"));
+	}
+#ifdef FNK_PLATFORM_WINDOWS
+	SUBCASE("Case-only folder rename") {
+		REQUIRE(Directory::Rename(oldDir, "OLD"));
+		const auto changed = Path::ToUtf8(Path::FromUtf8(fixture.PathTo("OLD")) / "a.png");
+		CHECK(AssetRegistry::ImportAssetPathIncremental(changed) == 101);
+	}
+	SUBCASE("Delete using another spelling") {
+		REQUIRE(Directory::Delete(fixture.PathTo("old/A.PNG")));
+		REQUIRE(File::WriteAllText(a, "another"));
+		CHECK(AssetRegistry::GetGUID(a) != 101);
+		CHECK(File::Exists(a + ".meta"));
+	}
+#endif
+	SUBCASE("A replacement brings its own identity to a move before watcher delivery") {
+		const auto saved = a + ".saved.png";
+		std::filesystem::rename(Path::FromUtf8(a), Path::FromUtf8(saved));
+		std::filesystem::rename(Path::FromUtf8(a + ".meta"), Path::FromUtf8(saved + ".meta"));
+		const auto dest = fixture.PathTo("replacement.png");
+		uint64_t expected = 202;
+		SUBCASE("With metadata") { REQUIRE(fixture.WriteAsset(Path::FromUtf8(a), expected)); }
+		SUBCASE("Without metadata") { REQUIRE(File::WriteAllText(a, "new")); expected = 0; }
+		REQUIRE(Directory::Move(a, dest));
+		const auto actual = AssetRegistry::GetGUID(dest);
+		REQUIRE(actual != 0);
+		CHECK(actual != 101);
+		if (expected) CHECK(actual == expected);
+		AssetRegistry::MarkDirty();
+		AssetRegistry::Sync();
+		CHECK(AssetRegistry::ResolvePath(101) == saved);
+		CHECK(AssetRegistry::ResolvePath(actual) == dest);
+	}
+	SUBCASE("An unindexed source takes a stale destination") {
+		std::filesystem::rename(Path::FromUtf8(a), Path::FromUtf8(a + ".old"));
+		std::filesystem::rename(Path::FromUtf8(a + ".meta"), Path::FromUtf8(a + ".old.meta"));
+		const auto fresh = fixture.PathTo("fresh.png");
+		REQUIRE(fixture.WriteAsset(Path::FromUtf8(fresh), 123));
+		REQUIRE(Directory::Move(fresh, a));
+		CHECK(AssetRegistry::GetGUID(a) == 123);
+		CHECK(AssetRegistry::ResolvePath(101) == a + ".old");
+		CHECK(AssetRegistry::ResolvePath(123) == a);
+	}
+	SUBCASE("Moving out of Assets removes the mapping") {
+		REQUIRE(Directory::Move(a, Path::ToUtf8(fixture.Root / "outside.png")));
+		CHECK(AssetRegistry::ResolvePath(101).empty());
+	}
+	SUBCASE("Do not edit import settings before repairing the identity") {
+		const auto broken = R"({"AssetGUID":"bad"})";
+		REQUIRE(File::WriteAllText(a + ".meta", broken));
+		TextureMeta meta;
+		meta.HasImportBlock = true;
+		CHECK_FALSE(AssetRegistry::WriteTextureMeta(a, meta));
+		CHECK(File::ReadAllText(a + ".meta") == broken);
+		CHECK_FALSE(File::Exists(a + ".meta.corrupt"));
+		AssetRegistry::MarkDirty();
+		AssetRegistry::Sync();
+		CHECK(AssetRegistry::GetGUID(a) != 0);
+		CHECK(File::ReadAllText(a + ".meta.corrupt") == broken);
+		CHECK(AssetRegistry::WriteTextureMeta(a, meta));
+	}
+}
+
+TEST_CASE("Asset moves preserve occupied targets and their identities") {
+	GraphicsAssetProject fixture;
+	const auto a = fixture.PathTo("a.png");
+	const auto b = fixture.PathTo("b.png");
+	REQUIRE(fixture.WriteAsset(Path::FromUtf8(a), 101));
+	REQUIRE(fixture.WriteAsset(Path::FromUtf8(b), 102));
+	REQUIRE(File::WriteAllText(b, "target"));
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	const auto metaA = File::ReadAllText(a + ".meta");
+	const auto metaB = File::ReadAllText(b + ".meta");
+	CHECK_FALSE(Directory::Move(a, b));
+	CHECK_FALSE(Directory::Rename(a, "b.png"));
+#ifdef FNK_PLATFORM_WINDOWS
+	const auto lock = CreateFileW(Path::FromUtf8(b + ".meta").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+	REQUIRE(lock != INVALID_HANDLE_VALUE);
+	CHECK_FALSE(Directory::Move(a, b));
+	CloseHandle(lock);
+#endif
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	CHECK(File::ReadAllText(a) == "{}");
+	CHECK(File::ReadAllText(b) == "target");
+	CHECK(File::ReadAllText(a + ".meta") == metaA);
+	CHECK(File::ReadAllText(b + ".meta") == metaB);
+	CHECK(AssetRegistry::ResolvePath(101) == a);
+	CHECK(AssetRegistry::ResolvePath(102) == b);
+	REQUIRE(std::filesystem::remove(Path::FromUtf8(b)));
+	CHECK_FALSE(Directory::Move(a, b));
+	CHECK(File::ReadAllText(b + ".meta") == metaB);
+	REQUIRE(Directory::Rename(a, "A.png"));
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	const auto renamed = fixture.PathTo("A.png");
+	CHECK(AssetRegistry::GetGUID(renamed) == 101);
+	const auto moved = fixture.PathTo("moved.png");
+	REQUIRE(Directory::Move(renamed, moved));
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	CHECK(AssetRegistry::ResolvePath(101) == moved);
+	CHECK(File::ReadAllText(moved) == "{}");
+}
+
+TEST_CASE("Asset deletion requires the sidecar to be removable") {
+	GraphicsAssetProject fixture;
+	const auto a = fixture.PathTo("delete.png");
+	const auto meta = Path::FromUtf8(a + ".meta");
+	REQUIRE(File::WriteAllText(a, "image"));
+	REQUIRE(std::filesystem::create_directory(meta));
+	CHECK_FALSE(Directory::Delete(a));
+	CHECK(File::ReadAllText(a) == "image");
+	REQUIRE(std::filesystem::remove(meta));
+	REQUIRE(fixture.WriteAsset(Path::FromUtf8(a), 105));
+	REQUIRE(AssetRegistry::ImportAssetPathIncremental(a) == 105);
+#ifdef FNK_PLATFORM_WINDOWS
+	const auto lock = CreateFileW(meta.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+	REQUIRE(lock != INVALID_HANDLE_VALUE);
+	CHECK_FALSE(Directory::Delete(a));
+	CloseHandle(lock);
+	const auto assetLock = CreateFileW(Path::FromUtf8(a).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+	REQUIRE(assetLock != INVALID_HANDLE_VALUE);
+	CHECK_FALSE(Directory::Delete(a));
+	CloseHandle(assetLock);
+	CHECK(File::Exists(a));
+	CHECK(File::Exists(a + ".meta"));
+	CHECK(AssetRegistry::ResolvePath(105) == a);
+#endif
+	REQUIRE(Directory::Delete(a));
+	CHECK_FALSE(File::Exists(a + ".meta"));
+	REQUIRE(File::WriteAllText(a, "new"));
+	const auto fresh = AssetRegistry::ImportAssetPathIncremental(a);
+	CHECK(fresh != 0);
+	CHECK(fresh != 105);
+	REQUIRE(std::filesystem::remove(meta));
+	CHECK(Directory::Delete(a));
+}
+
+TEST_CASE("Malformed sidecars never claim a numeric prefix") {
+	GraphicsAssetProject fixture;
+	const auto a = fixture.PathTo("a.png");
+	const auto b = fixture.PathTo("b.png");
+	const auto text = R"({"AssetGUID":"123456789012345bad","import":{"custom":true}})";
+	REQUIRE(File::WriteAllText(a, "image"));
+	REQUIRE(File::WriteAllText(a + ".meta", text));
+	REQUIRE(fixture.WriteAsset(Path::FromUtf8(b), 123456789012345ULL));
+	SUBCASE("a different backup already exists") {
+		REQUIRE(File::WriteAllText(a + ".meta.corrupt", "earlier backup"));
+		CHECK(AssetRegistry::ImportAssetPathIncremental(a) == 0);
+		CHECK(File::ReadAllText(a + ".meta") == text);
+		CHECK(File::ReadAllText(a + ".meta.corrupt") == "earlier backup");
+		return;
+	}
+	SUBCASE("invalid first") { REQUIRE(AssetRegistry::ImportAssetPathIncremental(a) != 0); }
+	SUBCASE("valid first") { REQUIRE(AssetRegistry::ImportAssetPathIncremental(b) == 123456789012345ULL); }
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	CHECK(AssetRegistry::ResolvePath(123456789012345ULL) == b);
+	CHECK(File::ReadAllText(a + ".meta.corrupt") == text);
+	CHECK(File::ReadAllText(a + ".meta").find("custom") != std::string::npos);
+	for (const auto* invalid : { "-1", "18446744073709551616", " 12", "12x", "+12" }) {
+		const auto path = fixture.PathTo((std::string("invalid") + invalid + ".png").c_str());
+		REQUIRE(File::WriteAllText(path, "image"));
+		const auto legacy = std::string("{\"uuid\":\"") + invalid + "\"}";
+		REQUIRE(File::WriteAllText(path + ".meta", legacy));
+		const auto id = AssetRegistry::ImportAssetPathIncremental(path);
+		CHECK(id != 0);
+		CHECK(id != 12);
+		CHECK(id != UINT64_MAX);
+		CHECK(File::ReadAllText(path + ".meta.corrupt") == legacy);
+	}
+}
+
+TEST_CASE("Malformed animation and text references never bind the numeric prefix") {
+	GraphicsAssetProject fixture;
+	Json::Value data;
+	REQUIRE(Json::TryParse(R"({"shader":"123oops","baseColorTexture":"-1","normalTexture":12.5,"emissiveTexture":"18446744073709551615"})", data));
+	const auto material = MaterialFromJson(data);
+	CHECK(material.Shader == 0);
+	CHECK(material.BaseColorTexture == 0);
+	CHECK(material.NormalTexture == 0);
+	CHECK(material.EmissiveTexture == UINT64_MAX);
+	auto path = fixture.PathTo("broken.animctrl");
+	REQUIRE(File::WriteAllText(path, R"({"states":[{"name":"Idle","clip":"123bad","blendTree":{"motions":[{"clip":"456oops"}]}},{"name":"Run","clip":"123"}]})"));
+	AnimatorController controller;
+	REQUIRE(AnimatorControllerLibrary::LoadFromFile(path, controller));
+	REQUIRE(controller.States.size() == 2);
+	CHECK(controller.States[0].Clip == 0);
+	REQUIRE(controller.States[0].BlendTree.Motions.size() == 1);
+	CHECK(controller.States[0].BlendTree.Motions[0].Clip == 0);
+	CHECK(controller.States[1].Clip == 123);
+	REQUIRE(AnimatorControllerLibrary::SaveToFile(path, controller));
+	AnimatorController restored;
+	REQUIRE(AnimatorControllerLibrary::LoadFromFile(path, restored));
+	REQUIRE(restored.States.size() == 2);
+	CHECK(restored.States[0].Clip == 0);
+	CHECK(restored.States[1].Clip == 123);
+	auto scene = Scene::CreateDetachedScene("Text");
+	Json::Value src;
+	REQUIRE(Json::TryParse(R"({"uuid":"223344","name":"Probe","TextRenderer":{"fontAsset":"1234bad"}})", src));
+	const auto entity = SceneSerializer::DeserializeEntityFromValue(*scene, src);
+	REQUIRE(entity != entt::null);
+	CHECK(static_cast<uint64_t>(scene->GetComponent<TextRendererComponent>(entity).FontAssetId) == 0);
+	for (const auto* font : { "1234", "1234bad", "18446744073709551616" }) {
+		Json::Value input = Json::Value::MakeObject();
+		input.AddMember("fontAsset", Json::Value(font));
+		REQUIRE(SceneSerializer::DeserializeComponent(*scene, entity, "TextRenderer", input));
+		auto copy = Scene::CreateDetachedScene("Round trip");
+		const auto loaded = SceneSerializer::DeserializeEntityFromValue(*copy, SceneSerializer::SerializeEntityFull(*scene, entity));
+		REQUIRE(loaded != entt::null);
+		const auto expected = std::string_view(font) == "1234" ? 1234ULL : 0ULL;
+		CHECK(static_cast<uint64_t>(copy->GetComponent<TextRendererComponent>(loaded).FontAssetId) == expected);
+	}
+#if FUNKE_WITH_2D
+	Json::Value mesh;
+	REQUIRE(Json::TryParse(R"({"uuid":"223345","MeshRenderer2D":{"texture":"123bad"}})", mesh));
+	const auto meshEntity = SceneSerializer::DeserializeEntityFromValue(*scene, mesh);
+	REQUIRE(meshEntity != entt::null);
+	REQUIRE(scene->HasComponent<MeshRenderer2DComponent>(meshEntity));
+	CHECK(scene->GetComponent<MeshRenderer2DComponent>(meshEntity).Texture == 0);
+#endif
+}
+
+TEST_CASE("Asset registry retries blocked metadata after a failed scan and direct lookup") {
+	GraphicsAssetProject fixture;
+	const auto source = fixture.PathTo("a.prefab");
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	REQUIRE(File::WriteAllText(source, "{}"));
+
+	const auto blocker = Path::FromUtf8(source + ".meta");
+	REQUIRE(std::filesystem::create_directory(blocker));
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	for (const auto& record : AssetRegistry::GetAssetsByKind(AssetKind::Prefab))
+		CHECK(record.Path != source);
+	CHECK(AssetRegistry::GetOrCreateAssetUUID(source) == 0);
+	CHECK(AssetRegistry::ImportAssetPathIncremental(source) == 0);
+	REQUIRE(std::filesystem::remove(blocker));
+	const auto id = AssetRegistry::GetOrCreateAssetUUID(source);
+	REQUIRE(id != 0);
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	CHECK(AssetRegistry::GetOrCreateAssetUUID(source) == id);
+}
+
+TEST_CASE("Asset registry publishes only persisted identities across scans, collisions and moves") {
+	GraphicsAssetProject fixture;
+	const auto source = fixture.PathTo("a.prefab");
+	const auto target = fixture.PathTo("b.prefab");
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	REQUIRE(File::WriteAllText(source, "{}"));
+
+	const auto id = AssetRegistry::GetOrCreateAssetUUID(source);
+	REQUIRE(id != 0);
+	const auto metadata = File::ReadAllText(source + ".meta");
+	REQUIRE_FALSE(metadata.empty());
+	SUBCASE("A failed collision repair cannot displace the existing owner") {
+		REQUIRE(File::WriteAllText(target, "{}"));
+		REQUIRE(File::WriteAllText(target + ".meta", metadata));
+		FileTesting::FailNextClose();
+		CHECK(AssetRegistry::GetOrCreateAssetUUID(target) == 0);
+		CHECK(AssetRegistry::ResolvePath(id) == source);
+		CHECK(File::ReadAllText(target + ".meta") == metadata);
+		const auto second = AssetRegistry::GetOrCreateAssetUUID(target);
+		REQUIRE(second != 0);
+		CHECK(second != id);
+		AssetRegistry::MarkDirty();
+		AssetRegistry::Sync();
+		CHECK(AssetRegistry::ResolvePath(second) == target);
+		CHECK(AssetRegistry::ResolvePath(id) == source);
+	}
+	SUBCASE("A failed move retains its original mapping and can be retried") {
+		const auto blocker = Path::FromUtf8(target + ".meta");
+		REQUIRE(std::filesystem::create_directory(blocker));
+		CHECK(AssetRegistry::MoveAssetPathIncremental(source, target) == 0);
+		CHECK_FALSE(Directory::Rename(source, "b.prefab"));
+		CHECK_FALSE(Directory::Move(source, target));
+		CHECK(File::Exists(source));
+		CHECK_FALSE(File::Exists(target));
+		CHECK(File::ReadAllText(source + ".meta") == metadata);
+		CHECK(AssetRegistry::ResolvePath(id) == source);
+		REQUIRE(std::filesystem::remove(blocker));
+		REQUIRE(Directory::Move(source, target));
+		AssetRegistry::MarkDirty();
+		AssetRegistry::Sync();
+		CHECK(AssetRegistry::ResolvePath(id) == target);
+	}
+	SUBCASE("A failed rewrite can reuse an already persisted identity") {
+		AssetRegistry::ForgetAssetPathIncremental(source);
+		FileTesting::FailNextClose();
+		CHECK(AssetRegistry::ImportAssetPathIncremental(source) == id);
+		CHECK(File::ReadAllText(source + ".meta") == metadata);
+	}
+}
+
+TEST_CASE("Asset registry recovers a moved prefab and a missing manifest entry in the same scene read") {
+	GraphicsAssetProject fixture;
+	constexpr uint64_t moved = 0x7138000000000c00ull;
+	const auto assets = fixture.Root / "Assets";
+	REQUIRE(GraphicsAssetProject::WriteAsset(assets / "moved.prefab", moved));
+	REQUIRE(GraphicsAssetProject::WriteAsset(assets / "added.prefab", moved + 1));
+	const std::string relative = "Nested Folder/\xc3\xa4.prefab";
+	const auto existing = assets / Path::FromUtf8(relative);
+	std::filesystem::create_directories(existing.parent_path());
+	REQUIRE(GraphicsAssetProject::WriteAsset(existing, moved + 3));
+	std::filesystem::create_directories(fixture.Root / ".funke");
+	const auto snapshot = Path::ToUtf8(fixture.Root / ".funke" / "asset-registry.cache");
+	REQUIRE(File::WriteAllText(snapshot,
+		"FNKAR1\n" + std::to_string(moved) + "\t4\t0\t0\told.prefab\n"
+		+ std::to_string(moved + 3) + "\t4\t0\t0\t" + relative + "\n"));
+	AssetRegistry::SetAssetsImmutable(true);
+	AssetRegistry::MarkDirty();
+	AssetRegistry::Sync();
+	CHECK(AssetRegistry::PeekKind(moved) == AssetKind::Prefab);
+	CHECK(AssetRegistry::PeekKind(moved + 1) == AssetKind::Unknown);
+	const auto scans = AssetRegistry::GetRebuildCount();
+	SceneSerializer::PrefabReadScope reads;
+	CHECK(AssetRegistry::ResolvePath(moved + 3) == Path::ToUtf8(Path::CanonicalIdentity(existing)));
+	CHECK(AssetRegistry::GetRebuildCount() == scans);
+	CHECK(AssetRegistry::ResolvePath(moved).ends_with("moved.prefab"));
+	CHECK(AssetRegistry::ResolvePath(moved + 1).ends_with("added.prefab"));
+	CHECK(AssetRegistry::ResolvePath(moved + 2).empty());
+	CHECK(AssetRegistry::GetRebuildCount() == scans + 1);
+	CHECK(File::ReadAllText(snapshot).find("\t" + relative + "\n") != std::string::npos);
+}
+
 TEST_CASE("Asset registry retains independent missing GUIDs until a real change") {
 	GraphicsAssetProject fixture;
 	constexpr uint64_t first = 0x7138000000000911ull;
@@ -694,6 +1300,142 @@ TEST_CASE("Asset registry retains independent missing GUIDs until a real change"
 	CHECK(AssetRegistry::GetKind(first) == AssetKind::Prefab);
 }
 
+TEST_CASE("Asset FindAll binding preserves sorted GUID strings across size and copy calls") {
+	GraphicsAssetProject fixture;
+	const auto assets = fixture.Root / "Assets";
+	constexpr uint64_t base = 0xD123000000000000ull;
+	REQUIRE(GraphicsAssetProject::WriteAsset(assets / "B.material", base));
+	REQUIRE(GraphicsAssetProject::WriteAsset(assets / "A.material", base + 1));
+	REQUIRE(GraphicsAssetProject::WriteAsset(assets / "A.txt", base + 2));
+	AssetRegistry::Sync();
+	NativeBindings bindings{};
+	ScriptBindings::PopulateNativeBindings(bindings);
+	const auto find = bindings.Asset_FindAllBuffer;
+	const int kind = static_cast<int>(AssetKind::Material);
+	const auto id = [](uint64_t value) { return "\"" + std::to_string(value) + "\""; };
+	const auto expected = "[" + id(base + 1) + "," + id(base) + "]";
+	const auto length = find(nullptr, kind, nullptr, 0);
+	REQUIRE(length == static_cast<int>(expected.size()));
+	std::vector<char> bytes(length + 1);
+	CHECK(find("", kind, bytes.data(), length + 1) == length);
+	CHECK(std::string(bytes.data()) == expected);
+	CHECK(find("", kind, nullptr, 0) == length);
+	CHECK(find("A", kind, bytes.data(), length + 1) < length);
+	CHECK(std::string(bytes.data()) == "[" + id(base + 1) + "]");
+	CHECK(find("A", kind, nullptr, 0) > 2);
+	CHECK(find("A", static_cast<int>(AssetKind::Other), bytes.data(), length + 1) > 2);
+	CHECK(std::string(bytes.data()) == "[" + id(base + 2) + "]");
+
+	CHECK(find("", kind, nullptr, 0) == length);
+	REQUIRE(GraphicsAssetProject::WriteAsset(assets / "C.material", base + 3));
+	REQUIRE(AssetRegistry::ImportAssetPathIncremental(fixture.PathTo("C.material")) == base + 3);
+	const auto grown = find("", kind, bytes.data(), length + 1);
+	CHECK(grown > length);
+	CHECK(bytes.back() == '\0');
+	bytes.resize(grown + 1);
+	CHECK(find("", kind, bytes.data(), grown + 1) == grown);
+	CHECK(std::string(bytes.data()) == expected.substr(0, expected.size() - 1) + "," + id(base + 3) + "]");
+	CHECK(find("", kind, nullptr, 0) == grown);
+	REQUIRE(std::filesystem::remove(assets / "C.material"));
+	AssetRegistry::MarkDirty();
+	CHECK(find("", kind, bytes.data(), grown + 1) == length);
+	CHECK(std::string(bytes.data()) == expected);
+}
+
+TEST_CASE("Asset FindAll checks dense groups without trusting deleted files") {
+	GraphicsAssetProject fixture;
+	const auto assets = fixture.Root / "Assets";
+	constexpr uint64_t base = 0xD124000000000000ull;
+	for (int i = 0; i < 32; ++i)
+		REQUIRE(GraphicsAssetProject::WriteAsset(assets / (std::to_string(i) + ".material"), base + i));
+	AssetRegistry::Sync();
+	REQUIRE(std::filesystem::remove(assets / "4.material"));
+	struct StopFrames { ~StopFrames() { AssetRegistry::NotifyFramesStopped(); } } stop;
+	AssetRegistry::NotifyFrame();
+	const auto records = AssetRegistry::FindAllForLoad(AssetKind::Material, "");
+	REQUIRE(records.size() == 32);
+	CHECK(AssetRegistry::Exists(base));
+	CHECK_FALSE(AssetRegistry::Exists(base + 4));
+	CHECK(AssetRegistry::FindAll(AssetKind::Material).size() == 31);
+}
+
+TEST_CASE("Asset registry shares one recovery scan across nested prefab reads and retries after changes") {
+	GraphicsAssetProject fixture;
+	constexpr uint64_t base = 0x7138000000000400ull;
+	AssetRegistry::Sync();
+	const auto scans = AssetRegistry::GetRebuildCount();
+	{
+		SceneSerializer::PrefabReadScope reads;
+		for (uint64_t i = 0; i < 100; ++i) {
+			SceneSerializer::PrefabReadScope nested;
+			CHECK(AssetRegistry::ResolvePath(base + i).empty());
+			CHECK(AssetRegistry::GetKind(base + 100 + i) == AssetKind::Unknown);
+		}
+		CHECK(AssetRegistry::GetRebuildCount() == scans + 1);
+		REQUIRE(GraphicsAssetProject::WriteAsset(fixture.Root / "Assets" / "new.prefab", base + 1));
+		AssetRegistry::MarkDirty();
+		CHECK(AssetRegistry::GetKind(base + 1) == AssetKind::Prefab);
+		REQUIRE(GraphicsAssetProject::WriteAsset(fixture.Root / "Assets" / "later.prefab", base + 2));
+		CHECK_FALSE(AssetRegistry::ResolvePath(base + 2).empty());
+		CHECK(AssetRegistry::GetKind(base + 3) == AssetKind::Unknown);
+	}
+	REQUIRE(GraphicsAssetProject::WriteAsset(fixture.Root / "Assets" / "late.prefab", base + 3));
+	CHECK(AssetRegistry::GetKind(base + 3) == AssetKind::Prefab);
+}
+
+TEST_CASE("Asset registry uses a dirty lookup's own scan for missing IDs") {
+	GraphicsAssetProject fixture;
+	constexpr uint64_t id = 0x7138000000000e00ull;
+	REQUIRE(GraphicsAssetProject::WriteAsset(fixture.Root / "Assets" / "present.prefab", id));
+	AssetRegistry::MarkDirty();
+	const auto scans = AssetRegistry::GetRebuildCount();
+	{
+		SceneSerializer::PrefabReadScope reads;
+		SUBCASE("Path lookup") { CHECK(AssetRegistry::ResolvePath(id + 1).empty()); }
+		SUBCASE("Kind lookup") { CHECK(AssetRegistry::GetKind(id + 1) == AssetKind::Unknown); }
+		CHECK(AssetRegistry::GetKind(id) == AssetKind::Prefab);
+		CHECK(AssetRegistry::ResolvePath(id + 2).empty());
+		CHECK(AssetRegistry::GetRebuildCount() == scans + 1);
+	}
+	REQUIRE(GraphicsAssetProject::WriteAsset(fixture.Root / "Assets" / "late.prefab", id + 2));
+	CHECK(AssetRegistry::ResolvePath(id + 2).ends_with("late.prefab"));
+	CHECK(AssetRegistry::GetRebuildCount() == scans + 2);
+}
+
+TEST_CASE("Asset registry still recovers an ID missing from the first trusted manifest lookup") {
+	GraphicsAssetProject fixture;
+	constexpr uint64_t id = 0x7138000000000e10ull;
+	REQUIRE(GraphicsAssetProject::WriteAsset(fixture.Root / "Assets" / "new.prefab", id));
+	std::filesystem::create_directories(fixture.Root / ".funke");
+	REQUIRE(File::WriteAllText(Path::ToUtf8(fixture.Root / ".funke" / "asset-registry.cache"),
+		"FNKAR1\n" + std::to_string(id + 1) + "\t4\t0\t0\told.prefab\n"));
+	AssetRegistry::SetAssetsImmutable(true);
+	AssetRegistry::MarkDirty();
+	const auto scans = AssetRegistry::GetRebuildCount();
+	CHECK(AssetRegistry::ResolvePath(id).ends_with("new.prefab"));
+	CHECK(AssetRegistry::GetRebuildCount() == scans + 2);
+}
+
+TEST_CASE("Asset catalog sorts UTF-8 filenames before paths and matches separated sidecars") {
+	GraphicsAssetProject fixture;
+	const auto root = fixture.Root / "Assets";
+	constexpr uint64_t id = 0x7138000000000e20ull;
+	for (const auto* folder : { "A", "B" }) std::filesystem::create_directories(root / folder);
+	// In filename order the second file comes between a.hpp and a.hpp.meta.
+	REQUIRE(GraphicsAssetProject::WriteAsset(root / "B" / "a.hpp", id));
+	REQUIRE(GraphicsAssetProject::WriteAsset(root / "B" / "a.hpp.b.hpp", id + 1));
+	REQUIRE(GraphicsAssetProject::WriteAsset(root / "A" / "a.hpp", id + 2));
+	REQUIRE(GraphicsAssetProject::WriteAsset(root / "A" / "z.hpp", id + 3));
+	REQUIRE(GraphicsAssetProject::WriteAsset(root / "B" / Path::FromUtf8("\xc3\xa4.hpp"), id + 4));
+	for (int pass = 0; pass < 2; ++pass) {
+		AssetRegistry::MarkDirty();
+		std::vector<uint64_t> found;
+		for (const auto& record : AssetRegistry::GetAssetsByKind(AssetKind::Script))
+			if (record.Id >= id && record.Id <= id + 4) found.push_back(record.Id);
+		CHECK(found == std::vector<uint64_t>{ id + 2, id, id + 1, id + 3, id + 4 });
+	}
+}
+
 TEST_CASE("Asset registry incremental edits preserve indexes and refresh changed metadata") {
 	GraphicsAssetProject fixture;
 	constexpr uint64_t original = 0x7138000000000921ull;
@@ -704,7 +1446,12 @@ TEST_CASE("Asset registry incremental edits preserve indexes and refresh changed
 	const auto metaPath = Path::FromUtf8(Path::ToUtf8(path) + ".meta");
 	const auto originalStamp = std::filesystem::last_write_time(metaPath);
 	const auto scans = AssetRegistry::GetRebuildCount();
-	CHECK_FALSE(AssetRegistry::RefreshAssetPathIncremental(Path::ToUtf8(path), false));
+	uint64_t changedId = 0;
+	CHECK_FALSE(AssetRegistry::RefreshAssetPathIncremental(Path::ToUtf8(path), false, changedId));
+	CHECK(changedId == original);
+	CHECK_FALSE(AssetRegistry::RefreshAssetPathIncremental(fixture.PathTo("missing.png"), false, changedId));
+	CHECK(changedId == 0);
+	CHECK_FALSE(File::Exists(fixture.PathTo("missing.png.meta")));
 	CHECK(AssetRegistry::GetKind(original) == AssetKind::Texture);
 	CHECK(AssetRegistry::GetRebuildCount() == scans);
 	TextureMeta settings;
@@ -717,12 +1464,69 @@ TEST_CASE("Asset registry incremental edits preserve indexes and refresh changed
 	CHECK(AssetRegistry::ReadTextureMeta(Path::ToUtf8(path)).Import.FilterMode == Filter::Bilinear);
 	REQUIRE(GraphicsAssetProject::WriteAsset(path, replacement));
 	std::filesystem::last_write_time(metaPath, originalStamp);
-	CHECK(AssetRegistry::RefreshAssetPathIncremental(Path::ToUtf8(path), true));
+	CHECK(AssetRegistry::RefreshAssetPathIncremental(Path::ToUtf8(path), true, changedId));
+	CHECK(changedId == replacement);
 	CHECK(AssetRegistry::GetKind(replacement) == AssetKind::Texture);
 	CHECK(AssetRegistry::GetRebuildCount() == scans);
 	CHECK(AssetRegistry::GetKind(original) == AssetKind::Unknown);
 	CHECK(AssetRegistry::ResolvePath(original).empty());
 	CHECK(AssetRegistry::GetKind(replacement) == AssetKind::Texture);
+}
+
+TEST_CASE("Immutable texture loads reuse prefetched imports until metadata is invalidated") {
+	GraphicsAssetProject fixture;
+	constexpr uint64_t id = 0x7138000000000e71ull;
+	REQUIRE(GraphicsAssetProject::WriteAsset(fixture.Root / "Assets" / "sprite.png", id));
+	AssetRegistry::SetAssetsImmutable(true);
+	const auto path = AssetRegistry::ResolvePath(id);
+	REQUIRE_FALSE(path.empty());
+	TextureMeta settings;
+	settings.HasImportBlock = true;
+	settings.Import.FilterMode = Filter::Point;
+	REQUIRE(AssetRegistry::WriteTextureMeta(path, settings));
+	REQUIRE(AssetRegistry::ReadTextureMeta(path).Import.FilterMode == Filter::Point);
+
+	// Simulate an out-of-band edit between prefetch and the main-thread load.
+	const auto resetImport = [&] {
+		REQUIRE(File::WriteAllText(path + ".meta", "{\"AssetGUID\":\"" + std::to_string(id) + "\"}"));
+	};
+	resetImport();
+	CHECK(AssetRegistry::ReadTextureMetaForLoad(id, path).HasImportBlock);
+	AssetRegistry::MarkDirty();
+	CHECK(AssetRegistry::ResolvePath(id) == path);
+	CHECK_FALSE(AssetRegistry::ReadTextureMetaForLoad(id, path).HasImportBlock);
+
+	REQUIRE(AssetRegistry::WriteTextureMeta(path, settings));
+	CHECK(AssetRegistry::ReadTextureMetaForLoad(id, path).HasImportBlock);
+	resetImport();
+	AssetRegistry::SetAssetsImmutable(false);
+	CHECK_FALSE(AssetRegistry::ReadTextureMetaForLoad(id, path).HasImportBlock);
+}
+
+TEST_CASE("Listed texture metadata follows fresh sidecars and explicit invalidation") {
+	GraphicsAssetProject fixture;
+	const auto path = fixture.PathTo("listed.png");
+	const auto sidecar = Path::FromUtf8(AssetRegistry::GetMetaPath(path));
+	REQUIRE(File::WriteAllText(path, "pixels"));
+	REQUIRE(File::WriteAllText(Path::ToUtf8(sidecar), R"({"import":{"filter":0}})"));
+	const auto original = AssetRegistry::ReadTextureMeta(path).Import.FilterMode;
+	const auto timestamp = std::filesystem::last_write_time(sidecar);
+	auto read = [&] {
+		return AssetRegistry::ReadListedTextureMeta(path, std::filesystem::directory_entry(sidecar)).Import.FilterMode;
+	};
+	CHECK(read() == original);
+	REQUIRE(File::WriteAllText(Path::ToUtf8(sidecar), R"({"import":{"filter":1}} )"));
+	std::filesystem::last_write_time(sidecar, timestamp);
+	CHECK(read() != original);
+	REQUIRE(File::WriteAllText(Path::ToUtf8(sidecar), R"({"import":{"filter":0}} )"));
+	std::filesystem::last_write_time(sidecar, timestamp);
+	AssetRegistry::MarkDirty();
+	CHECK(read() == original);
+	const auto other = fixture.PathTo("other.png");
+	REQUIRE(File::WriteAllText(other + ".meta", R"({"import":{"filter":1}})"));
+	CHECK(AssetRegistry::ReadListedTextureMeta(other, std::filesystem::directory_entry(sidecar)).Import.FilterMode != original);
+	std::filesystem::remove(sidecar);
+	CHECK_FALSE(AssetRegistry::ReadListedTextureMeta(path, {}).HasImportBlock);
 }
 
 TEST_CASE("Asset registry explicit invalidation refreshes metadata with an unchanged fingerprint") {

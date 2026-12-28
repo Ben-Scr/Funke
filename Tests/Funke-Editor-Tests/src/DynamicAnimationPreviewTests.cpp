@@ -1,5 +1,11 @@
 #include <doctest/doctest.h>
 #include "Editor/AnimationPreview.hpp"
+#include "Editor/AnimationAssetEditing.hpp"
+#include "Project/FunkeProject.hpp"
+#include "Project/ProjectManager.hpp"
+#include "Serialization/File.hpp"
+#include <chrono>
+#include <fstream>
 #include "Gui/AnimationKeySelection.hpp"
 #include "Animation/AnimationClip.hpp"
 #include "Animation/AnimatorRuntime.hpp"
@@ -187,4 +193,133 @@ TEST_CASE("Animation drags remap numeric and discrete keys and clear only merged
 	CHECK(discrete[0].Value == "b");
 	CHECK(discrete[1].Value == "c");
 	CHECK(merged.size() == 1);
+}
+
+namespace {
+    struct AnimationProject {
+        std::filesystem::path Root = std::filesystem::temp_directory_path() /
+            ("FunkeAnimationEdit_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::filesystem::path Assets = Root / "Assets";
+
+        AnimationProject() {
+            std::filesystem::create_directories(Assets);
+            auto project = std::make_unique<FunkeProject>();
+            project->Name = "AnimationEdit";
+            project->RootDirectory = Path::ToUtf8(Root);
+            project->AssetsDirectory = Path::ToUtf8(Assets);
+            ProjectManager::SetCurrentProject(std::move(project));
+        }
+        ~AnimationProject() {
+            ProjectManager::SetCurrentProject(nullptr);
+            std::error_code ec;
+            std::filesystem::remove_all(Root, ec);
+        }
+    };
+}
+
+TEST_CASE("Animation edits keep the initial target through preview, commit, undo and redo") {
+    AnimationProject project;
+    auto scene = Scene::CreateDetachedScene("Animation edit");
+    const auto a = CreateAnimationClip(project.Assets / "A.anim", "Player", 0, 0);
+    const auto b = CreateAnimationClip(project.Assets / "B.anim", "Player", a.Clip, 0);
+    const auto c = CreateAnimationClip(project.Assets / "C.anim", "Other", b.Clip, 0);
+    REQUIRE(a.Clip != 0);
+    REQUIRE(b.Controller != 0);
+    REQUIRE(c.Controller != 0);
+    const auto otherClip = AssetRegistry::ResolvePath(b.Clip);
+    const auto otherController = AssetRegistry::ResolvePath(c.Controller);
+    const auto clipBytes = File::ReadAllText(otherClip);
+    const auto controllerBytes = File::ReadAllText(otherController);
+    const auto clipPtr = AnimationClipLibrary::Get(b.Clip);
+    const auto controllerPtr = AnimatorControllerLibrary::Get(c.Controller);
+    REQUIRE(clipPtr);
+    REQUIRE(controllerPtr);
+
+    auto clip = *AnimationClipLibrary::Get(a.Clip);
+    auto controller = *AnimatorControllerLibrary::Get(b.Controller);
+    REQUIRE(controller.States.size() == 2);
+    const auto originalName = controller.States.front().Name;
+    const auto originalLength = clip.Length;
+    ClipEditCommand record(a.Clip, clip, "Record Keys");
+    ControllerEditCommand drag(b.Controller, controller, "Move States");
+    clip.Length = 5;
+    controller.States.front().Name = "Changed";
+    record.Preview(clip);
+    drag.Preview(controller);
+    CHECK(AnimationClipLibrary::Get(a.Clip)->Length == 5);
+    CHECK(AnimatorControllerLibrary::Get(b.Controller)->States.front().Name == "Changed");
+    REQUIRE(record.Commit(clip));
+    REQUIRE(drag.Commit(controller));
+    record.Undo(*scene);
+    drag.Undo(*scene);
+    CHECK(AnimationClipLibrary::Get(a.Clip)->Length == originalLength);
+    CHECK(AnimatorControllerLibrary::Get(b.Controller)->States.front().Name == originalName);
+    record.Redo(*scene);
+    drag.Redo(*scene);
+    AnimationClip saved;
+    AnimatorController graph;
+    REQUIRE(AnimationClipLibrary::LoadFromFile(AssetRegistry::ResolvePath(a.Clip), saved));
+    REQUIRE(AnimatorControllerLibrary::LoadFromFile(AssetRegistry::ResolvePath(b.Controller), graph));
+    CHECK(saved.Length == 5);
+    REQUIRE(graph.States.size() == 2);
+    CHECK(graph.States.front().Name == "Changed");
+    CHECK(File::ReadAllText(otherClip) == clipBytes);
+    CHECK(File::ReadAllText(otherController) == controllerBytes);
+    CHECK(AnimationClipLibrary::Get(b.Clip) == clipPtr);
+    CHECK(AnimatorControllerLibrary::Get(c.Controller) == controllerPtr);
+}
+
+TEST_CASE("Creating a clip preserves unreadable controllers and checks every import") {
+    AnimationProject project;
+    const auto a = CreateAnimationClip(project.Assets / "Idle.anim", "Player", 0, 0);
+    const auto b = CreateAnimationClip(project.Assets / "Walk.anim", "Player", a.Clip, 0);
+    REQUIRE(b.Controller != 0);
+    const auto path = AssetRegistry::ResolvePath(b.Controller);
+    const auto next = project.Assets / "Run.anim";
+    REQUIRE(AnimatorControllerLibrary::Get(b.Controller));
+    SUBCASE("A stale cache cannot hide a parse failure on disk") {
+        const std::string broken = R"({"states":[{"name":"old"}],"unfinished":)";
+        REQUIRE(File::WriteAllText(path, broken));
+        CHECK_THROWS_AS(CreateAnimationClip(next, "Player", 0, b.Controller), std::runtime_error);
+        CHECK(File::ReadAllText(path) == broken);
+        CHECK_FALSE(std::filesystem::exists(next));
+    }
+    SUBCASE("A second clip cannot be assigned without an imported controller") {
+        std::filesystem::create_directory(project.Assets / "Blocked.animctrl.meta");
+        CHECK_THROWS_AS(CreateAnimationClip(next, "Blocked", a.Clip, 0), std::runtime_error);
+        CHECK(AssetRegistry::ResolvePath(a.Clip) != "");
+        CHECK_FALSE(std::filesystem::exists(next));
+        CHECK_FALSE(std::filesystem::exists(project.Assets / "Run.anim.meta"));
+        CHECK_FALSE(std::filesystem::exists(project.Assets / "Blocked.animctrl"));
+    }
+    SUBCASE("Failed clip import leaves the existing controller intact") {
+        const auto before = File::ReadAllText(path);
+        CHECK_THROWS_AS(CreateAnimationClip(project.Root / "Outside.anim", "Player", 0, b.Controller), std::runtime_error);
+        CHECK(File::ReadAllText(path) == before);
+    }
+#ifdef FNK_PLATFORM_WINDOWS
+    SUBCASE("Controller is readable but locked against replacement") {
+        const auto before = File::ReadAllText(path);
+        std::ifstream lock(Path::FromUtf8(path));
+        REQUIRE(lock.is_open());
+        CHECK_THROWS_AS(CreateAnimationClip(next, "Player", 0, b.Controller), std::runtime_error);
+        CHECK(File::ReadAllText(path) == before);
+        CHECK(AnimatorControllerLibrary::Get(b.Controller)->States.size() == 2);
+        CHECK_FALSE(std::filesystem::exists(next));
+        CHECK_FALSE(std::filesystem::exists(project.Assets / "Run.anim.meta"));
+        lock.close();
+        CHECK(CreateAnimationClip(next, "Player", 0, b.Controller).Clip != 0);
+    }
+#endif
+    SUBCASE("New state added once, previous states preserved") {
+        const auto added = CreateAnimationClip(next, "Player", 0, b.Controller);
+        REQUIRE(added.Controller == b.Controller);
+        REQUIRE(CreateAnimationClip(next, "Player", 0, b.Controller).Clip == added.Clip);
+        AnimatorController saved;
+        REQUIRE(AnimatorControllerLibrary::LoadFromFile(path, saved));
+        REQUIRE(saved.States.size() == 3);
+        CHECK(saved.States[0].Clip == a.Clip);
+        CHECK(saved.States[1].Clip == b.Clip);
+        CHECK(saved.States[2].Clip == added.Clip);
+    }
 }

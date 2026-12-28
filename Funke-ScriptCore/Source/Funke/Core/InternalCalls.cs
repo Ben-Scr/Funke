@@ -1149,8 +1149,21 @@ internal static unsafe class InternalCalls
 
     // ── Transform2D ─────────────────────────────────────────────────
 
-    internal static void Transform2D_GetPosition(ulong id, out float x, out float y) { float ox, oy; NativeCallbacks.Bindings.Transform2D_GetPosition(id, &ox, &oy); x = ox; y = oy; }
-    internal static void Transform2D_SetPosition(ulong id, float x, float y) => NativeCallbacks.Bindings.Transform2D_SetPosition(id, x, y);
+    internal static bool Transform2D_GetPosition(ulong id, out float x, out float y)
+    {
+        float ox = 0, oy = 0;
+        var get = NativeCallbacks.Bindings.Transform2D_GetPosition;
+        bool found = get != null && get(id, &ox, &oy) != 0;
+        x = ox;
+        y = oy;
+        return found;
+    }
+
+    internal static bool Transform2D_SetPosition(ulong id, float x, float y)
+    {
+        var set = NativeCallbacks.Bindings.Transform2D_SetPosition;
+        return set != null && set(id, x, y) != 0;
+    }
     internal static float Transform2D_GetRotation(ulong id) => NativeCallbacks.Bindings.Transform2D_GetRotation(id);
     internal static void Transform2D_SetRotation(ulong id, float rotation) => NativeCallbacks.Bindings.Transform2D_SetRotation(id, rotation);
     internal static void Transform2D_GetScale(ulong id, out float x, out float y) { float ox, oy; NativeCallbacks.Bindings.Transform2D_GetScale(id, &ox, &oy); x = ox; y = oy; }

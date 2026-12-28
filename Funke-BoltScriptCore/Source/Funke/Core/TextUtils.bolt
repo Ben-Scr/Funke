@@ -110,7 +110,10 @@ public:
     static string WrapWith(string value, string mark) { return WrapWith(value,mark,mark); }
     static string WrapWith(string value, char beginMark, char endMark) { return WrapWith(value,(string)beginMark,(string)endMark); }
     static string WrapWith(string value, char mark) { return WrapWith(value,mark,mark); }
-    static string ToColoredString(string text, string hexColor) { return "<color=#" + hexColor + ">" + text + "</color>"; }
+    static string ToColoredString(string text, string hexColor) {
+        string mark = hexColor.Length > 0 && hexColor[0] == '#' ? "" : "#";
+        return "<color=" + mark + hexColor + ">" + text + "</color>";
+    }
     static int DifferentCharsCount(string value) {
         HashSet<char> chars;
         for (int i = 0; i < value.Length; i++) chars.Add(value[i]);

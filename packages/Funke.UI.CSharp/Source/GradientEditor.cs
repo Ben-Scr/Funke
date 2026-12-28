@@ -141,7 +141,8 @@ public sealed class GradientEditor
             if (bits.Length != 2) return false;
             string at = bits[0];
             bool percent = at.EndsWith('%');
-            if (!float.TryParse(percent ? at[..^1] : at, NumberStyles.Float, CultureInfo.InvariantCulture, out float position)) return false;
+            if (!float.TryParse(percent ? at[..^1] : at, NumberStyles.Float, CultureInfo.InvariantCulture, out float position)
+                || !float.IsFinite(position)) return false;
             if (!ColorPicker.TryParseHex(bits[1], out uint color)) return false;
             result.Add(new(Math.Clamp(percent ? position / 100 : position, 0, 1), color));
         }

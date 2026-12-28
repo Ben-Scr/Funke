@@ -190,6 +190,34 @@ class DevelopmentRunnerTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+class EnvironmentIsolationTests(unittest.TestCase):
+    def test_metadata_environment_preserves_empty_git_config_for_later_children(self) -> None:
+        # Windows must receive the empty value at process creation. Assigning "" via os.environ
+        # can remove the variable from the native environment even though Python still sees it.
+        environment = {**os.environ, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "funke.empty",
+                       "GIT_CONFIG_VALUE_0": ""}
+        probe = "from test_release_scripts import EnvironmentIsolationTests; EnvironmentIsolationTests.check_inheritance()"
+        result = subprocess.run([sys.executable, "-c", probe], cwd=Path(__file__).parent, env=environment,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @staticmethod
+    def check_inheritance() -> None:
+        def check_git() -> None:
+            value = subprocess.check_output(["git", "config", "--get", "funke.empty"], text=True)
+            if value != "\n":
+                raise AssertionError(repr(value))
+
+        original = os.environ
+        check_git()
+        with mock.patch.object(metadata_script, "main", side_effect=check_git) as main:
+            BuildMetadataTests()._run(environment={"CI": "true"})
+        main.assert_called_once()
+        if os.environ is not original:
+            raise AssertionError("The metadata test did not restore os.environ")
+        check_git()
+
+
 class BuildMetadataTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -260,7 +288,7 @@ class BuildMetadataTests(unittest.TestCase):
         environment = {"CI": "", "GITHUB_ACTIONS": "", "TF_BUILD": "", **(environment or {})}
         with (
             mock.patch.object(sys, "argv", [str(SCRIPT_PATH), *arguments]),
-            mock.patch.dict(os.environ, environment, clear=False),
+            mock.patch("os.environ", {**os.environ, **environment}),
             redirect_stdout(StringIO()),
             redirect_stderr(StringIO()),
         ):

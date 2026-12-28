@@ -70,6 +70,7 @@ public:
 public class DropdownEvents {
 public:
     event Action<int> SelectedIndexChange;
+    void FkChanged(int value) { SelectedIndexChange.Invoke(value); }
     void FkPoll(Dropdown widget) {
         if (FkDropdown_GetSelectionChangedThisFrame(widget.ID, 0ul) != 0ul) SelectedIndexChange.Invoke(widget.SelectedIndex);
     }

@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "name": "Sprite",
+  "systems": [],
+  "entities": [
+    {
+      "name": "Camera",
+      "Transform2D": {
+        "posX": 0,
+        "posY": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "Camera2D": {
+        "orthoSize": 5,
+        "zoom": 1
+      },
+      "uuid": "900"
+    },
+    {
+      "name": "Marker",
+      "Transform2D": {
+        "posX": -3,
+        "posY": 0,
+        "rotation": 0,
+        "scaleX": 3,
+        "scaleY": 2
+      },
+      "SpriteRenderer": {
+        "sortOrder": 0,
+        "sortLayer": 0,
+        "r": 1,
+        "g": 0,
+        "b": 1,
+        "a": 1
+      },
+      "uuid": "901"
+    },
+    {
+      "name": "Sprite",
+      "Transform2D": {
+        "posX": 3,
+        "posY": 0,
+        "rotation": 0,
+        "scaleX": 3,
+        "scaleY": 2
+      },
+      "SpriteRenderer": {
+        "sortOrder": 0,
+        "sortLayer": 0,
+        "r": 1,
+        "g": 0,
+        "b": 1,
+        "a": 1,
+        "materialAsset": "9765"
+      },
+      "uuid": "902"
+    }
+  ]
+}

@@ -102,7 +102,7 @@ class GpuEvidenceTests(unittest.TestCase):
             gpu.verify_doctest(self.root / "doctest.xml", case, expected_failure=True)
 
     def test_runner_resets_inherited_gpu_flags(self):
-        with patch.dict(os.environ, {"FUNKE_TEST_RENDER_GPU": "0", "FUNKE_TEST_GPU_NEGATIVE": "1",
+        with patch("os.environ", {**os.environ, "FUNKE_TEST_RENDER_GPU": "0", "FUNKE_TEST_GPU_NEGATIVE": "1",
                                     "FUNKE_TEST_GPU_ADAPTER": "software", "FUNKE_TEST_GPU_FUTURE_OVERRIDE": "1"}):
             env = gpu.child_environment(self.root, "hardware", "Direct3D12")
         self.assertEqual(env["FUNKE_TEST_RENDER_GPU"], "1")

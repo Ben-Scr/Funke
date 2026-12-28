@@ -6,7 +6,7 @@ Every Funke C# project runs the **Funke script analyzer** when it compiles. It r
 
 | Where | How |
 |-|-|
-| Editor hot reload | The Console lists them with file and line after each compile. The compile analyzes only the scripts that changed and keeps the earlier results for the rest. `funke editor recompile` prints them after the compile result. |
+| Editor hot reload | The Log panel lists them with file and line after each compile. The compile analyzes only the scripts that changed and keeps the earlier results for the rest. `funke editor recompile` prints them after the compile result. |
 | `dotnet build` | Normal MSBuild warnings, `path(line,col): warning FNK2001: ...`. |
 | Visual Studio, Rider, VS Code | Squiggles and the Error List while you type. |
 

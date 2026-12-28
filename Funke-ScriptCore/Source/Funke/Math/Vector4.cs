@@ -25,7 +25,7 @@ public struct Vector4 : IEquatable<Vector4>, ISpanFormattable
     public Vector2 XY => new(X, Y);
     public Vector3 XYZ => new(X, Y, Z);
 
-    public float Length() => Mathf.Sqrt(X * X + Y * Y + Z * Z + W * W);
+    public float Length() => (float)Math.Sqrt((double)X * X + (double)Y * Y + (double)Z * Z + (double)W * W);
 
     public static float Dot(Vector4 a, Vector4 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W;
 
@@ -33,10 +33,10 @@ public struct Vector4 : IEquatable<Vector4>, ISpanFormattable
     {
         t = Mathf.Clamp01(t);
         return new Vector4(
-            a.X + (b.X - a.X) * t,
-            a.Y + (b.Y - a.Y) * t,
-            a.Z + (b.Z - a.Z) * t,
-            a.W + (b.W - a.W) * t
+            Mathf.LerpUnclamped(a.X, b.X, t),
+            Mathf.LerpUnclamped(a.Y, b.Y, t),
+            Mathf.LerpUnclamped(a.Z, b.Z, t),
+            Mathf.LerpUnclamped(a.W, b.W, t)
         );
     }
 

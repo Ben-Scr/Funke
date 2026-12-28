@@ -60,7 +60,7 @@ class Contributions:
         digest = hashlib.sha256()
         for path in [*self.java_sources, *self.jars]:
             digest.update(str(path).encode())
-            digest.update(path.read_bytes() if path.suffix == ".java" else str(path.stat().st_size).encode())
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
         return digest.hexdigest()[:16]
 
 

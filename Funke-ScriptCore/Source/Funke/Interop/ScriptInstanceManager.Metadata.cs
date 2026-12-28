@@ -443,7 +443,7 @@ internal static partial class ScriptInstanceManager
     private static object? TryGetMemberValue(in EditorMember member, object instance)
     {
         try { return member.GetValue(instance); }
-        catch (Exception ex)
+        catch (Exception ex) when (!s_ReadingDataAssetFields)
         {
             Log.Warn($"Reading {(member.IsProperty ? "property" : "field")} '{instance.GetType().Name}.{member.Name}' threw: {ex.Message}");
             return null;

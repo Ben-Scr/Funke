@@ -772,6 +772,31 @@ TEST_CASE("Asset history: long recovery paths preserve folder contents metadata 
 }
 #endif
 
+TEST_CASE("Asset history preserves two Unicode paths and their metadata across undo and redo") {
+	AssetHistoryFixture f(Path::CanonicalIdentity(std::filesystem::temp_directory_path())
+		/ Path::FromUtf8("Projekt-音-" + std::to_string(static_cast<uint64_t>(Funke::UUID()))));
+	const auto a = f.Assets / Path::FromUtf8("猫.txt");
+	const auto b = f.Assets / Path::FromUtf8("犬.txt");
+	const auto idA = f.Create(a, "cat");
+	const auto idB = f.Create(b, "dog");
+	const auto metaA = File::ReadAllText(Path::ToUtf8(f.Meta(a)));
+	const auto metaB = File::ReadAllText(Path::ToUtf8(f.Meta(b)));
+	REQUIRE(idA != idB);
+	auto edit = f.History.Begin({ Path::ToUtf8(a), Path::ToUtf8(b) }, "Unicode");
+	REQUIRE(File::WriteAllText(Path::ToUtf8(a), "one"));
+	REQUIRE(File::WriteAllText(Path::ToUtf8(b), "two"));
+	f.History.Commit(edit);
+	for (bool redo : { false, true }) {
+		REQUIRE((redo ? f.History.Redo() : f.History.Undo()) == "Unicode");
+		CHECK(File::ReadAllText(Path::ToUtf8(a)) == (redo ? "one" : "cat"));
+		CHECK(File::ReadAllText(Path::ToUtf8(b)) == (redo ? "two" : "dog"));
+		CHECK(File::ReadAllText(Path::ToUtf8(f.Meta(a))) == metaA);
+		CHECK(File::ReadAllText(Path::ToUtf8(f.Meta(b))) == metaB);
+		CHECK(Path::FromUtf8(AssetRegistry::ResolvePath(idA)) == a);
+		CHECK(Path::FromUtf8(AssetRegistry::ResolvePath(idB)) == b);
+	}
+}
+
 TEST_CASE("Asset history: existing file or orphan metadata blocks restore without overwriting") {
 	AssetHistoryFixture f;
 	const auto path = f.Assets / "asset.png";

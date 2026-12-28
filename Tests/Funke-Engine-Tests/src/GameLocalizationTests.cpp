@@ -287,6 +287,12 @@ TEST_CASE("Localized Text writes the translation once and again after a language
 	text.Text = "free";
 	CHECK_FALSE(LocalizedTextSystem::Apply(localized, text));
 	CHECK(text.Text == "free");
+	localized.Key = "menu.quit";
+	CHECK(LocalizedTextSystem::Apply(localized, text));
+	CHECK(text.Text == "Quit");
+	TextRendererComponent replacement;
+	CHECK(LocalizedTextSystem::Apply(localized, replacement));
+	CHECK(replacement.Text == "Quit");
 }
 
 TEST_CASE("Editor language preview changes display and layout state without changing authored text or player language") {
@@ -405,4 +411,28 @@ TEST_CASE("Language metadata scans enforce member limits in discarded objects") 
 	folder.Write("large.json", oversized);
 	REQUIRE(GameLocalization::Load(folder.Directory));
 	CHECK_FALSE(GameLocalization::IsLanguageAvailable("large"));
+}
+
+TEST_CASE("GameLocalization: an unreadable fallback cannot displace a working language") {
+	LanguageFolder folder;
+	folder.WriteLanguage("en", "English", "[]");
+	CHECK_FALSE(GameLocalization::Load(folder.Directory));
+	folder.WriteLanguage("de", "Deutsch", R"({"play":"Spielen"})");
+	REQUIRE(GameLocalization::Reload());
+	CHECK(GameLocalization::GetFallbackLanguage() == "de");
+	CHECK_FALSE(GameLocalization::SetLanguage("en"));
+	CHECK(GameLocalization::Get("play") == "Spielen");
+	folder.WriteLanguage("en", "English", "{}");
+	REQUIRE(GameLocalization::Reload());
+	CHECK(GameLocalization::GetFallbackLanguage() == "en");
+	REQUIRE(GameLocalization::SetLanguage("de"));
+	folder.WriteLanguage("en", "English", "[]");
+	CHECK_FALSE(GameLocalization::SetLanguage("en"));
+	CHECK(GameLocalization::Get("play") == "Spielen");
+	REQUIRE(GameLocalization::Reload());
+	CHECK_FALSE(GameLocalization::SetLanguage("en"));
+	folder.WriteLanguage("en", "English", R"({"play":"Play"})");
+	REQUIRE(GameLocalization::Reload());
+	REQUIRE(GameLocalization::SetLanguage("en"));
+	CHECK(GameLocalization::Get("play") == "Play");
 }

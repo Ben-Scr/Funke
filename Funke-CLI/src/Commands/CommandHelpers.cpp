@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Commands/CommandHelpers.hpp"
 #include "Cli.hpp"
 
@@ -118,12 +119,9 @@ namespace Funke::Cli {
 	EntityHandle FindEntity(Scene& scene, const std::string& reference, std::string& outError) {
 		entt::registry& registry = scene.GetRegistry();
 
-		const bool numeric = !reference.empty()
-			&& reference.find_first_not_of("0123456789") == std::string::npos;
-		if (numeric) {
-			const uint64_t uuid = std::stoull(reference);
+		if (const auto uuid = Json::ParseDecimalId(reference)) {
 			for (const EntityHandle entity : registry.view<UUIDComponent>()) {
-				if (static_cast<uint64_t>(registry.get<UUIDComponent>(entity).Id) == uuid) return entity;
+				if (static_cast<uint64_t>(registry.get<UUIDComponent>(entity).Id) == *uuid) return entity;
 			}
 		}
 

@@ -1,0 +1,1 @@
+- With threading disabled on a Ryzen 9 7900X, the longest preload call for a scene with 5,000 entities and nested fields fell from 59.85 to 2.31 ms for JSON and from 33.36 to 2.16 ms for binary files. Cancelling the JSON preload took five shorter updates, with the longest down from 9.20 to 2.07 ms.

@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Assets/AssetWriteGuard.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Serialization/SceneSerializer.hpp"
 #include "Serialization/SceneSerializerShared.hpp"
@@ -1379,6 +1380,24 @@ namespace Funke {
 		return root;
 	}
 
+	bool SceneSerializer::SaveCopyToFile(Scene& scene, const std::string& path) {
+		try {
+			if (!CanReplaceSerializedFile(path)) return false;
+			const auto file = Path::FromUtf8(path);
+			if (file.has_parent_path()) std::filesystem::create_directories(file.parent_path());
+			auto root = SerializeScene(scene);
+			// Only the copy gets a new identity. Keep the source scene's dirty state and entity IDs.
+			if (auto* name = root.FindMember("name")) *name = Json::Value(Path::ToUtf8(file.stem()));
+			if (auto* id = root.FindMember("sceneId")) *id = Json::Value(std::to_string(uint64_t(UUID())));
+			if (!SceneSerializerStorage::WriteRootToFile(path, root, GetProjectSerializationFormat())) return false;
+			KnownFileStamps::Record(path);
+			return true;
+		} catch (const std::exception& exception) {
+			FNK_CORE_ERROR_TAG("SceneSerializer", "Save copy failed: {}", exception.what());
+			return false;
+		}
+	}
+
 	bool SceneSerializer::SaveToFile(Scene& scene, const std::string& path) {
 		return SaveToFile(scene, path, GetProjectSerializationFormat(), true);
 	}
@@ -1575,9 +1594,9 @@ namespace Funke {
 
 	uint64_t SceneSerializer::SaveEntityAsPrefabInstance(Scene& scene, EntityHandle entity, const std::string& path) {
 		// Write first: GetPrefabSourceEntityId stamps stable UUIDs we reuse as SourceEntityId below so disk and live state never drift.
-		if (!SaveEntityToFile(scene, entity, path)) {
-			return 0;
-		}
+		AssetWriteGuard file(path);
+		if (!file.Ready() || !SaveEntityToFile(scene, entity, path)) return 0;
+		file.Written();
 
 		const uint64_t prefabGuid = AssetRegistry::GetOrCreateAssetUUID(path);
 		if (prefabGuid == 0) {
@@ -1618,6 +1637,7 @@ namespace Funke {
 		}
 
 		scene.MarkDirty();
+		file.Commit();
 		return prefabGuid;
 	}
 

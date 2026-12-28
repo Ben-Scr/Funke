@@ -12,7 +12,7 @@ Start with the failing session. [Funke logs](../ai-debug-logs/SKILL.md) lists pl
 | Sink | What lands there |
 |---|---|
 | Native file and stdout | All loggers and levels. `Core/Log.cpp` sets up the file on a best-effort basis. The console uses color to indicate severity. |
-| Editor **Console** panel | Client (`APP`) and `EDITOR` loggers only. **`FNK_CORE_*` never appears there** (filtered by the `Log::OnLog` subscriber in `Funke-UIEditor/src/EditorContext.cpp`). |
+| Editor **Log** panel | All loggers, `FNK_CORE_*` included (`LogBuffer`, the `Log::OnLog` subscriber in `Funke-UIEditor/src/EditorContext.cpp`). The source column shows the line's `[Tag]`, otherwise `Game` for client lines and `Engine` for the rest. |
 | Shipped runtime | Stats, logs and profiler visibility depend on `showRuntimeStats`, `showRuntimeLogs` and `profiler.enableInRuntime`. See Overlays below. |
 | `funke editor logs` (Editor Bridge) | The last 4000 lines of **one open editor** (core + game), per process: `--level warning`, `--contains <text>`, `--since <n>` (number from the previous answer), `--follow`. The shared `Funke-Editor.log` mixes every editor instance; this doesn't. Reproduce in that editor with `funke editor play` / `input` / `exec` (`funke-build-engine`). |
 
@@ -26,7 +26,7 @@ FNK_WARN_TAG("Game", "Player {} spawned", id);                      // client
 - Levels: `TRACE`, `INFO`, `WARN`, `ERROR`, `FATAL` (→ spdlog critical). There is no `CRITICAL` macro.
 - Families: `FNK_CORE_<LVL>[_TAG]`, `FNK_<LVL>[_TAG]`, `FNK_CONSOLE_LOG_<LVL>` (no `_TAG` variant).
 - Format strings are compile-time checked fmt. A prebuilt `std::string` may only be passed alone (`FNK_INFO_TAG("Window", msg)`); never concatenate and then add `{}` args.
-- C# `Log.Info/Warn/Error` → client logger with tag `Script` (`ScriptBindingsScene.cpp`), so it shows in the Console and the log file.
+- C# `Log.Info/Warn/Error` → client logger with tag `Script` (`ScriptBindingsScene.cpp`), so it shows in the Log panel and the log file.
 - Use a `_TAG` with the subsystem/class name so the file is greppable.
 
 ## Assertions — live in every config
@@ -84,7 +84,7 @@ Timer t;  /* work */  FNK_CORE_INFO_TAG("Perf", "Took {} ms", t.ElapsedMilliseco
 // also ElapsedSeconds(), ElapsedMicroseconds(), Reset(), Pause()/Continue()
 
 #include "Utils/ScopedTimer.hpp"
-{ ScopedTimer st("Perf", "Rebuild atlas"); /* work */ }  // logs "<desc> - <n>ms" via FNK_INFO_TAG (client → Console)
+{ ScopedTimer st("Perf", "Rebuild atlas"); /* work */ }  // logs "<desc> - <n>ms" via FNK_INFO_TAG (client → Log panel)
 ```
 
 For anything that should stay in the code or show in the Profiler panel / Tracy, use `FUNKE_PROFILE_SCOPE` (`funke-add-profiler`).

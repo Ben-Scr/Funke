@@ -1,0 +1,1 @@
+- On a fixed Ryzen 9 7900X core in Windows Release, loading a scene with 32 missing audio references one entity at a time fell from 61.21 to 51.62 ms. Results varied under default scheduling.

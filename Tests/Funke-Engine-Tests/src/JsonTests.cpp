@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -390,4 +391,18 @@ TEST_CASE("Fast number parsing gives the same bits as std::from_chars") {
 		const auto end = std::to_chars(text, text + sizeof text, bits).ptr;
 		check(std::string(text, end));
 	}
+}
+
+TEST_CASE("Json numeric fallbacks reject non-finite doubles before integer conversion") {
+	for (double n : { std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+		-std::numeric_limits<double>::infinity() }) {
+		const Json::Value value(n);
+		CHECK(value.AsIntOr(77) == 77);
+		CHECK(value.AsInt64Or(78) == 78);
+		CHECK(value.AsUInt64Or(79) == 79);
+	}
+	CHECK(Json::Value(42.75).AsIntOr(0) == 42);
+	CHECK(Json::Value(double(INT32_MAX)).AsIntOr(0) == INT32_MAX);
+	CHECK(Json::Value(double(INT64_MIN)).AsInt64Or(0) == INT64_MIN);
+	CHECK(Json::Value(0.0).AsUInt64Or(1) == 0);
 }

@@ -17,11 +17,20 @@ public class Transform2D : Component
     {
         get
         {
-            ulong entityId = RequireComponent<Transform2D>();
-            InternalCalls.Transform2D_GetPosition(entityId, out float x, out float y);
-            return new Vector2(x, y);
+            // The position binding checks membership while resolving the transform.
+            if (base.Entity is { IsPrefabAsset: false, ID: not 0 } owner
+                && InternalCalls.Transform2D_GetPosition(owner.ID, out float x, out float y))
+                return new Vector2(x, y);
+            RequireComponent<Transform2D>();
+            return default;
         }
-        set => InternalCalls.Transform2D_SetPosition(RequireComponent<Transform2D>(), value.X, value.Y);
+        set
+        {
+            if (base.Entity is { IsPrefabAsset: false, ID: not 0 } owner
+                && InternalCalls.Transform2D_SetPosition(owner.ID, value.X, value.Y))
+                return;
+            RequireComponent<Transform2D>();
+        }
     }
 
     /// <summary>World-space rotation in degrees, counter-clockwise. Scene and prefab JSON store the same angle in radians.</summary>
@@ -131,6 +140,7 @@ public class SpriteRenderer : Component
         set => InternalCalls.SpriteRenderer_SetColor(RequireComponent<SpriteRenderer>(), value.X, value.Y, value.Z, value.W);
     }
 
+    /// <summary>The sprite's texture. Null when none is assigned or the asset is missing, although the type does not say so.</summary>
     public Texture Texture
     {
         get
@@ -713,6 +723,7 @@ public class ParticleSystem2D : Component
 
     public bool IsPlaying => InternalCalls.ParticleSystem2D_IsPlaying(RequireComponent<ParticleSystem2D>());
 
+    /// <summary>The particles' texture. Null when none is assigned or the asset is missing, although the type does not say so.</summary>
     public Texture Texture
     {
         get

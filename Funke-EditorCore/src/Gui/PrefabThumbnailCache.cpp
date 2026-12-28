@@ -1,10 +1,22 @@
 #include <pch.hpp>
 #include "Gui/PrefabThumbnailCache.hpp"
+#include "Gui/AssetPreview3DCache.hpp"
+#include "Assets/AssetRegistry.hpp"
+#include "Serialization/SceneSerializer.hpp"
+#include "Components/Graphics/ImageComponent.hpp"
+#include "Components/Graphics/MeshRenderer2DComponent.hpp"
+#include "Components/Graphics/ParticleSystem2DComponent.hpp"
+#include "Components/Graphics/TerrainRenderer2DComponent.hpp"
+#include "Graphics/SceneTextureReferences.hpp"
+#include "Graphics/MeshAsset.hpp"
+#include "Components/Graphics/ParticleSystem3DComponent.hpp"
+#include "Graphics/TextureManager.hpp"
 
 #include "Collections/AABB.hpp"
 #include "Components/General/RectTransform2DComponent.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
+#include "Components/General/PrefabInstanceComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
@@ -22,6 +34,7 @@
 #include "Graphics/Text/TextRenderer.hpp"
 #include "Gui/GuiRenderer.hpp"
 #include "Gui/PrefabInspector.hpp"
+#include "Gui/PrefabVariantState.hpp"
 #include "Math/VectorMath.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectManager.hpp"
@@ -383,6 +396,8 @@ namespace Funke {
 		entry.NeedsRender = false;
 		entry.Stamp = FileStamp::Read(absolutePath);
 		entry.LastStampCheckFrame = CurrentFrame();
+		entry.PrefabAssets.clear();
+		entry.UnknownVisuals = true;
 
 		auto pending = std::make_unique<PendingRender>();
 		pending->Path = absolutePath;
@@ -393,6 +408,40 @@ namespace Funke {
 			entry.Preview.Clear();
 			return;
 		}
+		const auto& registry = pending->PrefabScene->GetRegistry();
+		const bool linked = registry.ctx().find<PrefabAuthoringDetail::VariantEditState>()
+			|| !registry.view<const NestedPrefabLinkComponent>().empty()
+			|| !registry.view<const PrefabInstanceComponent>().empty();
+		// Track the source itself and every base or nested prefab. Keep an empty
+		// list on failure so a subsequent edit can repair an incomplete chain.
+		const uint64_t source = AssetRegistry::GetGUID(absolutePath);
+		entry.UnknownVisuals = !source || !registry.view<const UnresolvedPrefabInstanceComponent>().empty();
+		if (linked && !entry.UnknownVisuals)
+			entry.UnknownVisuals = !SceneSerializer::GetPrefabDependencies(source, entry.PrefabAssets) || entry.PrefabAssets.empty();
+		if (entry.UnknownVisuals) entry.PrefabAssets.clear();
+		else entry.PrefabAssets.push_back(source);
+
+		// Read the expanded scene so overrides and inherited sprites contribute
+		// their actual handles. Material textures can be indirect shader properties.
+		entry.VisualAssets.clear();
+		const auto add = [&](uint64_t id) { if (id) entry.VisualAssets.push_back(id); };
+		const auto texture = [&](uint64_t id, TextureHandle handle) {
+			if (!id && handle.IsValid()) id = TextureManager::GetTextureAssetUUID(handle);
+			add(id);
+		};
+		for (auto [entity, sprite] : registry.view<const SpriteRendererComponent>().each())
+			texture(static_cast<uint64_t>(sprite.TextureAssetId), sprite.TextureHandle);
+		for (auto [entity, image] : registry.view<const ImageComponent>().each())
+			texture(static_cast<uint64_t>(image.TextureAssetId), image.TextureHandle);
+		for (auto [entity, particles] : registry.view<const ParticleSystem2DComponent>().each())
+			texture(static_cast<uint64_t>(particles.GetTextureAssetId()), particles.GetTextureHandle());
+		for (auto [entity, mesh] : registry.view<const MeshRenderer2DComponent>().each()) add(mesh.Texture);
+		for (auto [entity, terrain] : registry.view<const TerrainRenderer2DComponent>().each()) {
+			add(terrain.FillTexture);
+			add(terrain.EdgeTexture);
+		}
+		MaterialLibrary::CollectMaterialReferences(*pending->PrefabScene, add);
+		CollectIndirectSceneTextureReferences(*pending->PrefabScene, add);
 		m_Pending = std::move(pending);
 		StepPendingRender();
 	}
@@ -418,6 +467,22 @@ namespace Funke {
 		const bool timedOut = CurrentFrame() - m_Pending->StartFrame >= k_MaxSettleFrames;
 		if (!AreFontsReady(scene) && !timedOut) return;
 
+		// Drawing loads the actual meshes, including imported images and buffers.
+		// Store revisions only, so the preview never pins a model in the library.
+		entry.MeshRevisions.clear();
+		const auto rememberMesh = [&](uint64_t id) {
+			if (!id) return;
+			const auto* model = MeshLibrary::PeekLoaded(id);
+			entry.MeshRevisions.emplace_back(id, model ? model->Revision : 0);
+		};
+		const auto& registry = scene.GetRegistry();
+		for (auto [entity, mesh] : registry.view<const MeshRendererComponent>().each()) {
+			rememberMesh(mesh.CustomMesh);
+			rememberMesh(mesh.FarMesh);
+		}
+		for (auto [entity, mesh] : registry.view<const SkinnedMeshRendererComponent>().each()) rememberMesh(mesh.Model);
+		for (auto [entity, particles] : registry.view<const ParticleSystem3DComponent>().each()) rememberMesh(particles.ParticleMesh);
+
 		entry.Preview.Set(std::move(m_Pending->Target), m_Output);
 		m_Pending.reset();
 	}
@@ -427,6 +492,22 @@ namespace Funke {
 		if (it == m_Entries.end()) return;
 		m_LRU.erase(it->second.LruIt);
 		m_Entries.erase(it);
+	}
+
+	void PrefabThumbnailCache::MarkSourcesStale(const ProjectPreviewChanges& changes) {
+		for (auto& [path, entry] : m_Entries) {
+			const bool source = changes.AffectsPrefab(entry.PrefabAssets);
+			const bool visual = !changes.VisualAssets.empty() && (entry.UnknownVisuals || changes.Affects(entry.VisualAssets));
+			const bool pending = m_Pending && m_Pending->Path == path;
+			const bool mesh = changes.HasVisualChanges() &&
+				(pending || std::any_of(entry.MeshRevisions.begin(), entry.MeshRevisions.end(), [](const auto& saved) {
+					const auto* model = MeshLibrary::PeekLoaded(saved.first);
+					return !model || model->Revision != saved.second;
+				}));
+			if (!source && !visual && !mesh) continue;
+			if (pending) m_Pending.reset();
+			entry.NeedsRender = true;
+		}
 	}
 
 	void PrefabThumbnailCache::MarkAllStale() {

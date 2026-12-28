@@ -18,15 +18,22 @@ public:
     Vector3(float scalar = 0.0f) { X = scalar; Y = scalar; Z = scalar; }
     Vector3(float x, float y, float z) { X = x; Y = y; Z = z; }
     Vector3(Vector2 v, float z = 0.0f) { X = v.X; Y = v.Y; Z = z; }
-    float Length() { return Mathf.Sqrt(X * X + Y * Y + Z * Z); }
+    private static double Magnitude(double x, double y, double z) {
+        return Math.Sqrt<double>(x * x + y * y + z * z);
+    }
+    float Length() { return (float)Magnitude(X, Y, Z); }
     float LengthSquared() { return X * X + Y * Y + Z * Z; }
     Vector3 Normalized() {
-        float len = Length();
-        return len > Mathf.Epsilon ? Vector3(X / len, Y / len, Z / len) : Zero;
+        double length = Magnitude(X, Y, Z);
+        return length > Mathf.Epsilon ? Vector3((float)(X / length), (float)(Y / length), (float)(Z / length)) : Zero;
     }
     void Normalize() {
-        float len = Length();
-        if (len > Mathf.Epsilon) { X /= len; Y /= len; Z /= len; }
+        double length = Magnitude(X, Y, Z);
+        if (length > Mathf.Epsilon) {
+            X = (float)(X / length);
+            Y = (float)(Y / length);
+            Z = (float)(Z / length);
+        }
     }
     static float Dot(Vector3 a, Vector3 b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z; }
     static Vector3 Cross(Vector3 a, Vector3 b) { return Vector3(
@@ -34,7 +41,9 @@ public:
         a.Z * b.X - a.X * b.Z,
         a.X * b.Y - a.Y * b.X
     ); }
-    static float Distance(Vector3 a, Vector3 b) { return (a - b).Length(); }
+    static float Distance(Vector3 a, Vector3 b) {
+        return (float)Magnitude((double)a.X - b.X, (double)a.Y - b.Y, (double)a.Z - b.Z);
+    }
     static float DistanceSquared(Vector3 a, Vector3 b) { return (a - b).LengthSquared(); }
     static Vector3 ClosestPointOnSegment(Vector3 point, Vector3 start, Vector3 end) {
         FkValidateFinite(point, "point");
@@ -66,7 +75,14 @@ public:
         return Vector3((float)(normal.X * dot), (float)(normal.Y * dot), (float)(normal.Z * dot));
     }
     static Vector3 ProjectOnPlane(Vector3 vector, Vector3 normal) { return vector - Project(vector, normal); }
-    static Vector3 Reflect(Vector3 vector, Vector3 normal) { return vector - 2 * Project(vector, normal); }
+    static Vector3 Reflect(Vector3 vector, Vector3 normal) {
+        FkValidateFinite(vector, "vector");
+        FkValidateFinite(normal, "normal");
+        if (!TryNormalize(normal, normal)) return vector;
+        double twice = 2.0 * ((double)vector.X * normal.X + (double)vector.Y * normal.Y + (double)vector.Z * normal.Z);
+        return Vector3((float)(vector.X - twice * normal.X), (float)(vector.Y - twice * normal.Y),
+            (float)(vector.Z - twice * normal.Z));
+    }
     static float Angle(Vector3 from, Vector3 to) {
         if (!TryNormalize(from, from) || !TryNormalize(to, to)) return 0;
         return Mathf.Atan2(Cross(from, to).Length(), Dot(from, to)) * Mathf.Rad2Deg;
@@ -141,7 +157,7 @@ public:
     }
     static Vector3 Lerp(Vector3 a, Vector3 b, float t) {
         t = Mathf.Clamp01(t);
-        return Vector3(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z + (b.Z - a.Z) * t);
+        return Vector3(Mathf.LerpUnclamped(a.X, b.X, t), Mathf.LerpUnclamped(a.Y, b.Y, t), Mathf.LerpUnclamped(a.Z, b.Z, t));
     }
     Vector2 XY => Vector2(X, Y);
     static Vector3 operator +(Vector3 a, Vector3 b) { return Vector3(a.X + b.X, a.Y + b.Y, a.Z + b.Z); }

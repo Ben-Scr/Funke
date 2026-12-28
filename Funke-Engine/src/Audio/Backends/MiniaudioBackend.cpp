@@ -1,7 +1,43 @@
 #include "pch.hpp"
 #include "Audio/Backends/MiniaudioBackend.hpp"
 
+#ifdef FNK_PLATFORM_WEB
+#include <emscripten/emscripten.h>
+#endif
+
 namespace Funke {
+
+#ifdef FNK_PLATFORM_WEB
+	namespace {
+		ma_result InitializeWebOutput(ma_engine& engine) {
+			ma_engine_config config = ma_engine_config_init();
+			config.noAutoStart = MA_TRUE;
+			const ma_result initialized = ma_engine_init(&config, &engine);
+			if (initialized != MA_SUCCESS) return initialized;
+
+			// Autoplay can leave miniaudio's resume promise pending until shutdown closes the context.
+			ma_device* device = ma_engine_get_device(&engine);
+			if (device && device->pContext->backend == ma_backend_webaudio) {
+				EM_ASM({
+					const output = window.miniaudio.get_device_by_index($0);
+					const context = output.webaudio;
+					const resume = context.resume.bind(context);
+					context.resume = () => {
+						const pending = resume();
+						pending.catch(error => {
+							if (error.name === 'InvalidStateError' && context.state === 'closed' && !output.webaudio) return;
+							console.error('Funke could not resume audio', error);
+						});
+						return pending;
+					};
+				}, device->webaudio.deviceIndex);
+			}
+			const ma_result started = ma_engine_start(&engine);
+			if (started != MA_SUCCESS) ma_engine_uninit(&engine);
+			return started;
+		}
+	}
+#endif
 
 	bool MiniaudioBackend::Initialize() {
 		if (m_Initialized) {
@@ -16,6 +52,8 @@ namespace Funke {
 		// Android can disconnect a stopped AAudio stream. Keep sounds and their
 		// cursors on a persistent mixer and replace only the output device.
 		const ma_result result = ma_engine_init(&headless, &m_Engine);
+#elif defined(FNK_PLATFORM_WEB)
+		const ma_result result = m_Headless ? ma_engine_init(&headless, &m_Engine) : InitializeWebOutput(m_Engine);
 #else
 		const ma_result result = ma_engine_init(m_Headless ? &headless : nullptr, &m_Engine);
 #endif

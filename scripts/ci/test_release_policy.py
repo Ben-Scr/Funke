@@ -22,12 +22,12 @@ class ReleasePolicyTests(unittest.TestCase):
                 self.assertFalse(release_policy.policy(tag)["unsignedPreview"])
 
     def test_branches_named_like_the_preview_are_not_release_exceptions(self):
-        with mock.patch.dict(os.environ, {"GITHUB_REF_TYPE": "branch", "GITHUB_REF_NAME": "v2026.1.0-beta.1"}):
+        with mock.patch("os.environ", {**os.environ, "GITHUB_REF_TYPE": "branch", "GITHUB_REF_NAME": "v2026.1.0-beta.1"}):
             self.assertEqual(release_policy.current_tag(), "")
             self.assertFalse(release_policy.policy(release_policy.current_tag())["unsignedPreview"])
 
     def test_missing_tag_identity_fails(self):
-        with mock.patch.dict(os.environ, {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": ""}):
+        with mock.patch("os.environ", {**os.environ, "GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": ""}):
             with self.assertRaises(ValueError):
                 release_policy.current_tag()
 

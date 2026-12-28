@@ -29,9 +29,14 @@ namespace Funke {
 		FUNKE_API const CustomShaderProgram* GetProgram(uint64_t shaderGuid, ShaderTarget target);
 		FUNKE_API const CustomShaderProgram* GetFallback(ShaderTarget target);
 
+#if !defined(FNK_PLATFORM_WEB)
 		// Creates the pipeline inside a validation error scope so a failure is reported once (against the shader's
 		// file) instead of poisoning every frame; nullptr on failure.
 		FUNKE_API wgpu::RenderPipeline CreatePipeline(const wgpu::RenderPipelineDescriptor& descriptor, const CustomShaderProgram& program);
+#endif
+		// On Web a pending pipeline stays out of the cache until validation completes.
+		wgpu::RenderPipeline CreateCachedPipeline(std::unordered_map<uint64_t, wgpu::RenderPipeline>& cache,
+			uint64_t key, const wgpu::RenderPipelineDescriptor& desc, const CustomShaderProgram& program);
 		void LogPipelineError(const CustomShaderProgram& program, const std::string& error);
 
 		FUNKE_API wgpu::BlendState MakeBlendState(ShaderBlend blend);

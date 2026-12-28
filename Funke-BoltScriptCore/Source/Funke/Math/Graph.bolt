@@ -36,6 +36,7 @@ public:
         {
             if (t01 <= Keys[i].Position.X)
             {
+                if (t01 == Keys[i].Position.X) return Keys[i].Position.Y;
                 CurveKey a = Keys[i - 1], b = Keys[i];
                 Vector2 p0 = a.Position;
                 Vector2 p1 = Vector2(a.Position.X + a.OutTangent.X, a.Position.Y + a.OutTangent.Y);

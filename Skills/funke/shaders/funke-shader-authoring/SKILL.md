@@ -129,7 +129,7 @@ Game time that should pause with the game must be passed in as a property from a
 ## Errors and hot reload
 
 - Saving a `.wgsl` reloads it within half a second in every view.
-- Errors go to the Console with file and line, and into the material's Inspector. A broken edit keeps the last version that compiled.
+- Errors go to the Log panel with file and line, and into the material's Inspector. A broken edit keeps the last version that compiled.
 - **Magenta** means the shader never compiled, or the material's shader has the wrong target for where it is used (a Mesh3D shader on a sprite).
 - A wrong `fn surface` or `fn vertex` signature is reported against the template with a hint.
 - Check without the editor: `funke validate --project <root>` parses and compiles every `.wgsl` on a headless GPU device and checks every material's shader reference.

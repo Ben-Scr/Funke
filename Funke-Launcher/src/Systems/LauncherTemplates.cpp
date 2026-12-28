@@ -222,7 +222,7 @@ namespace Funke {
 			return;
 		}
 		m_Registry.AddProject(project.Name, project.RootDirectory);
-		m_Registry.Save();
+		SaveRegistry();
 		RefreshProjectsList();
 		OpenProject(LauncherProjectEntry{ project.Name, project.RootDirectory });
 	}

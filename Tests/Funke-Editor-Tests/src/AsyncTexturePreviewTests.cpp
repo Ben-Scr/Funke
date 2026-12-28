@@ -3,6 +3,9 @@
 #endif
 #include <doctest/doctest.h>
 #include "Gui/AsyncTexturePreview.hpp"
+#include "Editor/ProjectFolders.hpp"
+#include "Jobs/JobSystem.hpp"
+#include "Gui/AssetPreview3DCache.hpp"
 #include "Core/Application.hpp"
 #include "Core/UUID.hpp"
 #include "DevTools/RunAutomation.hpp"
@@ -33,6 +36,258 @@ namespace {
 	std::shared_ptr<TexturePreview> Request(const char* path) {
 		return std::make_shared<TexturePreview>(path, Filter::Point, false);
 	}
+}
+
+TEST_CASE("Project folder refresh keeps visible empty folders and orders search results by filename") {
+	namespace fs = std::filesystem;
+	const auto root = fs::temp_directory_path() / ("funke_folders_" + std::to_string(static_cast<uint64_t>(Funke::UUID())));
+	REQUIRE(fs::create_directory(root));
+	struct Cleanup {
+		fs::path Root;
+		~Cleanup() { std::error_code error; fs::remove_all(Root, error); }
+	} cleanup{root};
+	for (const auto* folder : { "A/empty", "B", "C", "D", "E", ".hidden/nested", "bad.corrupt", "ignore.META" })
+		fs::create_directories(root / folder);
+	std::ofstream(root / "A/z.txt") << "z";
+	std::ofstream(root / "B/a.txt") << "a";
+	std::ofstream(root / "B/a.txt.meta") << "{}";
+	std::error_code error;
+	fs::create_directory_symlink(root / "A", root / "link", error);
+	const bool linked = !error;
+	const auto shown = root / "A";
+	const auto stamp = fs::last_write_time(shown);
+	CHECK_FALSE(UIEditor::ProjectFolderNeedsRefresh(shown, stamp, { root / "B" }));
+	CHECK(UIEditor::ProjectFolderNeedsRefresh(shown, stamp, { root / "B", shown }));
+	CHECK(UIEditor::ProjectFolderNeedsRefresh(shown, stamp - 1s, { root / "B" }));
+	if (linked) CHECK(UIEditor::ProjectFolderNeedsRefresh(shown, stamp, { root / "link" }));
+	auto folders = UIEditor::ListProjectFolders(root);
+	std::sort(folders.begin(), folders.end());
+	std::vector<fs::path> expected{root / "A", root / "A/empty", root / "B", root / "C", root / "D", root / "E"};
+	if (linked) expected.push_back(root / "link");
+	CHECK(folders == expected);
+
+	UIEditor::ProjectFolderListing listing;
+	for (const auto* file : { "A/z.txt", "B/a.txt.meta", "B/a.txt", "A/empty", ".hidden", "bad.corrupt" })
+		listing.Add(fs::directory_entry(root / file));
+	listing.Sort();
+	REQUIRE(listing.Entries.size() == 3);
+	CHECK(listing.Entries[0].Folder);
+	CHECK(listing.Entries[0].Name == "empty");
+	CHECK(listing.Entries[1].Name == "a.txt");
+	CHECK(listing.Entries[2].Name == "z.txt");
+	fs::rename(root / "B", root / "Moved");
+	folders = UIEditor::ListProjectFolders(root);
+	CHECK(std::find(folders.begin(), folders.end(), root / "B") == folders.end());
+	CHECK(std::find(folders.begin(), folders.end(), root / "Moved") != folders.end());
+}
+
+TEST_CASE("Project search refreshes changed file types in sparse and dense results") {
+	namespace fs = std::filesystem;
+	const auto root = fs::temp_directory_path() / ("funke_types_" + std::to_string(static_cast<uint64_t>(Funke::UUID())));
+	struct Cleanup {
+		fs::path Root;
+		~Cleanup() { std::error_code error; fs::remove_all(Root, error); }
+	} cleanup{root};
+	for (int count : { 2, 32, 40 }) {
+		const auto dir = root / std::to_string(count);
+		REQUIRE(fs::create_directories(dir / "HitFolder"));
+		for (int i = 1; i < count; ++i) std::ofstream(dir / ("Hit" + std::to_string(i))) << "file";
+		UIEditor::ProjectAssetSearch search;
+		search.Query = "Hit";
+		search.Run(dir);
+		REQUIRE(search.Found.size() == count);
+		fs::rename(dir / "Hit1", dir / "Old");
+		fs::rename(dir / "HitFolder", dir / "Hit1");
+		fs::rename(dir / "Old", dir / "HitFolder");
+		UIEditor::ProjectFolderListing listing;
+		listing.AddSearchResults(search.Found);
+		REQUIRE(listing.Entries.size() == count);
+		for (const auto& entry : listing.Entries)
+			CHECK(entry.Folder == fs::is_directory(dir / entry.Name));
+	}
+}
+
+TEST_CASE("Project search rechecks removed hits and keeps sidecars with their own image") {
+	namespace fs = std::filesystem;
+	const auto root = fs::temp_directory_path() / ("funke_search_" + std::to_string(static_cast<uint64_t>(Funke::UUID())));
+	REQUIRE(fs::create_directory(root));
+	struct Cleanup {
+		fs::path Root;
+		~Cleanup() { std::error_code error; fs::remove_all(Root, error); }
+	} cleanup{root};
+	for (const auto* folder : { "A", "B", ".hidden", "stale.corrupt" }) {
+		fs::create_directory(root / folder);
+		std::ofstream(root / folder / "Hit.png") << "pixels";
+		std::ofstream(root / folder / "Hit.png.meta") << R"({"sprites":[{"name":")" << folder << R"(","rect":[0,0,1,1]}]})";
+	}
+	for (int i = 0; i < 40; ++i) std::ofstream(root / "A" / ("Hit" + std::to_string(i) + ".txt")) << "text";
+
+	UIEditor::ProjectAssetSearch cancelled;
+	cancelled.Cancel = true;
+	cancelled.Run(root);
+	CHECK(cancelled.Found.empty());
+	UIEditor::ProjectAssetSearch search;
+	search.Query = "hIT";
+	search.Run(root);
+	REQUIRE(search.Found.size() == 42);
+	CHECK_FALSE(search.Truncated);
+	REQUIRE(fs::remove(root / "A/Hit5.txt"));
+	UIEditor::ProjectFolderListing listing;
+	listing.AddSearchResults(search.Found);
+	listing.Sort();
+	REQUIRE(listing.Entries.size() == 41);
+	for (const auto& entry : listing.Entries) {
+		CHECK(entry.Name != "Hit5.txt");
+		if (entry.Name != "Hit.png") continue;
+		const auto meta = listing.ReadTexture(Path::ToUtf8(entry.SearchPath), "Hit.png");
+		REQUIRE(meta.Sprites.size() == 1);
+		CHECK(meta.Sprites.front().Name == Path::ToUtf8(entry.SearchPath.parent_path().filename()));
+	}
+	const auto sidecar = root / "A/Hit.png.meta";
+	const auto stamp = fs::last_write_time(sidecar);
+	std::ofstream(sidecar) << R"({"sprites":[{"name":"Changed","rect":[0,0,1,1]}]})";
+	fs::last_write_time(sidecar, stamp);
+	UIEditor::ProjectFolderListing refreshed;
+	refreshed.AddSearchResults(search.Found);
+	const auto meta = refreshed.ReadTexture(Path::ToUtf8(root / "A/Hit.png"), "Hit.png");
+	REQUIRE(meta.Sprites.size() == 1);
+	CHECK(meta.Sprites.front().Name == "Changed");
+}
+
+TEST_CASE("Project search preserves traversal order across worker batches and at the result limit") {
+	namespace fs = std::filesystem;
+	const auto root = fs::temp_directory_path() / ("funke_search_order_" + std::to_string(static_cast<uint64_t>(Funke::UUID())));
+	REQUIRE(fs::create_directory(root));
+	const bool ownPool = !JobSystem::IsInitialized();
+	if (ownPool) JobSystem::Initialize(JobSystemSpec{ 3 });
+	struct Cleanup {
+		fs::path Root;
+		bool OwnPool;
+		~Cleanup() {
+			if (OwnPool) JobSystem::Shutdown();
+			std::error_code error;
+			fs::remove_all(Root, error);
+		}
+	} cleanup{root, ownPool};
+
+	// Choose branches by actual enumeration order. The first 32 have no hits.
+	for (int i = 0; i < 72; ++i) fs::create_directory(root / std::to_string(i));
+	std::vector<fs::path> branches;
+	for (const auto& entry : fs::directory_iterator(root)) branches.push_back(entry.path());
+	REQUIRE(branches.size() == 72);
+	for (int i = 0; i < 1000; ++i)
+		std::ofstream(branches[34 + i % 36] / ("Match" + std::to_string(i))) << i;
+
+	const auto check = [&](bool truncated) {
+		std::vector<fs::path> expected;
+		for (const auto& entry : fs::recursive_directory_iterator(root))
+			if (entry.is_regular_file()) expected.push_back(entry.path());
+		REQUIRE(expected.size() == (truncated ? 1001 : 1000));
+		UIEditor::ProjectAssetSearch search;
+		search.Query = "mAtCh";
+		search.Run(root);
+		REQUIRE(search.Found.size() == 1000);
+		CHECK(search.Truncated == truncated);
+		for (size_t i = 0; i < search.Found.size(); ++i)
+			REQUIRE(search.Found[i].path() == expected[i]);
+	};
+	check(false);
+	std::ofstream(branches.back() / "extraMatch") << "last";
+	check(true);
+}
+
+TEST_CASE("Project grid reuse requires matching names, folder flags, order and full paths") {
+	namespace fs = std::filesystem;
+	const auto root = fs::temp_directory_path() / ("funke_tile_check_" + std::to_string(static_cast<uint64_t>(Funke::UUID())));
+	REQUIRE(fs::create_directory(root));
+	struct Cleanup {
+		fs::path Root;
+		~Cleanup() { std::error_code error; fs::remove_all(Root, error); }
+	} cleanup{root};
+	fs::create_directory(root / "Folder");
+	std::ofstream(root / "note.txt") << "text";
+	std::ofstream(root / "note.txt.meta") << "{}";
+	const auto scan = [&] {
+		UIEditor::ProjectFolderListing listing;
+		for (const auto& entry : fs::directory_iterator(root)) listing.Add(entry);
+		listing.Sort();
+		return listing;
+	};
+	struct Tile { std::string Name, Path; bool Folder; };
+	std::vector<Tile> tiles{ { "Folder", "Assets/Folder", true }, { "note.txt", "Assets/note.txt", false } };
+	const auto listing = scan();
+	REQUIRE(listing.MatchesTiles(tiles, "Assets"));
+	CHECK(listing.Entries[1].DiskPath(root) == Path::ToUtf8(root / "note.txt"));
+	CHECK_FALSE(listing.MatchesTiles(tiles, "Assets/Other"));
+	std::swap(tiles[0], tiles[1]);
+	CHECK_FALSE(listing.MatchesTiles(tiles, "Assets"));
+	std::swap(tiles[0], tiles[1]);
+	tiles[0].Folder = false;
+	CHECK_FALSE(listing.MatchesTiles(tiles, "Assets"));
+	tiles[0].Folder = true;
+	tiles[1].Path = "Assets/else.txt";
+	CHECK_FALSE(listing.MatchesTiles(tiles, "Assets"));
+	tiles[1].Path = "Assets/note.txt";
+	fs::rename(root / "note.txt", root / "renamed.txt");
+	CHECK_FALSE(scan().MatchesTiles(tiles, "Assets"));
+	REQUIRE(fs::remove(root / "renamed.txt"));
+	CHECK_FALSE(scan().MatchesTiles(tiles, "Assets"));
+}
+
+TEST_CASE("Project preview changes retain visual and metadata edits across a watcher batch") {
+	ProjectPreviewChanges changes;
+	for (const auto* ext : { ".wav", ".ogg", ".mp3", ".flac", ".md" }) changes.Include(ext, false);
+	CHECK_FALSE(changes.Visual);
+	CHECK_FALSE(changes.Metadata);
+	changes.Include(".prefab", false);
+	CHECK(changes.HasPrefabChanges());
+	CHECK(changes.AffectsPrefab({ 8, 9 }));
+	CHECK_FALSE(changes.Meshes);
+	CHECK_FALSE(changes.Visual);
+	for (const auto* ext : { ".obj", ".mtl", ".fbx", ".gltf", ".glb", ".bin" }) {
+		ProjectPreviewChanges mesh;
+		mesh.Include(ext, false);
+		CHECK(mesh.Meshes);
+		CHECK_FALSE(mesh.Visual);
+	}
+	changes.Include(".obj", false);
+	changes.Include(".png", false);
+	changes.Include(".wav", false);
+	CHECK(changes.HasPrefabChanges());
+	CHECK(changes.Meshes);
+	CHECK(changes.Visual);
+	CHECK_FALSE(changes.Metadata);
+	changes.Include(".wav", true);
+	changes.Include(".prefab", false);
+	CHECK(changes.Metadata);
+	CHECK(changes.Visual);
+}
+
+TEST_CASE("Project previews track asset IDs across mixed edits and fall back for missing dependencies") {
+	ProjectPreviewChanges changes;
+	changes.Include(".wav", false, 1);
+	changes.Include(".prefab", false, 2);
+	CHECK_FALSE(changes.HasVisualChanges());
+	CHECK(changes.AffectsPrefab({ 4, 3, 2 }));
+	CHECK_FALSE(changes.AffectsPrefab({ 4, 3 }));
+	CHECK(changes.AffectsPrefab({}));
+	changes.Include(".png", false, 5);
+	changes.Include(".material", false, 6);
+	changes.Include(".png", false, 5);
+	CHECK(changes.HasVisualChanges());
+	CHECK_FALSE(changes.Visual);
+	CHECK(changes.VisualAssets.size() == 2);
+	CHECK(changes.Affects({ 4, 5 }));
+	CHECK(changes.Affects({ 6 }));
+	CHECK_FALSE(changes.Affects({ 1, 2, 3 }));
+	CHECK_FALSE(changes.AffectsPrefab({ 5, 6 }));
+	changes.Include(".prefab", false);
+	changes.Include(".prefab", false, 7);
+	CHECK(changes.AffectsPrefab({ 8 }));
+	changes.Include(".png", true, 5);
+	CHECK(changes.Metadata);
+	changes.Include(".shader", false, 9);
+	CHECK(changes.Visual);
 }
 
 TEST_CASE("Texture preview decode runs off the caller thread and preserves RGBA rows") {

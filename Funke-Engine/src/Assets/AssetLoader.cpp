@@ -12,6 +12,13 @@
 #include "Audio/AudioManager.hpp"
 #endif
 #if FUNKE_WITH_RENDER
+#if !FNK_PLATFORM_HAS_THREADS
+#include "Assets/AssetBundle.hpp"
+#include "Graphics/PngDecoder.hpp"
+#include "Serialization/File.hpp"
+#include "Serialization/Path.hpp"
+#include <fstream>
+#endif
 #include "Graphics/TextureManager.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/Text/FontManager.hpp"
@@ -27,6 +34,9 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+#endif
 
 namespace Funke {
 
@@ -43,6 +53,9 @@ namespace Funke {
 		}
 		double g_FrameBudgetMs = 2.0;
 		constexpr size_t k_MaxRequests = 256;
+#if FUNKE_WITH_RENDER && !FNK_PLATFORM_HAS_THREADS
+		constexpr size_t k_TextureReadChunk = 256 * 1024;
+#endif
 
 		struct PreparedAsset {
 			bool Ready = false;
@@ -52,6 +65,11 @@ namespace Funke {
 #endif
 #if FUNKE_WITH_RENDER
 			std::unique_ptr<ImageData> Image;
+#if !FNK_PLATFORM_HAS_THREADS
+			std::unique_ptr<std::ifstream> TextureFile;
+			std::vector<uint8_t> TextureBytes;
+			std::unique_ptr<PngDecodeJob> Png;
+#endif
 			std::shared_ptr<const FontPreparedData> FontData;
 #if FUNKE_WITH_3D
 			std::unique_ptr<MeshAsset> Mesh;
@@ -144,8 +162,23 @@ namespace Funke {
 #endif
 #if FUNKE_WITH_RENDER
 				case AssetKind::Texture:
+#if FNK_PLATFORM_HAS_THREADS
 					prepared.Image = Texture2D::DecodeFileToCpu(work.Path.c_str(), false);
 					prepared.Ready = prepared.Image != nullptr;
+#else
+					if (work.SourceStamp.Size > k_TextureReadChunk && !AssetBundle::ContainsMounted(Path::FromUtf8(work.Path))) {
+						if (work.SourceStamp.Size > static_cast<uintmax_t>(INT32_MAX)) break;
+						prepared.TextureFile = std::make_unique<std::ifstream>(Path::FromUtf8(work.Path), std::ios::binary);
+						if (!*prepared.TextureFile) break;
+						prepared.TextureBytes.reserve(static_cast<size_t>(work.SourceStamp.Size));
+						prepared.Ready = true;
+						break;
+					}
+					prepared.TextureBytes = File::ReadAllBytes(work.Path);
+					prepared.Image = DecodeTextureStep(prepared.TextureBytes, prepared.Png);
+					prepared.Ready = prepared.Image || prepared.Png;
+					if (!prepared.Png) prepared.TextureBytes = std::vector<uint8_t>{};
+#endif
 					break;
 				case AssetKind::Font:
 					prepared.FontData = Font::PrepareFromFile(work.Path, work.FontSize);
@@ -214,6 +247,30 @@ namespace Funke {
 			if (!prepared.Ready) return Publication::Failed;
 #if FUNKE_WITH_RENDER
 			if (work.Kind == AssetKind::Texture) {
+#if !FNK_PLATFORM_HAS_THREADS
+				if (prepared.TextureFile) {
+					const size_t offset = prepared.TextureBytes.size();
+					const size_t size = static_cast<size_t>(work.SourceStamp.Size);
+					const size_t count = std::min(k_TextureReadChunk, size - offset);
+					LoadingScope timing("Assets.TextureRead", budget, count);
+					prepared.TextureBytes.resize(offset + count);
+					if (!prepared.TextureFile->read(reinterpret_cast<char*>(prepared.TextureBytes.data() + offset), count)) {
+						prepared.Error = "Could not read texture: " + work.Path;
+						return Publication::Failed;
+					}
+					if (offset + count == size) prepared.TextureFile.reset();
+					return Publication::Pending;
+				}
+				if (!prepared.TextureBytes.empty()) {
+					LoadingScope timing("Assets.PngStep", budget);
+					prepared.Image = DecodeTextureStep(prepared.TextureBytes, prepared.Png);
+					if (prepared.Png) return Publication::Pending;
+					prepared.TextureBytes = std::vector<uint8_t>{};
+					if (prepared.Image) return Publication::Pending;
+					prepared.Error = "Could not decode texture: " + work.Path;
+					return Publication::Failed;
+				}
+#endif
 				if (!prepared.Image) return Publication::Failed;
 				// Dawn turns every upload on a lost device into a silent no-op; never publish what it left behind.
 				if (WebGPUBackend::IsDeviceLost()) {
@@ -412,6 +469,24 @@ namespace Funke {
 		return std::this_thread::get_id() == g_MainThread && g_RetainedAssets.contains(assetId);
 	}
 
+	bool AssetLoader::HasRetainedAssets() {
+		return std::this_thread::get_id() == g_MainThread && !g_RetainedAssets.empty();
+	}
+
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+	bool AssetLoader::BeginWebPackTrim() {
+		if (!EM_ASM_INT({
+			return Module['funkeBeginPackTrim'] && Module['funkeBeginPackTrim']() ? 1 : 0;
+		})) return false;
+		const auto keep = [](uint64_t id) {
+			EM_ASM({ Module['funkeKeepAsset'](UTF8ToString($0)); }, std::to_string(id).c_str());
+		};
+		for (const auto& work : g_Work) keep(work->AssetId);
+		for (const auto& entry : g_RetainedAssets) keep(entry.first);
+		return true;
+	}
+#endif
+
 	void AssetLoader::SetFrameBudget(double milliseconds) {
 		g_FrameBudgetMs = std::max(0.0, milliseconds);
 	}
@@ -427,31 +502,34 @@ namespace Funke {
 #if FUNKE_WITH_RENDER
 		TextureUploadBatch uploadBatch;
 #endif
-		const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double, std::milli>(std::max(0.0, budgetMs));
+		const auto start = std::chrono::steady_clock::now();
+		const auto deadline = start + std::chrono::duration<double, std::milli>(std::max(0.0, budgetMs));
 		size_t publications = 0;
 #if !FNK_PLATFORM_HAS_THREADS
-		bool decodedInline = false;
+		int inlineDecodes = 0;
 #endif
 		for (auto it = g_Work.begin(); it != g_Work.end();) {
 			const auto& work = *it;
 			Revalidate(work);
-			if (work->Future.valid()) {
-				const auto state = work->Future.wait_for(std::chrono::seconds(0));
 #if FNK_PLATFORM_HAS_THREADS
-				if (state != std::future_status::ready) { ++it; continue; }
-#else
-				// No threads: get() below decodes on this thread. One asset per pump, so frames keep coming in between.
-				if (state == std::future_status::deferred) {
-					if (decodedInline) { ++it; continue; }
-					decodedInline = true;
-				}
-#endif
+			if (work->Future.valid() && work->Future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+				++it; continue;
 			}
+#endif
 			if (!HasObservers(work)) { it = g_Work.erase(it); continue; }
 			if (!work->Future.valid() && !work->Prepared) { ++it; continue; }
 			if (publications >= maxPublications || (publications && std::chrono::steady_clock::now() >= deadline)) {
 				++it; continue;
 			}
+#if !FNK_PLATFORM_HAS_THREADS
+			// A deferred get() cannot yield. Only start another decode if the remaining
+			// budget covers the average cost so far, including publication and release.
+			if (!work->Prepared) {
+				const auto now = std::chrono::steady_clock::now();
+				if (inlineDecodes && now + (now - start) / inlineDecodes >= deadline) { ++it; continue; }
+				++inlineDecodes;
+			}
+#endif
 			try {
 				if (!work->Prepared) work->Prepared = std::make_unique<PreparedAsset>(work->Future.get());
 				if (!Revalidate(work, work->Prepared.get())) { it = g_Work.erase(it); continue; }
@@ -485,12 +563,24 @@ namespace Funke {
 					it = g_Work.erase(it);
 					continue;
 				}
+#if defined(__EMSCRIPTEN__)
+				// Let fetch advance between frames before the decoder opens the file synchronously.
+				const int available = EM_ASM_INT({
+					return Module['funkeRequestAsset'] ? Module['funkeRequestAsset'](UTF8ToString($0)) : 1;
+				}, std::to_string(work->AssetId).c_str());
+				if (available == 0) { ++it; continue; }
+				if (available < 0) {
+					Complete(work, AssetLoadStatus::Failed, "Web asset download failed: " + work->Path);
+					it = g_Work.erase(it);
+					continue;
+				}
+#endif
 #if FNK_PLATFORM_HAS_THREADS
 				if (active >= MaxPreparations()) { ++it; continue; }
 				work->Future = std::async(std::launch::async, [preparation = work.get()] { return Prepare(*preparation); });
 				++active;
 #else
-				// Cooperative: prepared by a later Pump on this thread (see the deferred check above).
+				// Cooperative: get() in a later Pump prepares this asset on the calling thread.
 				work->Future = std::async(std::launch::deferred, [preparation = work.get()] { return Prepare(*preparation); });
 #endif
 			}

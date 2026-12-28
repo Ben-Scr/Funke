@@ -4,6 +4,7 @@
 #include "Commands/PackageBuild.hpp"
 
 #include "Core/EngineModules.hpp"
+#include "Core/UUID.hpp"
 #include "Core/PackageHost.hpp"
 #include "Editor/FunkePackageInstaller.hpp"
 #include "Editor/PackageUpdateTransaction.hpp"
@@ -93,10 +94,21 @@ namespace Funke::Cli {
 
 			const std::string url = GetPackageRegistryUrl();
 			const std::filesystem::path projectRoot = Path::FromUtf8(project.RootDirectory);
-			const std::filesystem::path indexPath = projectRoot / ".funke" / "cli-registry-index.json";
+			// Reserve a private directory so simultaneous lookups cannot read or remove each other's index.
+			const auto directory = projectRoot / ".funke" / ("cli-registry-" + std::to_string(uint64_t(UUID())));
 			std::error_code fsError;
-			// Never plan from an index an earlier run left behind.
-			std::filesystem::remove(indexPath, fsError);
+			std::filesystem::create_directories(directory.parent_path(), fsError);
+			if (fsError || !std::filesystem::create_directory(directory, fsError))
+				return Fail("Could not create a temporary registry directory in " + Path::ToUtf8(directory.parent_path()));
+			const auto indexPath = directory / "index.json";
+			struct IndexCleanup {
+				const std::filesystem::path& Path;
+				~IndexCleanup() {
+					std::error_code ignored;
+					std::filesystem::remove(Path, ignored);
+					std::filesystem::remove(Path.parent_path(), ignored);
+				}
+			} cleanup{ indexPath };
 			Note("Looking up " + name + " in the package registry...");
 			std::vector<std::string> fetch = PackageToolCommand(toolPath, "registry-fetch");
 			fetch.push_back(url);
@@ -110,7 +122,6 @@ namespace Funke::Cli {
 			std::vector<RegistryPackage> registry;
 			std::string parseError;
 			ParseRegistryIndex(File::ReadAllText(Path::ToUtf8(indexPath)), registry, parseError);
-			std::filesystem::remove(indexPath, fsError);
 			if (!parseError.empty()) return Fail("the package registry index is invalid: " + parseError + "\n  registry: " + url);
 			if (!FindRegistryPackage(registry, name)) {
 				std::string message = notLocal + " and not in the package registry (" + std::to_string(registry.size()) + " package(s)).";
@@ -134,10 +145,11 @@ namespace Funke::Cli {
 
 			const std::filesystem::path packagesDir = Path::FromUtf8(project.PackagesDirectory);
 			PackageUpdateTransaction transaction(packagesDir, projectRoot / ".funke" / "package-backup");
-			transaction.CaptureFile(Path::FromUtf8(PackageLock::GetPath(project.RootDirectory)));
-			transaction.CaptureFile(packagesDir / "FunkePackages.props");
-			transaction.CaptureFile(Path::FromUtf8(project.ProjectFilePath));
-			if (!project.CsprojPath.empty()) transaction.CaptureFile(Path::FromUtf8(project.CsprojPath));
+			if (!transaction.CaptureFile(Path::FromUtf8(PackageLock::GetPath(project.RootDirectory)))
+				|| !transaction.CaptureFile(packagesDir / "FunkePackages.props")
+				|| !transaction.CaptureFile(Path::FromUtf8(project.ProjectFilePath))
+				|| !transaction.CaptureFile(Path::FromUtf8(project.CsprojPath)))
+				return Fail("could not back up the project and package references");
 
 			const std::string packagesDirUtf8 = Path::ToUtf8(packagesDir);
 			const RegistryStepsResult steps = RunRegistryInstallSteps(plan.Steps, packagesDir, transaction,
@@ -168,7 +180,7 @@ namespace Funke::Cli {
 			if (!FunkePackageInstaller::UpdateLock(project, steps.LockHints)) {
 				return rollBack("could not write " + PackageLock::GetPath(project.RootDirectory));
 			}
-			FunkePackageInstaller::RegeneratePackageReferences(project);
+			if (!FunkePackageInstaller::RegeneratePackageReferences(project)) return rollBack("could not update package references");
 			transaction.Commit();
 
 			if (Options().Json) {
@@ -495,7 +507,7 @@ namespace Funke::Cli {
 		}
 
 		if (*action == "refresh") {
-			FunkePackageInstaller::RegeneratePackageReferences(*project);
+			if (!FunkePackageInstaller::RegeneratePackageReferences(*project)) return Fail("could not update FunkePackages.props or its project import");
 			Out("Regenerated Packages/FunkePackages.props");
 			return k_ExitOk;
 		}

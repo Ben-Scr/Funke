@@ -1,0 +1,2 @@
+- With 10,501 assets, recovering a new missing ID fell from 37.85 to 13.13 ms on Windows x64 Release with a Ryzen 9 7900X. The initial sync with a snapshot fell from 45.25 to 16.72 ms.
+- With 100 missing texture IDs, the first completed scene frame arrived in 327 instead of 368 ms in the Player with splash disabled and 413 instead of 463 ms in the Editor on Windows x64 Release with a Ryzen 9 7900X and Radeon RX 7800 XT.

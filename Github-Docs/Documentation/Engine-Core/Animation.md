@@ -14,6 +14,8 @@ For flip-book sprite animation, assign a looping clip directly to the Animator a
 
 Create clips and controllers from the Project panel (**Create > Animation > Animation Clip / Animator Controller**), or from the Animation window: select an entity and click **Create Clip...** (or **New Clip...** in the clip selector). A save dialog asks where to put the `.anim`; it opens next to the clip being edited, or in `Assets/`, and only accepts folders inside `Assets/`. The window then adds an Animator if needed and assigns the clip. A second clip on the same Animator creates a controller with one state per clip, saved next to the new clip. **Create Controller...** in the Animator window works the same way for `.animctrl` files.
 
+When you add a clip to an existing controller, the editor first reads the controller from disk. If it cannot read the file, it leaves the controller untouched and stops before writing the clip. If a later write or import fails, the editor reports the error and keeps the previous Animator assignment. Files it already created may remain in the project.
+
 ### Animator fields
 
 | Field | Meaning |
@@ -37,7 +39,7 @@ The Animator runs after the scripts each frame, so parameters a script sets in `
 - **C# script fields:** the public or `[ShowInEditor]` fields of scripts on the animated entities (`float`, `int`, `bool`, `Vector2/3/4`, `Color`). A track binds once the script has its instance, so scripts on children that are enabled later, prefab instances and scripts recreated by a hot reload are animated too. A script added at runtime is picked up as well.
 - **Rotations** use explicit Euler Multi-turn, Shortest Angle or Quaternion interpolation (see below).
 
-Tracks address their entity by a path of child names from the Animator's entity (`"Arm/Hand"`; empty for the Animator's own entity). Renaming, moving or deleting a child breaks the path: the Animator then skips that track and logs one warning, and the Animation window shows the track in the warning color. The editor reports it at the moment of the edit, in the Console and in the answer of `funke editor apply`, with the Animator, the clip and the path. Clips are shared assets that other entities may use with the old name, so the editor does not rewrite them: undo the rename, or change the track's path in the clip.
+Tracks address their entity by a path of child names from the Animator's entity (`"Arm/Hand"`; empty for the Animator's own entity). Renaming, moving or deleting a child breaks the path: the Animator then skips that track and logs one warning, and the Animation window shows the track in the warning color. The editor reports it at the moment of the edit, in the Log panel and in the answer of `funke editor apply`, with the Animator, the clip and the path. Clips are shared assets that other entities may use with the old name, so the editor does not rewrite them: undo the rename, or change the track's path in the clip.
 
 When several siblings share a name, a path through it always means the first one. The Animator, the editor (after the edit that made the path ambiguous) and `funke validate` warn about it; give the siblings different names. `funke validate` also lists paths that lead nowhere. It checks the clips and controllers that scenes and prefabs reference.
 
@@ -58,7 +60,9 @@ When several siblings share a name, a path through it always means the first one
 
 **Curves** shows the curves of the selected tracks, or all of them when no track is selected. Drag keys in time and value. Drag a smooth key's tangent handles to shape it; hold Ctrl to break the two tangents apart. **F** frames everything. The mouse wheel zooms time, Shift+wheel zooms values, and the middle mouse button pans.
 
-**Navigation:** Ctrl+wheel (Cmd+wheel on macOS) zooms the dopesheet, Shift+wheel scrolls in time, a click on the ruler moves the playhead, `,` / `.` step one frame, and Home / End jump to the start / end. Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Shift+Z on macOS) undo and redo clip edits while the window has focus. Every edit is saved to the `.anim` file at once.
+**Navigation:** Ctrl+wheel (Cmd+wheel on macOS) zooms the dopesheet, Shift+wheel scrolls in time, a click on the ruler moves the playhead, `,` / `.` step one frame, and Home / End jump to the start / end. Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Shift+Z on macOS) undo and redo clip edits while the window has focus. When you finish dragging a key or entering a value, the editor saves your changes to the `.anim` file.
+
+Changing or clearing the selection finishes an open clip or controller edit on the asset where it began. Preview changes, recorded keys, undo and redo stay with that asset.
 
 ### Animation events
 
@@ -77,6 +81,8 @@ public class Footsteps : EntityScript
 ```
 
 The method may take no parameter or one `string`, `int`, `float` or `bool`; the Argument text is converted to it. An event whose method no script has logs one warning. Events fire on every loop, and during a crossfade they fire for both clips.
+
+When a loop crosses the clip boundary, events at the clip length run before events at time zero of the next cycle. An update that ends exactly on that boundary delivers both once. The next update excludes the boundary. This also applies to fractional clip lengths such as 0.1 seconds.
 
 ## Animator window
 
@@ -318,6 +324,8 @@ Quaternion mode requires all channels (Euler xyz, quaternion xyzw, or the single
 Old `.anim` files omit `rotationMode` and keep **Euler Multi-turn** for Euler properties. Missing or unknown mode values load with that same default; no asset rewrite or format-version change is required. Skeletal animation and imported glTF clips keep their separate quaternion interpolation and crossfade implementation.
 
 ## File formats
+
+Each loaded clip and controller tracks its own file version. Reading a file in the inspector or writing it directly leaves the next cache refresh pending. A successful reload replaces the cached value once. A failed parse keeps the last usable value and does not count as a reload. The same failed file is retried at most once per second. A changed file can be retried immediately.
 
 Both are JSON with a GUID in their `.meta`, like other assets, and can be written by hand or by tools. `funke validate` checks them: tracks need a component and a property, controller states must point at `.anim` files, transitions at existing states, and conditions at parameters. It also checks that an Animator's `controllerAsset` / `clipAsset` point at the right kind of file.
 

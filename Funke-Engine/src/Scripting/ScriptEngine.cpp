@@ -731,7 +731,7 @@ namespace Funke {
             fields = ScriptHosts::GetDataAssetFields(guid);
             return fields.c_str();
         }
-		if (guid == 0 || !s_Callbacks.GetDataAssetFields) return "[]";
+		if (guid == 0 || !s_Callbacks.GetDataAssetFields) return nullptr;
 		return s_Callbacks.GetDataAssetFields(guid);
 	}
 

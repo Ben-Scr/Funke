@@ -4,6 +4,7 @@
 #include "Scene/SceneDefinition.hpp"
 #include "Assets/AssetLoader.hpp"
 #include "Serialization/Json.hpp"
+#include "Serialization/SceneFileReader.hpp"
 #include "Serialization/SceneSerializer.hpp"
 
 #include <future>
@@ -43,6 +44,17 @@ namespace Funke {
 		std::vector<SceneDefinition::LoadStep> Steps;
 		std::future<PreparedFiles> Worker;
 		PreparedFiles Prepared;
+		struct FilePreparation {
+			SceneFileReader Source;
+			uint64_t PrefabId = 0;
+			std::string PrefabPath;
+			std::shared_ptr<const Json::Value> PrefabRoot;
+			bool Parsed = false;
+			std::vector<size_t> ReferencePath;
+			Json::IncrementalObjectReader::Result Advance(const std::string& path, PreparedFiles& files);
+		};
+		std::unique_ptr<FilePreparation> CurrentFile;
+		bool DiscardBatch();
 		~AsyncSceneLoad() {
 			for (uint64_t request : AssetRequests) AssetLoader::Release(request);
 			for (uint64_t asset : Assets) AssetLoader::ReleaseAsset(asset);

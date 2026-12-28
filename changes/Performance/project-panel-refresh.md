@@ -1,0 +1,1 @@
+- Updating a texture in an existing folder keeps the Project tree intact. The Windows Release refresh callback dropped from 25.22 to 0.58 ms in a 10,000-file project.

@@ -1,0 +1,1 @@
+- The registry now resolves an absolute project path alias once per frame. With different path casing on Windows, 1,000 cached mesh spawns fell from 80.27 to 0.82 ms on a Ryzen 9 7900X.

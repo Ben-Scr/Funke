@@ -2,6 +2,7 @@
 // the engine's property descriptors. Values are read back every
 // frame and the grid is rebuilt only when one changed; edits go through the descriptor's Set.
 #include "PackageInspector.hpp"
+#include "Core/EngineModules.hpp"
 #include "EntityPicker.hpp"
 #include "Preferences.hpp"
 #include "WidgetCanvasProperties.hpp"
@@ -70,6 +71,7 @@
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <unordered_map>
 #include <optional>
 #include <unordered_set>
 
@@ -2618,7 +2620,9 @@ namespace Funke::UIEditor {
 				const auto version = AssetRegistry::GetChangeVersion();
 				// Structs are only recognised once a script reload registered them.
 				const auto generation = SceneManager::GetComponentRegistry().GetGeneration();
-				if (version != m_SourceVersion || generation != m_SourceGeneration) {
+				const auto revision = EditorScriptDiscovery::GetSourceRevision();
+				if (version != m_SourceVersion || generation != m_SourceGeneration || revision != m_SourceRevision) {
+					m_SourceRevision = revision;
 					m_SourceGeneration = generation;
 					m_Sources = ProjectScripts(m_Host.Context().GetPaths().Assets);
 					m_SourceVersion = version;
@@ -3011,11 +3015,28 @@ namespace Funke::UIEditor {
 			static std::vector<EditorScriptDiscovery::ScriptEntry> ProjectScripts(const std::string& assets) {
 				std::vector<EditorScriptDiscovery::ScriptEntry> entries;
 				EditorScriptDiscovery::CollectProjectScriptEntries(entries);
+				if (!EngineModules::IsActive(EngineModule::CSharp)) return entries;
+
+				// Index once so each new declaration only searches its own file.
+				std::unordered_map<std::string, size_t> managed;
+				for (size_t i = 0; i < entries.size(); ++i)
+					if (entries[i].Type == ScriptType::Managed)
+						managed.try_emplace(EditorScriptDiscovery::TypeDisplayName(entries[i].ClassName), i);
+				std::vector<EditorScriptDiscovery::ScriptEntry> declarations;
 				std::error_code error;
 				for (std::filesystem::recursive_directory_iterator it(Path::FromUtf8(assets), std::filesystem::directory_options::skip_permission_denied, error), end;
 					!error && it != end; it.increment(error)) {
 					if (!it->is_regular_file(error) || !EditorScriptDiscovery::IsCSharpScriptExtension(Path::ToUtf8(it->path().extension()))) continue;
-					CollectCSharpFile(it->path(), entries);
+					declarations.clear();
+					CollectCSharpFile(it->path(), declarations);
+					for (auto& declaration : declarations) {
+						const auto [known, added] = managed.try_emplace(declaration.ClassName, entries.size());
+						if (added) entries.push_back(std::move(declaration));
+						else {
+							auto& compiled = entries[known->second];
+							if (compiled.Path.empty() && !compiled.IsPackage()) compiled.Path = declaration.Path;
+						}
+					}
 				}
 				EditorScriptDiscovery::SortScriptEntries(entries);
 				return entries;
@@ -3050,7 +3071,7 @@ namespace Funke::UIEditor {
 					return categories.emplace_back(AddCategory{ name, {} });
 				};
 				for (const char* name : { "General", "Rendering", "Physics", "Audio" }) category(name);
-				const auto sources = ProjectScripts(m_Host.Context().GetPaths().Assets);
+				const auto& sources = ScriptSources();
 				registry.ForEachComponentInfoInRegistrationOrder([&](const ComponentInfo& info) {
 					if (info.category != ComponentCategory::Component || !info.IsModuleActive() || !info.add || !info.has) return;
 					if (info.displayName == "Scripts" || info.displayName == "Name") return;
@@ -3627,7 +3648,7 @@ namespace Funke::UIEditor {
 			// Own the field descriptors as long as the grid holds pointers to them.
 			std::vector<ScriptInspectionProperties> m_ScriptFields;
 			std::vector<EditorScriptDiscovery::ScriptEntry> m_Sources;
-			uint64_t m_SourceVersion = ~0ull, m_SourceGeneration = ~0ull, m_SeenRebuild = 0;
+			uint64_t m_SourceVersion = ~0ull, m_SourceGeneration = ~0ull, m_SourceRevision = 0, m_SeenRebuild = 0;
 			std::optional<SceneSystemsEditCommand::Snapshot> m_SystemBefore;
 			float m_SystemPoll = 0, m_ScriptPoll = 0;
 			Key m_LastSourceKey = 0;

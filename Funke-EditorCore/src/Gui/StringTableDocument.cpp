@@ -1,4 +1,5 @@
 #include <pch.hpp>
+#include "Serialization/Directory.hpp"
 #include "Gui/StringTableDocument.hpp"
 #include "Gui/StringTableIndex.hpp"
 #include "Undo/AssetFileHistory.hpp"
@@ -96,8 +97,7 @@ namespace Funke {
 				if (File::ReadAllText(path) == text) {
 					if (m_New) {
 						std::error_code ec;
-						restored = std::filesystem::remove(m_Path, ec) && !ec;
-						if (restored && registered) AssetRegistry::DeleteCompanionMetadata(path);
+						restored = registered ? Directory::Delete(path) : std::filesystem::remove(m_Path, ec);
 					} else restored = File::WriteAllText(path, m_Baseline);
 				}
 				if (!restored) { change->KeepRecoveryFiles = true; m_Conflict = true; }

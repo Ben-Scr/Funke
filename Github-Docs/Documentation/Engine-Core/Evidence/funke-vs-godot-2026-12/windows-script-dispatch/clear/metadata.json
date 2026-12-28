@@ -1,0 +1,36 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "driver": "d3d12",
+  "warmup": 40,
+  "frames": 180,
+  "repeats": 6,
+  "sha256": {
+    "Funke-Runtime.exe": "fa85fc332ed517f2326751008d95ed0321ece1bcf40a96cc46d13de6e61ddee9",
+    "Funke-Engine.dll": "25e630823ce375356efdcf577f7208bee61eb6f458a229e1b043b2be44307b41",
+    "Funke-ScriptCore.Analyzers.dll": "6d1d6d15dc432acbed8f866cbade6f851b6d4c75439e5a6a35dbcc73a329658c",
+    "Funke-ScriptCore.dll": "6c20b86606be489db9ab94259211671a2ae251cb39984d4f30e245a79dc645bf",
+    "nethost.dll": "0ce05a0b0491b658893d7089accd6eaa2bfa960dab248ceaa7a461087177044d",
+    "SDL3.dll": "89266cee616f89eec59dc71a29c29f633a488a219a540d1b32973aab0de761e6",
+    "Tracy.dll": "24b84a4b01e05eb24718afe08c7aa8b4145dea15fd4fe3c5d7aee08efd6363d6",
+    "godot.exe": "582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb",
+    "godot.pck": "ae45299db602e1cf4d4f47016cd7b7fa59f4d5c59b495c367c7caf1ca5e272b7",
+    "project.json": "5bd40564d61b660ec81c1815770459cc27210dc06a9b3f2e741668776a9f847b",
+    "sprites-1000.json": "07597a29f31bda05494592826bde03310e6d5f7151f61e6f10eecd5c41cebe9a",
+    "sprites-10000.json": "935ef9792c961d599243ea830bd4ac906978c07fcb197fefecb51eb9dde4d70a"
+  },
+  "players": [
+    "baseline",
+    "funke",
+    "godot"
+  ],
+  "baseline_sha256": {
+    "Funke-Runtime.exe": "3d84a770793b5a9d6de80f869ef9c806e96803ae8ccecd1af59b28572785263a",
+    "Funke-Engine.dll": "a5959c1b002e63675ffda6f97efb72e2e73a6bcc1f72a0b7771377de170b63ed",
+    "Funke-ScriptCore.Analyzers.dll": "6d1d6d15dc432acbed8f866cbade6f851b6d4c75439e5a6a35dbcc73a329658c",
+    "Funke-ScriptCore.dll": "6c20b86606be489db9ab94259211671a2ae251cb39984d4f30e245a79dc645bf",
+    "nethost.dll": "0ce05a0b0491b658893d7089accd6eaa2bfa960dab248ceaa7a461087177044d",
+    "SDL3.dll": "89266cee616f89eec59dc71a29c29f633a488a219a540d1b32973aab0de761e6",
+    "Tracy.dll": "24b84a4b01e05eb24718afe08c7aa8b4145dea15fd4fe3c5d7aee08efd6363d6"
+  },
+  "max_start_cpu": 40
+}

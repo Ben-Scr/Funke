@@ -1,0 +1,1 @@
+- Android streams game files from the APK. On a Pixel 9a, extracting a 64 MiB test bundle took 121 instead of 276 ms and peak process RSS fell from 190 to 62 MiB.

@@ -51,6 +51,51 @@ public sealed class DataAssetRuntimeTests : IDisposable
 
     private sealed class OtherAsset : DataAsset { }
 
+    public sealed class ReloadAsset : DataAsset
+    {
+        internal static bool FailConstruction;
+        public ReloadAsset()
+        {
+            if (FailConstruction) throw new InvalidOperationException("Failed to recreate asset");
+        }
+        public int Health = 40;
+    }
+
+    private sealed class UnreadableAsset : DataAsset
+    {
+        public int Broken { get => throw new InvalidOperationException(); set { } }
+    }
+
+    [Fact]
+    public unsafe void FailedDataAssetReadsAreDistinctFromAnEmptyFieldListAndCanRecover()
+    {
+        delegate* unmanaged<byte*, ulong, int> create = &ScriptInstanceManager.CreateDataAssetInstance;
+        delegate* unmanaged<ulong, byte*> fields = &ScriptInstanceManager.GetDataAssetFields;
+        ScriptInstanceManager.SetCoreAssembly(typeof(ReloadAsset).Assembly);
+        try
+        {
+            byte[] name = System.Text.Encoding.UTF8.GetBytes("type:" + typeof(ReloadAsset).FullName + "\0");
+            fixed (byte* type = name)
+            {
+                ReloadAsset.FailConstruction = true;
+                Assert.Equal(0, create(type, k_Guid));
+                Assert.True(fields(k_Guid) == null);
+                ReloadAsset.FailConstruction = false;
+                Assert.Equal(1, create(type, k_Guid));
+                Assert.Contains("Health", Marshal.PtrToStringUTF8((nint)fields(k_Guid)));
+            }
+            s_Instances[k_Guid] = new UnreadableAsset();
+            Assert.True(fields(k_Guid) == null);
+            s_Instances[k_Guid] = new OtherAsset();
+            Assert.Equal("[]", Marshal.PtrToStringUTF8((nint)fields(k_Guid)));
+        }
+        finally
+        {
+            ReloadAsset.FailConstruction = false;
+            ScriptInstanceManager.SetCoreAssembly(typeof(EntityScript).Assembly);
+        }
+    }
+
     [Fact]
     public void LoadedLookupPreservesSharedInstanceWithoutNativeReentryOrValidation()
     {

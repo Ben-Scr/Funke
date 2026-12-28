@@ -117,6 +117,8 @@ Key points:
 
 ## Writing C++ code: the entry point
 
+When using the desktop player's ImGui context, check `PackageImGuiBridge::HasContext()` before accessing it. The player clears the published context on SDL or WebGPU initialization failure and after the last UI user releases it. Acquire the current context again after a restart.
+
 Every C++ package needs an **entry point** — a function Funke calls when it loads your package. Without it, the package won't be recognized.
 
 ```cpp
@@ -323,6 +325,7 @@ android = {
 
   This writes `Android/maven.lock.json`. Rerun it whenever the `maven` list changes; without a matching lock the build resolves the libraries again and warns. Downloads are cached per user, so only the first build needs internet access.
 - **`manifest`** is a normal `AndroidManifest.xml`: activities, services, providers, `<meta-data>`, permissions and `<queries>` are merged into the game's, like the libraries' own manifests. `${applicationId}` is the game's application ID; every other `${name}` comes from the Android build profile option of that name, or from `placeholders` when the profile does not set it (Release builds warn about that, so a sample key never ships unnoticed).
+- Supply placeholder values as plain text. The builder escapes XML characters in both profile options and package defaults. A `tools:node="remove"` directive applies only under its own parent. `tools:node="removeAll"` matches every child of that element type under that parent, including named entries from later libraries.
 - **Calling the Java code from C#:** a Java class exposes `public static String method(String)` methods, C# calls them with `AndroidBridge.Call(className, method, argument)`, and Java answers asynchronously with `dev.funke.player.FunkeBridge.send(channel, message)`, received by `AndroidBridge.Subscribe(channel, handler)` on the main thread. Strings are typically JSON. `FunkeBridge.getActivity()` returns the game's activity; SDK calls that touch views belong on its UI thread. See [Platform Packages](../Editor/Platform-Packages.md#ads-and-other-java-libraries-from-packages).
 
 `Funke.Ads` in the package registry is a complete example: a C# API, a Java plugin, AdMob and UMP from Maven, and a manifest entry filled from the build option `admobAppId`.

@@ -258,6 +258,8 @@ namespace Funke {
 			if (result.front() == '.') result.erase(result.begin());
 			else result.pop_back();
 		}
+		// Only an explicitly empty profile may select the player's main saves.
+		if (result.empty() && !name.empty()) return "Test";
 		return result;
 	}
 
@@ -658,12 +660,9 @@ namespace Funke {
 
 	bool FunkeProject::Validate(const std::string& rootDir) {
 		std::error_code error;
-		const bool projectFileExists = std::filesystem::exists(
-			Path::FromUtf8(Path::Combine(rootDir, "project.json")), error);
-		if (error || !projectFileExists) return false;
-		const bool assetsExist = std::filesystem::exists(
-			Path::FromUtf8(Path::Combine(rootDir, "Assets")), error);
-		return !error && assetsExist;
+		const auto root = Path::FromUtf8(rootDir);
+		return std::filesystem::is_regular_file(root / "project.json", error)
+			&& std::filesystem::is_directory(root / "Assets", error);
 	}
 
 	std::string FunkeProject::MakeApplicationIdentifier(std::string_view company, std::string_view name) {

@@ -35,12 +35,19 @@ namespace Funke::ExpressionEvaluator {
 				return p >= end;
 			}
 
+			// A later operation such as raising to zero can hide a non-finite intermediate.
+			double Checked(double value) {
+				if (std::isfinite(value)) return value;
+				ok = false;
+				return 0.0;
+			}
+
 			double ParseExpr() {
 				double value = ParseTerm();
-				for (;;) {
+				while (ok) {
 					const char c = Peek();
-					if (c == '+') { ++p; value += ParseTerm(); }
-					else if (c == '-') { ++p; value -= ParseTerm(); }
+					if (c == '+') { ++p; value = Checked(value + ParseTerm()); }
+					else if (c == '-') { ++p; value = Checked(value - ParseTerm()); }
 					else break;
 				}
 				return value;
@@ -48,12 +55,15 @@ namespace Funke::ExpressionEvaluator {
 
 			double ParseTerm() {
 				double value = ParseUnary();
-				for (;;) {
+				while (ok) {
 					const char c = Peek();
-					if (c == '*') { ++p; value *= ParseUnary(); }
-					else if (c == '/') { ++p; value /= ParseUnary(); }
-					else if (c == '%') { ++p; value = std::fmod(value, ParseUnary()); }
-					else break;
+					if (c != '*' && c != '/' && c != '%') break;
+					++p;
+					const double rhs = ParseUnary();
+					if (!ok || (c != '*' && rhs == 0.0)) { ok = false; return 0.0; }
+					if (c == '*') value = Checked(value * rhs);
+					else if (c == '/') value = Checked(value / rhs);
+					else value = Checked(std::fmod(value, rhs));
 				}
 				return value;
 			}
@@ -69,7 +79,7 @@ namespace Funke::ExpressionEvaluator {
 				const double base = ParsePrimary();
 				if (Peek() == '^') {
 					++p;
-					return std::pow(base, ParseUnary());
+					return Checked(std::pow(base, ParseUnary()));
 				}
 				return base;
 			}
@@ -87,7 +97,7 @@ namespace Funke::ExpressionEvaluator {
 				const double value = std::strtod(p, &numEnd);
 				if (numEnd == p) { ok = false; return 0.0; }
 				p = numEnd;
-				return value;
+				return Checked(value);
 			}
 		};
 

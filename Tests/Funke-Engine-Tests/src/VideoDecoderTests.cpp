@@ -9,6 +9,10 @@
 #include "Core/Application.hpp"
 #include "DevTools/RunAutomation.hpp"
 #include "Graphics/TextureManager.hpp"
+#include "Graphics/Framebuffer.hpp"
+#include "Graphics/Renderer2D.hpp"
+#include "Components/General/Transform2DComponent.hpp"
+#include <glm/ext/matrix_clip_space.hpp>
 #include "Scene/BuiltInComponentRegistration.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
@@ -188,6 +192,63 @@ namespace {
 			REQUIRE(system);
 			auto owner = scene->CreateEntity("Video");
 			auto& image = owner.AddComponent<ImageComponent>();
+			// A silent H.264 fixture, five frames of red then five blue at 10 fps.
+			const auto path = std::filesystem::path(FixturePath()).parent_path() / "seek-colors.mp4";
+			const auto probe = VideoPlayers::Open(path.string());
+			REQUIRE(VideoPlayers::IsValid(probe));
+			{
+				Renderer2D renderer;
+				renderer.Initialize();
+				struct Cleanup { Renderer2D& Value; ~Cleanup() { Value.Shutdown(); } } cleanup{ renderer };
+				renderer.SetPostProcessingEnabled(false);
+				Framebuffer target(64, 64);
+				auto view = Scene::CreateDetachedScene("Seek readback");
+				auto quad = view->CreateEmptyEntity();
+				quad.AddComponent<Transform2DComponent>(Vec2(0, 0), Vec2(2, 2));
+				quad.AddComponent<SpriteRendererComponent>().TextureHandle =
+					TextureManager::GetRuntimeTextureHandle(VideoPlayers::GetTexture(probe));
+				auto expectPicture = [&](bool blue) {
+					CHECK_FALSE(VideoPlayers::HasFrame(probe));
+					for (int i = 0; i < 20; ++i) {
+						std::this_thread::sleep_for(std::chrono::milliseconds(2));
+						VideoPlayers::Update(0, false);
+					}
+					CHECK_FALSE(VideoPlayers::HasFrame(probe));
+					for (int i = 0; i < 500 && !VideoPlayers::HasFrame(probe); ++i) {
+						VideoPlayers::Update(0);
+						std::this_thread::sleep_for(std::chrono::milliseconds(2));
+					}
+					REQUIRE(VideoPlayers::HasFrame(probe));
+					RenderApi::BindFramebuffer(target);
+					RenderApi::SetViewport(0, 0, 64, 64);
+					RenderApi::SetClearColor(Color::Black());
+					RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+					renderer.RenderSceneWithVP(*view, glm::orthoRH_ZO(-1.f, 1.f, -1.f, 1.f, -1.f, 1.f),
+						AABB({ -1, -1 }, { 1, 1 }));
+					std::vector<uint8_t> pixels;
+					const bool read = target.ReadPixelsRGBA8(pixels);
+					RenderApi::BindDefaultFramebuffer();
+					REQUIRE(read);
+					REQUIRE(pixels.size() == 64 * 64 * 4);
+					const auto* center = pixels.data() + (32 * 64 + 32) * 4;
+					CHECK(center[blue ? 2 : 0] > 200);
+					CHECK(center[blue ? 0 : 2] < 60);
+				};
+				expectPicture(false);
+				VideoPlayers::Pause(probe);
+				VideoPlayers::Seek(probe, 0.65f);
+				expectPicture(true);
+				VideoPlayers::Seek(probe, 0.1f);
+				VideoPlayers::Seek(probe, 0.7f);
+				VideoPlayers::Seek(probe, 0.15f);
+				expectPicture(false);
+				VideoPlayers::Seek(probe, 0.95f);
+				expectPicture(true);
+				VideoPlayers::Stop(probe);
+				expectPicture(false);
+				CHECK_FALSE(VideoPlayers::IsPlaying(probe));
+			}
+			VideoPlayers::Close(probe);
 			const auto original = image.TextureHandle;
 			auto screen = scene->CreateEntity("Screen");
 			auto& sprite = screen.AddComponent<SpriteRendererComponent>();

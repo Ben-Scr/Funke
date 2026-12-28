@@ -62,7 +62,7 @@ With **C#** off:
 - The .NET runtime never starts, in the editor, in the runtime and in exported games. The editor does not compile or watch C# sources and writes no C# IntelliSense files.
 - Exports carry no `Funke-ScriptCore` files, no bundled `dotnet` folder, no `nethost.dll` on Windows and no .NET notices. macOS exports keep `libnethost.dylib`, which the engine library links.
 - Android and iOS exports link no Mono backend and carry no Mono runtime, framework assemblies or AOT images. Android, iOS and Web builds also compile the engine without the host of a language that is off. Web exports already leave Mono out when a game has no C# assemblies. The iOS path has not yet been built on a Mac or run on an iPhone, so its size and memory savings are not measured.
-- **Create > C# Scripting** is hidden in the Asset Browser.
+- **Create > C# Scripting** is hidden in the Project panel.
 - C# cannot be switched off while an installed package has a C# layer; the message names the package. Installing such a package switches C# on.
 
 With **Bolt** off:
@@ -121,7 +121,7 @@ Desktop source exports select a reduced runtime when possible. Android, iOS and 
 
 New reduced runtime IDs use the `v2-` prefix and canonical order `2d`, `3d`, `physics2d`, `physics3d`; examples are `v2-2d`, `v2-2d-physics2d`, `v2-2d-3d-physics3d` and `v2-nomodules`. All four modules use `full`. Old SDK IDs `2d`, `3d` and `nomodules` remain readable metadata, but are not selected as replacements for new configurations. In particular, old `2d`/`3d` binaries contain physics.
 
-Installed SDKs only offer variants whose payloads are declared and present. Current packaging provides full runtimes by default. Missing reduced variants may fall back to the full runtime. Native scripts and native engine packages also use the full runtime because their binaries were linked against it. The exporter explicitly reports this fallback, which leaves disabled backends compiled into the binary. Use `funke build --exact-modules` to require an exact selection; incompatible fallback fails with an explanation. Build JSON includes `runtimeVariant` and `fullRuntimeFallback`.
+Installed SDKs only offer variants whose payloads are declared and present. Linux CI adds `v2-2d-notextshaping` and `v2-2d-physics2d-notextshaping` for Release. Missing variants may fall back to the full runtime. Native scripts and native engine packages also use the full runtime because their binaries were linked against it. The exporter reports this fallback, which leaves disabled backends compiled into the binary. Use `funke build --exact-modules` to reject that fallback. Build JSON includes `runtimeVariant` and `fullRuntimeFallback`.
 
 The managed `NativeBindings` field order and signatures remain unchanged. Native script ABI version 7 reflects the added scene-extension callback; rebuild native script binaries. Package engine fingerprints remain required. A full-runtime fallback makes no backend-size or simulation-speed claim.
 

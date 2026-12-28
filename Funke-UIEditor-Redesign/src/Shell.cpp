@@ -428,12 +428,14 @@ namespace Funke::UIEditor {
 				std::error_code ec;
 				if (m_Windows.empty() && !std::filesystem::exists(path, ec)) return;
 				std::filesystem::create_directories(path.parent_path(), ec);
-				std::ofstream out(path);
+				std::ostringstream out;
 				for (const auto& [key, window] : m_Windows) if (auto* native = UI::GetWindow(*window->Doc)) {
 					const auto pos = native->GetPosition(), size = native->GetSize();
 					out << std::quoted(key) << ' ' << pos.x << ' ' << pos.y << ' ' << size.x << ' ' << size.y
 						<< ' ' << native->IsMaximized() << '\n';
 				}
+				if (ec || !File::WriteAllText(Path::ToUtf8(path), out.str()))
+					FNK_CORE_WARN_TAG("UIEditor", "Could not save window positions");
 			}
 
 			void RestorePanelWindows() {
@@ -2765,14 +2767,9 @@ namespace Funke::UIEditor {
 				if (layout == m_SavedLayout || m_EditorContext->GetPaths().Root.empty()) return;
 				std::error_code error;
 				std::filesystem::create_directories(LayoutFile().parent_path(), error);
-				const std::filesystem::path temp = LayoutFile().string() + ".tmp";
-				{
-					std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-					file << layout << '\n';
-					if (!file) return;
-				}
-				std::filesystem::rename(temp, LayoutFile(), error);
-				if (!error) m_SavedLayout = layout;
+				if (!error && File::WriteAllText(Path::ToUtf8(LayoutFile()), layout + "\n"))
+					m_SavedLayout = layout;
+				else FNK_CORE_WARN_TAG("UIEditor", "Could not save workspace layout");
 			}
 
 			// Older workspaces and presets could omit any panel. Keep existing splits and floating windows.

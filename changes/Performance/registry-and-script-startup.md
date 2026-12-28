@@ -1,0 +1,2 @@
+- Opening a project with 10,000 script headers reached its first completed frame in 473 ms instead of 708 ms in the Editor and 335 ms instead of 378 ms in the Player on Windows x64 Release with a Ryzen 9 7900X and Radeon RX 7800 XT.
+- Looking up a missing asset immediately after registry invalidation took 37.60 ms instead of 89.93 ms with 10,501 assets on Windows x64 Release with a Ryzen 9 7900X.

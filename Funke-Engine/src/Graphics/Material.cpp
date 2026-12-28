@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Graphics/Material.hpp"
 #include "Components/Graphics/MaterialInstanceValuesComponent.hpp"
 
@@ -18,7 +19,6 @@
 #include "Serialization/File.hpp"
 #include "Serialization/FileStamp.hpp"
 
-#include <charconv>
 #include <cstring>
 #include <chrono>
 #include <unordered_map>
@@ -67,12 +67,7 @@ namespace Funke {
 
 		// GUIDs travel as decimal strings: JSON doubles cannot hold 64 bits, and build pruning finds digit runs.
 		uint64_t ReadGuid(const Json::Value* v) {
-			if (!v) return 0;
-			if (v->IsNumber()) return v->AsUInt64Or(0);
-			const std::string text = v->AsStringOr();
-			uint64_t guid = 0;
-			const auto result = std::from_chars(text.data(), text.data() + text.size(), guid);
-			return result.ec == std::errc() ? guid : 0;
+			return v ? Json::ReadId(*v).value_or(0) : 0;
 		}
 
 		// Self-describing so a material loads without its shader: number = float, array = vecN, {r,g,b,a} = color,
@@ -388,15 +383,22 @@ namespace Funke {
 	}
 
 	size_t MaterialLibrary::ReloadChangedFromDisk() {
+		return ReloadChangedFromDisk(nullptr);
+	}
+
+	size_t MaterialLibrary::ReloadChangedFromDisk(std::vector<uint64_t>* changed) {
 		size_t reloaded = 0;
 		for (auto& [guid, entry] : Entries()) {
 			if (entry.Path.empty() || FileStamp::Read(entry.Path) == entry.Stamp) continue;
-			if (LoadEntry(guid, entry)) ++reloaded;
+			if (LoadEntry(guid, entry)) {
+				if (changed) changed->push_back(guid);
+				++reloaded;
+			}
 		}
 		return reloaded;
 	}
 
-	void MaterialLibrary::CollectTextureReferences(const Scene& scene, const std::function<void(uint64_t)>& emit, bool enabledOnly) {
+	void MaterialLibrary::CollectMaterialReferences(const Scene& scene, const std::function<void(uint64_t)>& emit, bool enabledOnly) {
 		if (!emit) return;
 		std::unordered_set<uint64_t> materials;
 		const auto& registry = scene.GetRegistry();
@@ -426,9 +428,14 @@ namespace Funke {
 		for (auto [entity, effects] : registry.view<const PostProcessing2DComponent>().each()) {
 			materials.insert(effects.CustomEffects.begin(), effects.CustomEffects.end());
 		}
-		for (uint64_t guid : materials) {
+		for (uint64_t guid : materials) if (guid) emit(guid);
+	}
+
+	void MaterialLibrary::CollectTextureReferences(const Scene& scene, const std::function<void(uint64_t)>& emit, bool enabledOnly) {
+		if (!emit) return;
+		CollectMaterialReferences(scene, [&](uint64_t guid) {
 			const Material* material = Get(guid);
-			if (!material) continue;
+			if (!material) return;
 			if (material->BaseColorTexture != 0) emit(material->BaseColorTexture);
 			if (material->NormalTexture != 0) emit(material->NormalTexture);
 			if (material->MetallicRoughnessTexture != 0) emit(material->MetallicRoughnessTexture);
@@ -437,7 +444,7 @@ namespace Funke {
 			for (const auto& [name, property] : material->Properties) {
 				if (property.Type == ShaderPropertyType::Texture && property.Texture != 0) emit(property.Texture);
 			}
-		}
+		}, enabledOnly);
 	}
 
 

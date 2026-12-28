@@ -200,6 +200,13 @@ public class TextUtilityTests
         }
     }
 
+    [Fact]
+    public void ToColoredString_AcceptsColorsWithAndWithoutHash()
+    {
+        Assert.Equal("<color=#FF8000>hot</color>", TextUtils.ToColoredString("hot", "FF8000"));
+        Assert.Equal("<color=#FF8000>hot</color>", TextUtils.ToColoredString("hot", new Color(1f, 128 / 255f, 0f).ToHex()));
+    }
+
     private sealed class SinglePassEnumerable(object[] values) : IEnumerable
     {
         private bool _enumerated;

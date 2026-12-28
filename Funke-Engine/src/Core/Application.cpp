@@ -11,6 +11,9 @@
 #include "Graphics/GLInitSpecifications.hpp"
 #include "Graphics/RenderApi.hpp"
 #include "Graphics/ComputeShader.hpp"
+#if defined(FNK_PLATFORM_WEB) && FUNKE_WITH_RENDER
+#include "Graphics/CustomShaderLibrary.hpp"
+#endif
 #include "Graphics/RenderStatistics.hpp"
 #include "Graphics/IRenderer.hpp"
 #include "Physics/IPhysicsEngine.hpp"
@@ -1014,6 +1017,13 @@ namespace Funke {
 		m_HasInitialized = true;
 		m_HasInitializedOnce = true;
 
+		// Startup scripts can dispatch compute immediately, before the first draw.
+#if defined(FNK_PLATFORM_WEB) && FUNKE_WITH_RENDER
+		if (m_Configuration.EnableScenes && CustomShaderLibrary::BeginWebValidation()) {
+			m_DeferredStartupScenes = true;
+			return;
+		}
+#endif
 		if (m_SplashLayerActive) {
 			m_DeferredStartupScenes = true;
 			FNK_INFO_TAG("Application", "Startup scene load deferred behind splash.");
@@ -1028,6 +1038,9 @@ namespace Funke {
 
 	void Application::TickDeferredStartupScenes() {
 		if (!m_DeferredStartupScenes) return;
+#if defined(FNK_PLATFORM_WEB) && FUNKE_WITH_RENDER
+		if (CustomShaderLibrary::WebValidationPending()) return;
+#endif
 		// Two triggers: legacy runtime splash loads once it detaches
 		// (m_SplashLayerActive flips false); editor/launcher splash opts in via
 		// RequestStartupLoad() so the load runs behind the still-visible splash.

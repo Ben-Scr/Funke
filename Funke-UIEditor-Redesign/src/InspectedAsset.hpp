@@ -93,7 +93,7 @@ namespace Funke::UIEditor {
 			} else if (Kind == AssetKind::Material) {
 				MaterialLibrary::Invalidate(Id);
 				if (const auto* material = MaterialLibrary::Get(Id)) {
-					Fields.push_back(MaterialShaderFields::MakeShaderRef(Id));
+					Fields.push_back(MaterialShaderFields::MakeShaderRef(Id, WriteFailed));
 					if (!material->Shader) {
 						auto standard = MaterialProperties(Id, [this] { WriteFailed = true; });
 						Fields.insert(Fields.end(), standard.begin(), standard.end());
@@ -104,7 +104,7 @@ namespace Funke::UIEditor {
 							for (const auto& property : description->Properties) {
 								if (property.Type == ShaderPropertyType::StorageTexture || property.Type == ShaderPropertyType::StorageBuffer) {
 									Detail += " | " + property.Name + " (script only)";
-								} else Fields.push_back(MaterialShaderFields::MakeField(Id, property));
+								} else Fields.push_back(MaterialShaderFields::MakeField(Id, WriteFailed, property));
 							}
 							PropertyDescriptor reset;
 							reset.Name = "__ResetShaderProperties";
@@ -127,7 +127,7 @@ namespace Funke::UIEditor {
 				else Detail = "Could not read the material. Check the file for JSON errors.";
 			} else if (Kind == AssetKind::DataAsset) {
 				DataAssetManager::ReloadChangedFromDisk();
-				Fields = GetDataAssetProperties(Id);
+				Fields = GetDataAssetProperties(Id, WriteFailed);
 				Detail = DataAssetManager::GetTypeName(Id);
 				if (Detail.empty()) Detail = "Type unavailable. Check script compilation.";
 			} else if (Kind == AssetKind::AnimationClip) {

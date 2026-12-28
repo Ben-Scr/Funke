@@ -20,7 +20,29 @@ The [November contract inventory](Verified-Contracts-2026-11.md) records individ
 
 | Workload | Measurements and method |
 | --- | --- |
+| 3D body queries, asset lookups, CLI validation, project panel and cooperative texture loading | [Windows Release measurements and run data](../Engine-Core/Loading-and-Tools-Measurements-2026-12.md) |
+| Android payload installation, Web pack retention and audio cleanup | [Pixel 9a, Chrome and Windows Release measurements](../Engine-Core/Platform-Loading-Measurements-2026-12.md) |
+| Cold and warm startup, missing texture references and spawning 3D prefabs | [Windows Release measurements and run data](../Engine-Core/Startup-and-Prefab-Measurements-2026-12.md) |
+| Registry recovery and script discovery at startup | [Catalog timings, first frames and scan counts](../Engine-Core/Registry-and-Script-Startup-2026-12.md) |
+| Registry folder scans, snapshots and CPU affinity | [Paired recovery and scene startup measurements](../Engine-Core/Registry-Scan-and-Snapshot-2026-12.md) |
+| Registry recovery with 10,000 files in one directory | [Scan costs, Player startup and the first accepted keypress](../Engine-Core/Flat-Registry-Scans-2026-12.md) |
+| 2D compound group edits | [Moving, scaling, joining and splitting collider groups](../Engine-Core/Compound-Physics-2026-12.md) |
+| 2D collider ownership and spinning bodies | [Mass, geometry restoration and physics controls](../Engine-Core/Compound-Ownership-2026-12.md) |
+| Project panel refresh | [Folder scans, texture metadata and large tile lists](../Engine-Core/Project-Folder-Refresh-2026-12.md) |
+| Project search and file notifications | [Result lists, folder changes and periodic checks](../Engine-Core/Project-Search-Refresh-2026-12.md) |
+| Project search across many folders | [Parallel searches, full refresh and tile reuse](../Engine-Core/Project-Panel-Search-and-Listings-2026-12.md) |
+| Startup with many small sprites | [D3D12 texture allocations and first scene frames](../Engine-Core/Scene-Texture-Startup-2026-12.md) |
+| Threadless prefab preload and failure cleanup | [Chrome callback intervals and Windows scene manager timings](../Engine-Core/Threadless-Prefabs-2026-12.md) |
+| One entity with 25,000 script records | [JSON and binary reads, reference collection and cleanup](../Engine-Core/Nested-Scene-Data-2026-12.md) |
+| Async scene slices, Add Component and ZIP export | [Windows Release measurements and run data](../Engine-Core/Sliced-Loading-and-Tools-2026-12.md) |
+| Jolt capacity, Box2D transforms, registry recovery and script FindAll | [Windows Release measurements and run data](../Engine-Core/Physics-and-Asset-Queries-2026-12.md) |
+| Threadless scene preparation and Project panel preview jobs | [Windows Release measurements and run data](../Engine-Core/Scene-Preparation-and-Editor-Previews-2026-12.md) |
+| PNG decoding, prefab preview dependencies and Player texture creation | [Native and WebAssembly measurements and run data](../Engine-Core/Texture-Decoding-and-Preview-Dependencies-2026-12.md) |
+| Threadless texture loading and cancellation | [Loader calls, WebAssembly decode intervals and run data](../Engine-Core/Texture-Loader-Slices-2026-12.md) |
+| Large JSON and binary scenes | [Preloading, cancellation and WebAssembly parser timings](../Engine-Core/Single-Scene-Preparation-2026-12.md) |
+| Project panel texture, material and nested prefab edits | [Preview jobs, timing controls and raw measurements](../Engine-Core/Project-Preview-Dependencies-2026-12.md) |
 | Compare benchmark runs | [FunkeBench result format](Benchmark-Results.md), [November verification](Performance-Verification-2026-11.md), [remaining performance checks](Performance-Remaining-2026-11.md) |
+| Compare Funke and Godot | [Baseline scenes](../Engine-Core/Funke-vs-Godot-2026-12.md), [C#, collisions, animation, lighting and city scenes](../Engine-Core/Funke-vs-Godot-Workloads-2026-12.md), [Windows 3D optimization](../Engine-Core/Windows-3D-Comparison-2026-12.md), [small Windows scenes and C# transforms](../Engine-Core/Windows-Small-Scenes-2026-12.md), [Windows script dispatch](../Engine-Core/Windows-Script-Dispatch-2026-12.md) |
 | macOS on Apple Silicon | [MacBook Pro, Apple M5 Pro reference values](../Engine-Core/Mac-M5-Pro-Measurements.md) |
 | ECS and scheduling | [Entity movement](../Engine-Core/Entity-Movement-Measurements.md), [structural changes](../Engine-Core/Entity-Structural-Measurements.md), [parallel work](../Engine-Core/Parallel-Work-Measurements.md) |
 | Renderer submission | [Sprite submission](../Engine-Core/Sprite-Submission-Measurements.md), [material batching](../Engine-Core/Material-Batching-Measurements.md), [remaining bottlenecks](../Engine-Core/Remaining-Bottleneck-Measurements.md) |

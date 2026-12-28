@@ -1,0 +1,1 @@
+- Scene and prefab reads share a recovery scan for missing assets. Resolving 100 distinct missing references against 10,000 assets took 55 ms instead of 5.30 seconds on Windows Release.

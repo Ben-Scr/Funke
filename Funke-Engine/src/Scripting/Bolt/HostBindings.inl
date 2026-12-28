@@ -261,9 +261,9 @@
 
 		template<auto Member>
 		constexpr BoltHostFunction SlotBinding = ApiCall<Member>;
-#if FUNKE_WITH_2D
 		template<bool Set>
 		uint64_t WorldPosition(uint64_t id, uint64_t bits) noexcept {
+#if FUNKE_WITH_2D
 			if (!s_Frame || !id) return 0;
 			try {
 				Scene* scene = GetCurrentExecutionScene();
@@ -284,10 +284,14 @@
 				const Vec2 position = ScriptTransform2D::GetCurrentWorld(*scene, entity, *transform).Position;
 				return Pack(position.x, position.y);
 			} catch (...) { return 0; }
+#else
+			(void)id;
+			(void)bits;
+			return 0;
+#endif
 		}
 		template<> constexpr BoltHostFunction SlotBinding<&NativeBindings::Transform2D_GetPosition> = WorldPosition<false>;
 		template<> constexpr BoltHostFunction SlotBinding<&NativeBindings::Transform2D_SetPosition> = WorldPosition<true>;
-#endif
 		enum class SpriteField { PixelsPerUnit, FlipX, FlipY };
 		template<SpriteField Field, bool Write>
 		uint64_t SpriteValue(uint64_t id, uint64_t bits) noexcept {

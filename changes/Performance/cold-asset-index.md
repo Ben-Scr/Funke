@@ -1,0 +1,1 @@
+- On a Ryzen 9 7900X, opening a project with 10,501 assets without a registry snapshot fell from 861 to 569 ms in the Player and 935 to 688 ms in the Editor.

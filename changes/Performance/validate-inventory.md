@@ -1,0 +1,1 @@
+- `funke validate` reuses a sorted file list across checks. Validating 5,000 additional assets took 608 ms instead of 972 ms on Windows Release.

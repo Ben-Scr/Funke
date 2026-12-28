@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
+using System.Text.RegularExpressions;
 
 namespace Funke.ScriptCompiler;
 
@@ -23,6 +25,8 @@ sealed class ProjectEvaluation
     public required IReadOnlyList<string> CscArguments { get; init; }
     public required IReadOnlyList<(string Source, string Destination)> CopyLocal { get; init; }
     public required Dictionary<string, DateTime> ProjectFiles { get; init; }
+    public required Dictionary<string, string?>? Imports { get; init; }
+    public required Dictionary<string, bool> ImportConditions { get; init; }
     public required HashSet<string> SourceFiles { get; init; }
     public string BuildDiagnostics { get; init; } = "";
 
@@ -31,6 +35,7 @@ sealed class ProjectEvaluation
         string projectDirectory = Path.GetDirectoryName(projectPath)!;
         // Snapshot before MSBuild runs so an edit made during evaluation still marks it stale.
         var projectFiles = SnapshotProjectFiles(projectDirectory);
+        var imports = SnapshotImports(projectPath, out var conditions);
         var sourceFiles = DiscoverSourceFiles(projectDirectory);
 
         var start = new ProcessStartInfo(request.Dotnet)
@@ -112,6 +117,8 @@ sealed class ProjectEvaluation
             CscArguments = cscArguments,
             CopyLocal = copyLocal,
             ProjectFiles = projectFiles,
+            Imports = imports,
+            ImportConditions = conditions,
             SourceFiles = sourceFiles,
             BuildDiagnostics = fullBuild ? output[..output.IndexOf('{')] + stderr.Result : "",
         };
@@ -119,6 +126,7 @@ sealed class ProjectEvaluation
 
     public string? FindStaleReason(IReadOnlyList<string>? changedPaths = null)
     {
+        if (!ImportsCurrent(Imports, ImportConditions)) return $"{ProjectFilesChanged}: MSBuild imports";
         var current = SnapshotProjectFiles(ProjectDirectory);
         foreach (var (path, stamp) in current)
         {
@@ -155,7 +163,8 @@ sealed class ProjectEvaluation
     public ProjectEvaluation? WithCurrentSourceFiles()
     {
         bool assetsOnly = false;
-        foreach (string projectFile in ProjectFiles.Keys)
+        if (Imports == null) return null;
+        foreach (string projectFile in ProjectFiles.Keys.Union(Imports.Where(p => p.Value != null).Select(p => p.Key), ProjectFiles.Comparer))
         {
             string text;
             try { text = File.ReadAllText(projectFile); }
@@ -202,6 +211,8 @@ sealed class ProjectEvaluation
             CscArguments = arguments,
             CopyLocal = CopyLocal,
             ProjectFiles = ProjectFiles,
+            Imports = Imports,
+            ImportConditions = ImportConditions,
             SourceFiles = current,
         };
     }
@@ -246,6 +257,86 @@ sealed class ProjectEvaluation
         if (!target.Exists) return true;
         var origin = new FileInfo(source);
         return origin.Exists && (origin.LastWriteTimeUtc != target.LastWriteTimeUtc || origin.Length != target.Length);
+    }
+
+    // Restoring a project from a checkout can preserve both its length and its timestamp.
+    static string? ImportStamp(string path)
+    {
+        if (!File.Exists(path)) return null;
+        using var file = File.OpenRead(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+    }
+
+    public static bool ImportsCurrent(Dictionary<string, string?>? imports, Dictionary<string, bool>? conditions)
+    {
+        if (imports == null || conditions == null) return false;
+        try
+        {
+            return imports.All(p => ImportStamp(p.Key) == p.Value)
+                && conditions.All(p => Path.Exists(p.Key) == p.Value);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    // MSBuildAllProjects can omit explicit imports. Track literal paths, including missing
+    // conditional inputs, and reevaluate when only MSBuild can resolve an expression.
+    static Dictionary<string, string?>? SnapshotImports(string projectPath, out Dictionary<string, bool> conditions)
+    {
+        var imports = new Dictionary<string, string?>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        conditions = new(imports.Comparer);
+        var pending = new Stack<string>();
+        pending.Push(projectPath);
+        var projectDirectory = Path.GetDirectoryName(projectPath)!;
+        foreach (string name in new[] { "Directory.Build.props", "Directory.Build.targets" })
+        {
+            for (var dir = new DirectoryInfo(projectDirectory); dir != null; dir = dir.Parent)
+            {
+                string path = Path.Combine(dir.FullName, name);
+                pending.Push(path);
+                if (File.Exists(path)) break;
+            }
+        }
+        try
+        {
+            while (pending.TryPop(out string? path))
+            {
+                if (imports.ContainsKey(path)) continue;
+                if ((imports[path] = ImportStamp(path)) == null) continue;
+                string directory = Path.GetDirectoryName(path)!;
+                string? Resolve(string value)
+                {
+                    string target = value
+                        .Replace("$(MSBuildThisFileDirectory)", directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                        .Replace("$(MSBuildProjectDirectory)", projectDirectory, StringComparison.OrdinalIgnoreCase);
+                    if (target.Length == 0 || target.IndexOfAny(['$', '@', '%', '*', '?', ';']) >= 0) return null;
+                    return Path.GetFullPath(target.Replace('\\', Path.DirectorySeparatorChar), directory);
+                }
+                foreach (var element in XDocument.Load(path).Descendants())
+                {
+                    bool import = element.Name.LocalName == "Import";
+                    if (import)
+                    {
+                        if (element.Attribute("Sdk") != null || element.Attribute("Project") is not { } attribute
+                            || Resolve(attribute.Value) is not { } targetPath) return null;
+                        pending.Push(targetPath);
+                    }
+                    // A marker may change a property or item without changing the import graph.
+                    if (element.Attribute("Condition") is not { } condition) continue;
+                    if (!import && element.Name.LocalName != "ImportGroup"
+                        && !condition.Value.Contains("Exists", StringComparison.OrdinalIgnoreCase)
+                        && !condition.Value.Contains("$([", StringComparison.Ordinal)) continue;
+                    var match = Regex.Match(condition.Value, """^\s*!?\s*Exists\s*\(\s*(['"])([^'"]+)\1\s*\)\s*$""",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                    if (!match.Success || Resolve(match.Groups[2].Value) is not { } marker) return null;
+                    conditions.TryAdd(marker, Path.Exists(marker));
+                }
+            }
+            return imports;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException or ArgumentException)
+        {
+            return null;
+        }
     }
 
     static Dictionary<string, DateTime> SnapshotProjectFiles(string projectDirectory)

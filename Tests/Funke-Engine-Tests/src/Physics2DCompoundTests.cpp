@@ -80,6 +80,164 @@ namespace {
 	}
 }
 
+TEST_CASE("A group edit commits compound mass and inertia before the next physics step")
+{
+	CompoundPhysicsApplication app([](Scene& scene) {
+		Entity owner = MakeOwner(scene, true);
+		auto& body = owner.GetComponent<Rigidbody2DComponent>();
+		body.SetGravityScale(0.0f);
+		Entity group = MakeChild(scene, owner, "Group", { 0, 0 });
+		Entity box = MakeChild(scene, group, "Box", { 2, 0 });
+		box.AddComponent<BoxCollider2DComponent>().SetDensity(2.0f);
+		MakeChild(scene, group, "Circle", { 0, 3 }).AddComponent<CircleCollider2DComponent>();
+		MakeChild(scene, group, "Polygon", { -2, 0 }).AddComponent<PolygonCollider2DComponent>();
+		PhysicsSystem2D physics;
+		for (int i = 0; i < 120; ++i) physics.FixedUpdate(k_Step);
+		REQUIRE_FALSE(body.IsAwake());
+		const float before = body.GetMass();
+		group.GetComponent<Transform2DComponent>().SetScale({ 2.0f, 2.0f });
+		CompoundColliders2D::Refresh(scene);
+		CHECK_FALSE(body.IsAwake());
+		CHECK(body.GetMass() > before);
+		const auto verifyMass = [&] {
+			const auto mass = body.GetMass();
+			const auto inertia = body.GetInertia();
+			const auto center = body.GetLocalCenterOfMass();
+			const bool pinned = body.IsMassOverridden();
+			body.ResetMass();
+			if (pinned) body.SetMass(mass);
+			CHECK(body.GetMass() == mass);
+			CHECK(body.GetInertia() == inertia);
+			CHECK(body.GetLocalCenterOfMass().x == center.x);
+			CHECK(body.GetLocalCenterOfMass().y == center.y);
+		};
+		verifyMass();
+		body.SetMass(7.0f);
+		group.GetComponent<Transform2DComponent>().SetPosition({ 1, 3 });
+		CompoundColliders2D::Refresh(scene);
+		CHECK(body.GetMass() == 7.0f);
+		verifyMass();
+
+		body.SetAngularVelocity(2.0f);
+		const auto center = body.GetWorldCenterOfMass();
+		const auto velocity = body.GetVelocity();
+		group.GetComponent<Transform2DComponent>().SetPosition({ 3, 5 });
+		CompoundColliders2D::Refresh(scene);
+		const auto shift = body.GetWorldCenterOfMass() - center;
+		CHECK(body.GetVelocity().x == doctest::Approx(velocity.x - 2.0f * shift.y));
+		CHECK(body.GetVelocity().y == doctest::Approx(velocity.y + 2.0f * shift.x));
+	});
+	CHECK(app.Run() == 0);
+}
+
+TEST_CASE("Moving a compound group transfers child densities and restores immediate shape edits")
+{
+	CompoundPhysicsApplication app([](Scene& scene) {
+		Entity first = MakeOwner(scene, true);
+		Entity second = MakeOwner(scene, true, { 10, 0 });
+		Entity group = MakeChild(scene, first, "Group", { 0, 0 });
+		Entity right = MakeChild(scene, group, "Right", { 2, 0 });
+		right.AddComponent<BoxCollider2DComponent>().SetDensity(3.0f);
+		MakeChild(scene, group, "Left", { -2, 0 }).AddComponent<BoxCollider2DComponent>();
+		auto& a = first.GetComponent<Rigidbody2DComponent>();
+		auto& b = second.GetComponent<Rigidbody2DComponent>();
+		REQUIRE(a.GetMass() == doctest::Approx(5.0f));
+		group.SetParent(second);
+		CompoundColliders2D::Refresh(scene);
+		CHECK(a.GetMass() == doctest::Approx(1.0f));
+		CHECK(b.GetMass() == doctest::Approx(5.0f));
+		CHECK(b.GetLocalCenterOfMass().x == doctest::Approx(0.8f));
+		auto& box = right.GetComponent<BoxCollider2DComponent>();
+		CHECK(SameBody(box, b));
+		box.SetScale({ 2, 1 }, scene);
+		CHECK(b.GetMass() == doctest::Approx(8.0f));
+		b.SetCompoundChildren(false);
+		CompoundColliders2D::Refresh(scene);
+		CHECK(b.GetMass() == doctest::Approx(1.0f));
+		CHECK_FALSE(box.IsCompoundPart());
+		b.SetCompoundChildren(true);
+		CompoundColliders2D::Refresh(scene);
+		CHECK(b.GetMass() == doctest::Approx(8.0f));
+		CHECK(SameBody(box, b));
+	});
+	CHECK(app.Run() == 0);
+}
+
+TEST_CASE("Compound ownership changes preserve the order of mass overrides and density edits") {
+	CompoundPhysicsApplication app([](Scene& scene) {
+		Entity owner = MakeOwner(scene, false);
+		auto& body = owner.GetComponent<Rigidbody2DComponent>();
+		body.SetMass(7.0f);
+		Entity child = MakeChild(scene, owner, "Box", { 3, 0 });
+		auto& box = child.AddComponent<BoxCollider2DComponent>();
+		box.SetScale({ 2, 1 }, scene);
+		box.SetCenter({ 1, 0 }, scene);
+
+		// Compare a batched attachment with the immediate path for this same shape.
+		for (float density : { 1.0f, 4.0f }) {
+			box.SetDensity(density);
+			body.SetCompoundChildren(true);
+			CompoundColliders2D::Rehome(scene, child.GetHandle());
+			REQUIRE(SameBody(box, body));
+			const auto mass = body.GetMass();
+			const auto inertia = body.GetInertia();
+			const auto center = body.GetLocalCenterOfMass();
+
+			body.SetCompoundChildren(false);
+			CompoundColliders2D::Refresh(scene);
+			CHECK(body.GetMass() == 7.0f);
+			CHECK_FALSE(box.IsCompoundPart());
+			body.SetCompoundChildren(true);
+			CompoundColliders2D::Refresh(scene);
+			REQUIRE(SameBody(box, body));
+			CHECK(body.IsMassOverridden());
+			CHECK(body.GetMass() == mass);
+			CHECK(body.GetInertia() == inertia);
+			CHECK(body.GetLocalCenterOfMass().x == center.x);
+			CHECK(body.GetLocalCenterOfMass().y == center.y);
+			CHECK(box.GetDensity() == density);
+			const auto hit = Physics2D::Raycast({ 4, 5 }, { 0, -1 }, 10);
+			REQUIRE(hit.has_value());
+			CHECK(hit->collider == child.GetHandle());
+			CHECK(hit->point.y == doctest::Approx(0.5f));
+
+			body.SetCompoundChildren(false);
+			CompoundColliders2D::Refresh(scene);
+		}
+	});
+	CHECK(app.Run() == 0);
+}
+
+TEST_CASE("Attaching a sensor to a spinning compound owner preserves its geometry and updates velocity") {
+	CompoundPhysicsApplication app([](Scene& scene) {
+		Entity owner = MakeOwner(scene, false);
+		auto& body = owner.GetComponent<Rigidbody2DComponent>();
+		Entity child = MakeChild(scene, owner, "Sensor", { 2, 0 });
+		auto& circle = child.AddComponent<CircleCollider2DComponent>();
+		circle.SetRadius(1.25f, scene);
+		circle.SetCenter({ 1, 0 }, scene);
+		circle.SetFriction(0.75f);
+		circle.SetDensity(2);
+		circle.SetSensor(true, scene);
+		body.SetAngularVelocity(2.5f);
+		const auto before = body.GetWorldCenterOfMass();
+		body.SetCompoundChildren(true);
+		CompoundColliders2D::Refresh(scene);
+		REQUIRE(SameBody(circle, body));
+		CHECK(circle.IsSensor());
+		CHECK(circle.GetRadius() == doctest::Approx(1.25f));
+		CHECK(circle.GetFriction() == doctest::Approx(0.75f));
+		CHECK(circle.GetDensity() == 2);
+		const float partMass = k_Pi * 1.25f * 1.25f * 2;
+		CHECK(body.GetMass() == doctest::Approx(1 + partMass));
+		CHECK(body.GetLocalCenterOfMass().x == doctest::Approx(3 * partMass / (1 + partMass)));
+		const auto shift = body.GetWorldCenterOfMass() - before;
+		CHECK(body.GetVelocity().y == doctest::Approx(2.5f * shift.x));
+		CHECK(body.GetAngularVelocity() == doctest::Approx(2.5f));
+	});
+	CHECK(app.Run() == 0);
+}
+
 TEST_CASE("Compound Children puts child colliders on the owner's body with their pose, mass and sensor")
 {
 	CompoundPhysicsApplication app([](Scene& scene) {

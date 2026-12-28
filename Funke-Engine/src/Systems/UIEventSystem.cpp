@@ -308,6 +308,12 @@ namespace Funke {
 		if (registry.any_of<SliderComponent, ScrollbarComponent, CircularSliderComponent, ScrollRectComponent, InputFieldComponent>(pressed)) {
 			return false;
 		}
+		// The handle of a scrollbar or slider takes the press itself and still belongs to the widget that drags it.
+		const auto* hierarchy = registry.try_get<HierarchyComponent>(pressed);
+		if (hierarchy && registry.valid(hierarchy->Parent)
+			&& registry.any_of<SliderComponent, ScrollbarComponent, CircularSliderComponent>(hierarchy->Parent)) {
+			return false;
+		}
 		return IsDescendantOf(registry, pressed, scrollRect);
 	}
 

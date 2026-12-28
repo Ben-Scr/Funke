@@ -16,7 +16,10 @@ public:
     Vector4Int(Vector2Int v, int z, int w) { X = v.X; Y = v.Y; Z = z; W = w; }
     Vector2Int XY => Vector2Int(X, Y);
     Vector3Int XYZ => Vector3Int(X, Y, Z);
-    float Length() { return Mathf.Sqrt(LengthSquared()); }
+    private static double Magnitude(double x, double y, double z, double w) {
+        return Math.Sqrt<double>(x * x + y * y + z * z + w * w);
+    }
+    float Length() { return (float)Magnitude(X, Y, Z, W); }
     int LengthSquared() { return X * X + Y * Y + Z * Z + W * W; }
     void Clamp(Vector4Int min, Vector4Int max) {
         X = Mathf.FkClampDouble(X, min.X, max.X);

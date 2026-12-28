@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 90;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 91;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -115,8 +115,8 @@ namespace Funke {
 		void        (*NameComponent_SetName)(uint64_t entityID, const char* name);
 
 		// ── Transform2D ──────────────────────────────────────────────
-		void  (*Transform2D_GetPosition)(uint64_t entityID, float* outX, float* outY);
-		void  (*Transform2D_SetPosition)(uint64_t entityID, float x, float y);
+		int   (*Transform2D_GetPosition)(uint64_t entityID, float* outX, float* outY);
+		int   (*Transform2D_SetPosition)(uint64_t entityID, float x, float y);
 		float (*Transform2D_GetRotation)(uint64_t entityID);
 		void  (*Transform2D_SetRotation)(uint64_t entityID, float rotation);
 		void  (*Transform2D_GetScale)(uint64_t entityID, float* outX, float* outY);

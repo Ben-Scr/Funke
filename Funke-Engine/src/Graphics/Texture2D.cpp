@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Graphics/Texture2D.hpp"
+#include "Graphics/SceneTextureBatch.hpp"
 
 #include "Core/Log.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
@@ -33,6 +34,44 @@
 
 namespace Funke {
 
+	thread_local SceneTextureBatch* SceneTextureBatch::Current = nullptr;
+
+	struct SceneTextureBatch::Storage {
+		struct Page {
+			wgpu::Texture Texture;
+			uint32_t Seen = 0;
+			uint32_t Next = 0;
+		};
+		wgpu::Device Device;
+		std::unordered_map<uint32_t, Page> Pages;
+
+		wgpu::Texture Allocate(const wgpu::Device& device, wgpu::TextureDescriptor desc, uint32_t& layer) {
+			if (Device.Get() != device.Get()) {
+				Pages.clear();
+				Device = device;
+			}
+			const uint32_t key = desc.size.width << 16 | desc.size.height;
+			if (Pages.size() >= 16 && !Pages.contains(key)) return device.CreateTexture(&desc);
+			auto& page = Pages[key];
+			// Leave rare sizes alone. Eight RGBA8 layers at 32 x 32 with full
+			// mip chains fit within 43 KiB of pixel data, even for a partial page.
+			if (++page.Seen <= 3) return device.CreateTexture(&desc);
+			constexpr uint32_t layers = 8;
+			if (!page.Texture) {
+				desc.size.depthOrArrayLayers = layers;
+				page.Texture = device.CreateTexture(&desc);
+				if (!page.Texture) return nullptr;
+				page.Next = 0;
+			}
+			layer = page.Next++;
+			if (page.Next == layers) return std::move(page.Texture);
+			return page.Texture;
+		}
+	};
+
+	SceneTextureBatch::SceneTextureBatch() : m_Previous(Current) { Current = this; }
+	SceneTextureBatch::~SceneTextureBatch() { Current = m_Previous; }
+
 	namespace {
 		// ── Pool ────────────────────────────────────────────────────────────
 		struct GpuTexture {
@@ -43,6 +82,7 @@ namespace Funke {
 			uint32_t          Width  = 0;
 			uint32_t          Height = 0;
 			uint32_t          MipLevelCount = 1;
+			uint32_t          ArrayLayer = 0;
 			Filter            CachedFilter = Filter::Point;
 			Wrap              CachedWrapU  = Wrap::Clamp;
 			Wrap              CachedWrapV  = Wrap::Clamp;
@@ -239,7 +279,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		}
 
 		// Queue ordering places mip generation after the uploads to level zero.
-		bool GenerateMipChain(const wgpu::Texture& texture, wgpu::TextureFormat format, uint32_t mipLevelCount) {
+		bool GenerateMipChain(const wgpu::Texture& texture, wgpu::TextureFormat format, uint32_t mipLevelCount, uint32_t layer) {
 			if (!texture || mipLevelCount <= 1 || RenderApi::IsHeadless()) return true;
 			wgpu::RenderPipeline pipeline = GetMipPipeline(format);
 			if (!pipeline) return false;
@@ -264,7 +304,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 			levelDesc.format          = format;
 			levelDesc.dimension       = wgpu::TextureViewDimension::e2D;
 			levelDesc.mipLevelCount   = 1;
-			levelDesc.baseArrayLayer  = 0;
+			levelDesc.baseArrayLayer  = layer;
 			levelDesc.arrayLayerCount = 1;
 			levelDesc.aspect          = wgpu::TextureAspect::All;
 
@@ -606,7 +646,16 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		texDesc.sampleCount     = 1;
 		texDesc.viewFormatCount = 0;
 
-		wgpu::Texture texture = device.CreateTexture(&texDesc);
+		uint32_t layer = 0;
+		wgpu::Texture texture;
+		// D3D12 allocation dominates tiny scene textures. Each layer has its own
+		// 2D view and mip chain. Runtime textures and larger images stay separate.
+		auto* batch = SceneTextureBatch::Current;
+		if (batch && w <= 32 && h <= 32 && mipLevelCount > 1 && RenderApi::GetGraphicsApi() == GraphicsApi::Direct3D12) {
+			if (!batch->m_Storage) batch->m_Storage = std::make_unique<SceneTextureBatch::Storage>();
+			texture = batch->m_Storage->Allocate(device, texDesc, layer);
+		}
+		else texture = device.CreateTexture(&texDesc);
 		if (!texture) {
 			FNK_CORE_WARN_TAG("Texture2D", "wgpu::Device::CreateTexture failed: {}", sourcePath);
 			return false;
@@ -615,7 +664,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		wgpu::TexelCopyTextureInfo dst{};
 		dst.texture  = texture;
 		dst.mipLevel = 0;
-		dst.origin   = { 0, 0, 0 };
+		dst.origin   = { 0, 0, layer };
 		dst.aspect   = wgpu::TextureAspect::All;
 
 		wgpu::TexelCopyBufferLayout layout{};
@@ -628,7 +677,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		WebGPUBackend::WriteTexture(dst, image.Pixels, byteCount, layout, writeSize);
 		FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
 
-		if (!GenerateMipChain(texture, format, mipLevelCount)) {
+		if (!GenerateMipChain(texture, format, mipLevelCount, layer)) {
 			FNK_CORE_WARN_TAG("Texture2D", "Mip generation failed, sampling level 0 only: {}", sourcePath);
 			mipLevelCount = 1;  // the view below hides the never-written levels
 		}
@@ -637,6 +686,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		viewDesc.format          = format;
 		viewDesc.dimension       = wgpu::TextureViewDimension::e2D;
 		viewDesc.mipLevelCount   = mipLevelCount;
+		viewDesc.baseArrayLayer  = layer;
 		viewDesc.arrayLayerCount = 1;
 		viewDesc.aspect          = wgpu::TextureAspect::All;
 		wgpu::TextureView view = texture.CreateView(&viewDesc);
@@ -647,6 +697,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		slot.Width        = static_cast<uint32_t>(w);
 		slot.Height       = static_cast<uint32_t>(h);
 		slot.MipLevelCount = mipLevelCount;
+		slot.ArrayLayer = layer;
 		slot.CachedFilter = m_Filter;
 		slot.CachedWrapU  = m_WrapU;
 		slot.CachedWrapV  = m_WrapV;
@@ -679,7 +730,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		if (!slot || !slot->Texture) return false;
 		wgpu::TexelCopyTextureInfo dst{};
 		dst.texture = slot->Texture;
-		dst.origin = { 0, static_cast<uint32_t>(firstRow), 0 };
+		dst.origin = { 0, static_cast<uint32_t>(firstRow), slot->ArrayLayer };
 		wgpu::TexelCopyBufferLayout layout{};
 		layout.bytesPerRow = static_cast<uint32_t>(rowBytes);
 		layout.rowsPerImage = static_cast<uint32_t>(rowCount);
@@ -698,7 +749,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 			|| WebGPUBackend::IsDeviceLost()) return false;
 		if (!m_UploadNeedsFinish) return true;
 		auto* slot = TryLookup(m_Tex);
-		if (!slot || !GenerateMipChain(slot->Texture, slot->Texture.GetFormat(), slot->MipLevelCount)) return false;
+		if (!slot || !GenerateMipChain(slot->Texture, slot->Texture.GetFormat(), slot->MipLevelCount, slot->ArrayLayer)) return false;
 		m_UploadNeedsFinish = false;
 		return true;
 	}
@@ -801,7 +852,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		wgpu::TexelCopyTextureInfo dst{};
 		dst.texture  = slot->Texture;
 		dst.mipLevel = 0;
-		dst.origin   = { 0, 0, 0 };
+		dst.origin   = { 0, 0, slot->ArrayLayer };
 		dst.aspect   = wgpu::TextureAspect::All;
 
 		wgpu::TexelCopyBufferLayout layout{};
@@ -813,7 +864,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		WebGPUBackend::WriteTexture(dst, rgba, byteCount, layout, writeSize);
 		FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
 		if (slot->MipLevelCount > 1) {
-			GenerateMipChain(slot->Texture, slot->Texture.GetFormat(), slot->MipLevelCount);
+			GenerateMipChain(slot->Texture, slot->Texture.GetFormat(), slot->MipLevelCount, slot->ArrayLayer);
 		}
 		return true;
 	}
@@ -867,19 +918,22 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		return DecodeFileToCpu(m_SourcePath.c_str(), m_FlippedY);
 	}
 
-	static std::unique_ptr<ImageData> DecodeTextureFile(const char* path, bool flipVertical,
-		size_t maxPixels, int previewLimit, int* sourceWidth, int* sourceHeight) {
-		if (path == nullptr || *path == '\0') return nullptr;
-
+	static std::unique_ptr<ImageData> DecodeTextureBytes(std::span<const uint8_t> bytes, bool flipVertical,
+		size_t maxPixels, int previewLimit, int* sourceWidth, int* sourceHeight,
+		std::unique_ptr<PngDecodeJob>* deferred = nullptr, bool fallback = false) {
 		int w = 0, h = 0, n = 0;
-		const auto bytes = File::ReadAllBytes(path);
 		if (bytes.empty() || bytes.size() > static_cast<size_t>(std::numeric_limits<int>::max())) return nullptr;
 		if (!stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &n)
 			|| !Texture2D::IsDecodeSizeAllowed(w, h, maxPixels)) return nullptr;
 		const int expectedWidth = w;
 		const int expectedHeight = h;
 		const bool preview = previewLimit > 0 && std::max(w, h) > previewLimit;
-		if (std::vector<unsigned char> rgba; DecodePngFast(bytes, flipVertical && !preview, rgba, w, h)) {
+		if (deferred && size_t(w) * h >= PngDecodeJob::MinPixels) {
+			*deferred = PngDecodeJob::Start(bytes, w, h);
+			if (*deferred) return nullptr;
+			fallback = true;
+		}
+		if (std::vector<unsigned char> rgba; !fallback && DecodePngFast(bytes, flipVertical && !preview, rgba, w, h)) {
 			if (w != expectedWidth || h != expectedHeight) return nullptr;
 			if (sourceWidth) *sourceWidth = w;
 			if (sourceHeight) *sourceHeight = h;
@@ -910,16 +964,28 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		return image;
 	}
 
+	std::unique_ptr<ImageData> DecodeTextureStep(std::span<const uint8_t> bytes, std::unique_ptr<PngDecodeJob>& job) {
+		if (!job) return DecodeTextureBytes(bytes, false, Texture2D::k_MaxDecodedPixels, 0, nullptr, nullptr, &job);
+		if (!job->Step()) return {};
+		auto finished = std::move(job);
+		if (finished->Pixels.empty()) {
+			finished.reset();
+			return DecodeTextureBytes(bytes, false, Texture2D::k_MaxDecodedPixels, 0, nullptr, nullptr, nullptr, true);
+		}
+		return std::make_unique<ImageData>(finished->Width, finished->Height, std::move(finished->Pixels));
+	}
+
 	std::unique_ptr<ImageData> Texture2D::DecodeFileToCpu(const char* path,
 		bool flipVertical, size_t maxPixels)
 	{
-		return DecodeTextureFile(path, flipVertical, maxPixels, 0, nullptr, nullptr);
+		if (!path || !*path) return nullptr;
+		return DecodeTextureBytes(File::ReadAllBytes(path), flipVertical, maxPixels, 0, nullptr, nullptr);
 	}
 
 	std::unique_ptr<ImageData> ImageProcessing::LoadTexturePreview(const char* path, int maxDimension,
 		bool flipVertical, int* sourceWidth, int* sourceHeight) {
-		if (maxDimension <= 0) return nullptr;
-		return DecodeTextureFile(path, flipVertical, Texture2D::k_MaxDecodedPixels, maxDimension, sourceWidth, sourceHeight);
+		if (maxDimension <= 0 || !path || !*path) return nullptr;
+		return DecodeTextureBytes(File::ReadAllBytes(path), flipVertical, Texture2D::k_MaxDecodedPixels, maxDimension, sourceWidth, sourceHeight);
 	}
 
 }  // namespace Funke

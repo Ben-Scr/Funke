@@ -46,7 +46,7 @@ public sealed class Pagination
     /// <summary>How many pages; follows TotalItems and PageSize when TotalItems is set.</summary>
     public int PageCount
     {
-        get => totalItems >= 0 ? Math.Max(1, (totalItems + pageSize - 1) / pageSize) : pageCount;
+        get => totalItems < 0 ? pageCount : 1 + Math.Max(0, totalItems - 1) / pageSize;
         set { pageCount = Math.Max(1, value); totalItems = -1; page = Math.Min(page, PageCount - 1); Changed?.Invoke(); }
     }
     /// <summary>How many items there are in all, or -1 when only the page count is known.</summary>
@@ -61,7 +61,15 @@ public sealed class Pagination
         set { pageSize = Math.Max(1, value); page = Math.Min(page, PageCount - 1); Changed?.Invoke(); }
     }
     /// <summary>The first item of the current page and one past its last, when TotalItems is set.</summary>
-    public (int Start, int End) Range => (page * pageSize, totalItems < 0 ? (page + 1) * pageSize : Math.Min(totalItems, (page + 1) * pageSize));
+    public (int Start, int End) Range
+    {
+        get
+        {
+            long start = (long)page * pageSize;
+            int limit = totalItems < 0 ? int.MaxValue : totalItems;
+            return ((int)Math.Min(start, limit), (int)Math.Min(start + pageSize, limit));
+        }
+    }
     /// <summary>Page sizes to choose from; empty hides the choice.</summary>
     public List<int> PageSizes { get; } = [];
     /// <summary>Pages shown on each side of the current one.</summary>
@@ -111,7 +119,7 @@ public sealed class Pagination
             return items;
         }
         int lo = Math.Max(Math.Min(current - siblings, count - boundary - 2 * siblings - 2), boundary + 1);
-        int hi = Math.Min(Math.Max(current + siblings, boundary + 2 * siblings + 1), count - boundary - 2);
+        int hi = (int)Math.Min(Math.Max((long)current + siblings, boundary + 2 * siblings + 1), count - boundary - 2);
         for (int i = 0; i < boundary; ++i) items.Add(i);
         items.Add(lo > boundary + 1 ? -1 : boundary);
         for (int i = lo; i <= hi; ++i) if (items[^1] != i) items.Add(i);
@@ -226,11 +234,11 @@ public sealed class Pagination
         {
             int index = (int)e.Value;
             var sizes = ShownSizes();
-            if (index < 0 || index >= sizes.Count || sizes[index] == pageSize) return true;
+            if (index < 0 || index >= sizes.Count || sizes[index] <= 0 || sizes[index] == pageSize) return true;
             // The first item on screen stays on screen.
-            int firstItem = page * pageSize;
+            long firstItem = (long)page * pageSize;
             pageSize = sizes[index];
-            int next = Math.Clamp(firstItem / pageSize, 0, PageCount - 1);
+            int next = (int)Math.Min(firstItem / pageSize, PageCount - 1);
             PageSizeChanged?.Invoke(pageSize);
             if (next != page) { page = next; PageChanged?.Invoke(page); }
             Changed?.Invoke();

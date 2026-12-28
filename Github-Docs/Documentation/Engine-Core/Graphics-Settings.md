@@ -2,6 +2,8 @@
 
 Graphics settings trade image quality for speed: render scale, post-processing, particles, shadows, lights, ambient occlusion, indirect light, texture quality, anisotropic filtering, anti-aliasing and the update rate of distant animations. A project sets its defaults in **Project Settings → Graphics**; a game changes them at runtime through `RenderSettings`, for example from its own options menu.
 
+For browser exports, see [Web rendering support and limits](Web-Rendering.md) for tested effects, required camera settings and readback limits.
+
 ## Where the defaults live
 
 The editor writes the settings to the `graphics` object in `project.json`. Keys you leave out use their default, so older projects keep working.

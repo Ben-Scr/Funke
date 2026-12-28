@@ -6,8 +6,11 @@
 #include "Scene/BuiltInComponentRegistration.hpp"
 #include "Serialization/SceneSerializer.hpp"
 #include "Serialization/File.hpp"
+#include "Serialization/Path.hpp"
 #include "Serialization/Json.hpp"
 #include "Assets/AssetRegistry.hpp"
+#include "Project/FunkeProject.hpp"
+#include "Project/ProjectManager.hpp"
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/UI/ButtonComponent.hpp"
 #include "Diagnostics/LoadingDiagnostics.hpp"
@@ -29,6 +32,59 @@ namespace Funke {
 	};
 }
 using namespace Funke;
+#if FUNKE_WITH_AUDIO
+TEST_CASE("Sliced scene loads reuse recovery scans until the registry changes") {
+	Application app;
+	RegisterBuiltInComponents(SceneManager::GetComponentRegistry());
+	struct ProjectScope {
+		std::unique_ptr<FunkeProject> Previous;
+		std::filesystem::path Assets;
+		~ProjectScope() {
+			ProjectManager::SetCurrentProject(std::move(Previous));
+			std::error_code ec;
+			std::filesystem::remove_all(Assets, ec);
+		}
+	} scope;
+	if (const auto* current = ProjectManager::GetCurrentProject()) scope.Previous = std::make_unique<FunkeProject>(*current);
+	scope.Assets = std::filesystem::temp_directory_path() /
+		("FunkeSlicedRecovery" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+	REQUIRE(std::filesystem::create_directory(scope.Assets));
+	auto project = std::make_unique<FunkeProject>();
+	project->AssetsDirectory = Path::ToUtf8(scope.Assets);
+	ProjectManager::SetCurrentProject(std::move(project));
+	AssetRegistry::Sync();
+	const auto before = AssetRegistry::GetRebuildCount();
+	const auto root = Json::Parse(R"({"version":1,"name":"Budget","entities":[
+		{"name":"First","AudioSource":{"clipAsset":"990001"}},
+		{"name":"Second","AudioSource":{"clipAsset":"990002"}},
+		{"name":"Third","AudioSource":{"clipAsset":"990003"}},
+		{"name":"Fourth","AudioSource":{"clipAsset":"990004"}}
+	]})");
+	auto scene = Scene::CreateDetachedScene("Test");
+	SceneMaterializationTestAccess::Suspend(*scene);
+	SceneMaterializationTestAccess load;
+	REQUIRE(load.Step(*scene, root));
+	REQUIRE(load.Step(*scene, root));
+	CHECK(AssetRegistry::GetRebuildCount() == before + 1);
+
+	// Sync without a rebuild must also invalidate the suspended scan.
+	AssetRegistry::Sync();
+	REQUIRE(load.Step(*scene, root));
+	CHECK(AssetRegistry::GetRebuildCount() == before + 2);
+
+	// An unrelated lookup between slices can recover a skipped ID before the watcher fires.
+	REQUIRE(File::WriteAllText(Path::ToUtf8(scope.Assets / "late.txt"), "asset"));
+	REQUIRE(File::WriteAllText(Path::ToUtf8(scope.Assets / "late.txt.meta"), R"({"AssetGUID":"990002"})"));
+	CHECK_FALSE(AssetRegistry::ResolvePath(990002).empty());
+	CHECK(AssetRegistry::GetRebuildCount() == before + 3);
+	REQUIRE(load.Step(*scene, root));
+	CHECK(AssetRegistry::GetRebuildCount() == before + 4);
+	REQUIRE(load.Step(*scene, root));
+	CHECK(load.Complete());
+	CHECK(scene->GetEntityCount() == 4);
+}
+#endif
+
 TEST_CASE("Large prefab materialization yields per entity and preserves cross-child references") {
 	Application app; RegisterBuiltInComponents(SceneManager::GetComponentRegistry());
 	auto source = Scene::CreateDetachedScene("Prefab source"); auto root = source->CreateEntity("Root");

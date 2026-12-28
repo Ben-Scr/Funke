@@ -36,6 +36,12 @@ In the 3D Editor View the selected entity's colliders are outlined (green, trigg
 
 Bodies only exist in play mode (and always in the Runtime). The scene's physics world is created on the first fixed step that finds a 3D physics component and is discarded when play stops, so nothing from a play session leaks into the next one. Editing a collider or Rigidbody 3D field during play rebuilds the body and keeps its velocity.
 
+Disabling an entity or its parent immediately makes its live body unavailable to scripts.
+Velocity reads return zero, and batches skip the disabled body. Velocity assignments,
+forces, impulses and sleep or wake requests are discarded. Enable the entity before
+issuing those commands. Development builds warn once per affected entity on a write
+while the world is available. See the [disabled-body measurements](Loading-and-Tools-Measurements-2026-12.md#disabled-3d-bodies).
+
 Dynamic bodies write their position and rotation back into the Transform 3D after every fixed step. Setting a Transform 3D's position from a script teleports a dynamic body; for a kinematic body it becomes a smooth move over the next step, so it still pushes dynamic bodies correctly. Any change larger than a few float steps at that coordinate counts, so a 1 cm edit is seen 10 km from the origin too (float spacing there is about 1 mm); only rounding from the transform hierarchy is ignored. The same rule applies to character controllers. `PhysicsWorld3D::GetLastSyncStats().ExternalPoseChanges` counts the bodies and controllers moved from outside in the last step.
 
 **Interpolate:** physics steps at the fixed tick rate (50 Hz by default), usually slower than the screen refreshes. With Interpolate on, a dynamic body's Transform 3D is blended between its last two physics steps every frame, before scripts run, so the body and a camera that follows it in `OnUpdate` move smoothly. The cost is one physics step of visual delay. Scripts read the blended pose; setting the position still teleports the body.

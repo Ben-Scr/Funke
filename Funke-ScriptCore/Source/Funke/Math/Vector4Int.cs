@@ -21,7 +21,9 @@ public struct Vector4Int : IEquatable<Vector4Int>
     public Vector2Int XY => new(X, Y);
     public Vector3Int XYZ => new(X, Y, Z);
 
-    public float Length() => Mathf.Sqrt(LengthSquared());
+    private static float Magnitude(double x, double y, double z, double w) => (float)Math.Sqrt(x * x + y * y + z * z + w * w);
+
+    public float Length() => Magnitude(X, Y, Z, W);
     public int LengthSquared() => X * X + Y * Y + Z * Z + W * W;
 
     public void Clamp(Vector4Int min, Vector4Int max)

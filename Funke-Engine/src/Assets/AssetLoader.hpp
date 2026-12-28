@@ -48,6 +48,12 @@ namespace Funke {
 		static void RetainAsset(uint64_t assetId);
 		static void ReleaseAsset(uint64_t assetId);
 		static bool IsAssetRetained(uint64_t assetId);
+		static bool HasRetainedAssets();
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+		// If the Web pack cache is over budget, protect current asset requests before
+		// the scene manager supplies active and pending scene names.
+		static bool BeginWebPackTrim();
+#endif
 
 	private:
 		AssetLoader() = delete;

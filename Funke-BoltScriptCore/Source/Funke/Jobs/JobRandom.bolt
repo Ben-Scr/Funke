@@ -7,14 +7,28 @@ public struct JobRandom {
 private:
     uint state;
 public:
+    // Match the low 32 bits of the unchecked C# frame product in checked Bolt builds.
+    static uint FkFrameSalt(int frame) {
+        return (uint)(((ulong)Reinterpret<uint>(frame) * 2654435761ul) & 4294967295ul);
+    }
     static JobRandom ForCurrentWorker(uint baseSeed,int frame) {
         JobRandom rng;
-        rng.state=baseSeed^(uint)System.Threading.Thread.CurrentId^((uint)frame*2654435761u);
+        rng.state=baseSeed^(uint)System.Threading.Thread.CurrentId^FkFrameSalt(frame);
         if(rng.state==0u)rng.state=1u;
         return rng;
     }
     uint NextUInt(){uint x=state;x^=x<<13;x^=x>>17;x^=x<<5;state=x;return x;}
     float NextFloat01(){return (float)(NextUInt()>>8)*(1.0f/16777216.0f);}
-    float NextFloat(float min,float max){return min+(max-min)*NextFloat01();}
-    int NextInt(int min,int max){if(max<=min)return min;return min+(int)(NextUInt()%(uint)((long)max-(long)min));}
+    float NextFloat(float min, float max) {
+        Funke.Mathf.FkValidateRandomRange(min, max);
+        return Funke.Mathf.FkRandomFloat(min, max, NextFloat01());
+    }
+    int NextInt(int min, int max) {
+        if (max <= min || state == 0u) return min;
+        uint range = (uint)((long)max - (long)min);
+        uint remainder = 4294967295u % range;
+        uint sample = NextUInt();
+        while (sample <= remainder) sample = NextUInt();
+        return (int)((long)min + (long)(sample % range));
+    }
 }

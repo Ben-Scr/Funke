@@ -43,7 +43,13 @@ namespace Funke {
 
 	// GPU compute for user `// @target Compute` shaders: storage textures and buffers owned by scripts, and the queue
 	// of dispatches the engine records into the frame before any scene is rendered (main thread).
+#if defined(FNK_PLATFORM_WEB)
+	struct CustomShaderProgram;
+#endif
 	namespace ComputeShaders {
+#if defined(FNK_PLATFORM_WEB)
+		bool PrepareWebPipelines(const CustomShaderProgram& program);
+#endif
 		// Returns 0 and logs why on failure (unsupported size or format, no GPU device).
 		FUNKE_API uint64_t CreateStorageTexture(uint32_t width, uint32_t height, StorageTextureFormat format);
 		FUNKE_API uint64_t CreateStorageBuffer(uint32_t count, uint32_t stride);
@@ -80,9 +86,11 @@ namespace Funke {
 		wgpu::TextureView GetPlaceholderTextureView(StorageTextureFormat format);
 		wgpu::Buffer GetPlaceholderBuffer(uint64_t* outSize = nullptr);
 
+#if !defined(FNK_PLATFORM_WEB)
 		// Tries to create every kernel's pipeline (`funke validate`); pipeline errors become diagnostics.
 		bool ValidatePipelines(const wgpu::Instance& instance, const wgpu::Device& device, const ShaderDescription& description,
 			const wgpu::ShaderModule& module, std::vector<ShaderDiagnostic>& outDiagnostics);
+#endif
 
 		// Script-created resources and parameter states die with the play session that made them.
 		FUNKE_API void DestroyAllRuntime();

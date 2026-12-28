@@ -99,3 +99,21 @@ TEST_CASE("ScreenshotCompare: diff image highlights differing pixels") {
 	for (size_t i = 3; i < 16; i += 4) CHECK(result.Diff[i] == 255);
 	CHECK(Compare({ 4, 1, actual.data() }, { 4, 1, baseline.data() }, {}).Diff.empty());
 }
+
+TEST_CASE("ScreenshotCompare: fully masked captures cannot pass or seed baselines") {
+	const auto actual = Solid(3, 2, 0, 0, 0);
+	const auto baseline = Solid(3, 2, 255, 0, 0);
+	std::array<Rect, 2> ignore{ Rect{ 0, 0, 2, 4 }, Rect{ 1, 0, 10, 2 } };
+	CHECK(FullyMasked(3, 2, ignore));
+	const auto none = Compare({ 3, 2, actual.data() }, { 3, 2, baseline.data() }, { 255, 1.0 }, ignore);
+	CHECK(none.ComparedPixels == 0);
+	CHECK(none.IgnoredPixels == 6);
+	CHECK_FALSE(none.Passed);
+	ignore[1].Height = 1;
+	CHECK_FALSE(FullyMasked(3, 2, ignore));
+	const auto one = Compare({ 3, 2, actual.data() }, { 3, 2, baseline.data() }, { 0, 0.0 }, ignore);
+	CHECK(one.ComparedPixels == 1);
+	CHECK(one.DifferingPixels == 1);
+	CHECK_FALSE(one.Passed);
+	CHECK(FullyMasked(2, 2, ignore));
+}

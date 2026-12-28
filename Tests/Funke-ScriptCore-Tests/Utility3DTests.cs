@@ -63,6 +63,19 @@ public class Vector3MovementTests
         Assert.Equal(Vector2.Right, Vector2.SmoothDamp(Vector2.Zero, Vector2.Right, ref velocity2, 0, 100));
     }
 
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(0.01f)]
+    [InlineData(10000f)]
+    public void DiagonalRayRecognizesTangency(float scale)
+    {
+        var ray = new Ray(Vector3.Zero, new Vector3(scale, scale, 0));
+        Assert.True(ray.TryIntersectSphere(Vector3.One, 1, out float distance));
+        Assert.Equal(MathF.Sqrt(2), distance, 5);
+        Assert.False(ray.TryIntersectSphere(Vector3.One, 0.99999f, out _));
+        Assert.True(ray.TryIntersectSphere(Vector3.One, 1.00001f, out _));
+    }
+
     [Fact]
     public void BoundsAndRayQueriesIncludeTouchingAndHandleParallelRays()
     {

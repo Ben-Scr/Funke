@@ -1,5 +1,9 @@
 #include <doctest/doctest.h>
+#include "Serialization/File.hpp"
+#include "Serialization/Path.hpp"
 #include "Systems/LauncherSettings.hpp"
+#include <chrono>
+#include <filesystem>
 #include "Systems/LauncherProjectView.hpp"
 
 using namespace Funke;
@@ -82,4 +86,50 @@ TEST_CASE("Launcher timestamps reuse parsed dates across relative time boundarie
 	CHECK(FormatRelativeTime(then, then + 3600) == "1h ago");
 	CHECK(FormatRelativeTime(then, then + 86400 * 31) == "1mo 1d ago");
 	CHECK(FormatRelativeTime(then, then + 86400 * 390) == "1y 1mo ago");
+}
+
+TEST_CASE("Launcher registry refuses unreadable sources and detects concurrent changes") {
+	struct RegistryFolder {
+		std::filesystem::path Root = std::filesystem::temp_directory_path()
+			/ ("FunkeRegistry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		~RegistryFolder() { std::error_code ec; std::filesystem::remove_all(Root, ec); }
+	} temp;
+	const auto path = Path::ToUtf8(temp.Root / "launcher.json");
+	LauncherRegistry first, other;
+	REQUIRE(first.Load(path));
+	first.AddProject("A", "A");
+	REQUIRE(first.Save());
+	REQUIRE(other.Load(path));
+	first.AddProject("B", "B");
+	REQUIRE(first.Save());
+	other.AddProject("C", "C");
+	CHECK_FALSE(other.Save());
+	CHECK_FALSE(other.GetError().empty());
+	REQUIRE(other.Load(path));
+	CHECK(other.GetProjects().size() == 2);
+	other.AddProject("C", "C");
+	REQUIRE(other.Save());
+	REQUIRE(first.Load(path));
+	REQUIRE(first.RenameProject("A", "Renamed"));
+	first.RemoveProject("B");
+	REQUIRE(first.Save());
+	other.UpdateLastOpened("C");
+	CHECK_FALSE(other.Save());
+	REQUIRE(other.Load(path));
+	REQUIRE(other.GetProjects().size() == 2);
+	for (const auto& project : other.GetProjects()) {
+		CHECK(project.Path != "B");
+		if (project.Path == "A") CHECK(project.Name == "Renamed");
+	}
+	for (const auto* invalid : { "", R"([{"name":"old","path":"old"},)", "{}", "[false]", R"([{"path":"A"}])" }) {
+		REQUIRE(File::WriteAllText(path, invalid));
+		CHECK_FALSE(other.Load(path));
+		CHECK_FALSE(other.GetError().empty());
+		other.AddProject("D", "D");
+		CHECK_FALSE(other.Save());
+		CHECK(File::ReadAllText(path) == invalid);
+	}
+	REQUIRE(File::WriteAllText(path, "[]"));
+	REQUIRE(other.Load(path));
+	CHECK(other.GetProjects().empty());
 }

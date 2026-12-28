@@ -99,7 +99,7 @@ namespace Funke {
 			InputBox(m_Body, 710, m_RenameBuffer, FNK_TR("launcher.rename.new_name"));
 			auto rename = [this] {
 				if (!FunkeProject::IsValidProjectName(m_RenameBuffer)) return;
-				if (m_Registry.RenameProject(m_PendingRenameProject->Path, m_RenameBuffer)) m_Registry.Save();
+				if (m_Registry.RenameProject(m_PendingRenameProject->Path, m_RenameBuffer)) SaveRegistry();
 				m_OpenRenamePopup = false;
 			};
 			m_Handlers[710] = [edit = m_Handlers.at(710), rename](const UI::Event& e) {

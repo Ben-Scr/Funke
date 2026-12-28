@@ -1,0 +1,1 @@
+- On a Ryzen 9 7900X running Windows, loading 32 missing audio references one entity at a time fell from 1,909 ms to 58 ms in a project with 10,501 assets.

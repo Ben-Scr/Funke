@@ -14,6 +14,24 @@
 #include <vector>
 
 namespace Funke::UI::Kit::Detail {
+	// Each candidate index appears once. Only the selection from before the gesture
+	// needs a membership check, and its original order stays in the control's vector.
+	class SelectionFlags {
+	public:
+		SelectionFlags(size_t count, const std::vector<int>& selected) {
+			if (selected.size() == 1) m_Single = selected.front();
+			if (selected.size() < 2) return;
+			m_Flags.resize(count);
+			for (int index : selected) if (size_t(index) < count) m_Flags[size_t(index)] = true;
+		}
+		bool Contains(int index) const {
+			return index == m_Single || (size_t(index) < m_Flags.size() && m_Flags[size_t(index)]);
+		}
+	private:
+		int m_Single = -1;
+		std::vector<bool> m_Flags;
+	};
+
 	inline Widget Make(Key id, Kind type, Key parent = 0) {
 		Widget w;
 		w.Id = id;

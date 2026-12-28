@@ -13,7 +13,7 @@
 
 namespace Funke {
 
-#ifdef FUNKE_PROFILER_ENABLED
+#if defined(FUNKE_PROFILER_ENABLED) || defined(FUNKE_WEB_GPU_TIMING)
 	// Methods and availability queries run on the render thread; callbacks own only detached results.
 	class FUNKE_API GpuTimer {
 	public:
@@ -123,7 +123,7 @@ namespace Funke {
 	};
 #endif
 
-#ifdef FUNKE_PROFILER_ENABLED
+#if defined(FUNKE_PROFILER_ENABLED) || defined(FUNKE_WEB_GPU_TIMING)
 	// Resolve after pass.End, before submitting the encoder. Capture is opt-in and never waits for GPU completion.
 	class FUNKE_API GpuPassTrace {
 	public:
@@ -132,6 +132,9 @@ namespace Funke {
 		void Resolve();
 		static void AfterSubmit();
 		static void Shutdown();
+#ifdef FUNKE_WEB_GPU_TIMING
+		static void EnableWebTiming();
+#endif
 	private:
 		void Begin(wgpu::CommandEncoder encoder, wgpu::StringView label);
 		wgpu::CommandEncoder m_Encoder;

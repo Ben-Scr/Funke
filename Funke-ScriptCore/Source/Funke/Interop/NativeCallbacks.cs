@@ -107,8 +107,8 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong, byte*, void> NameComponent_SetName;
 
     // ── Transform2D ──────────────────────────────────────────────
-    public delegate* unmanaged<ulong, float*, float*, void> Transform2D_GetPosition;
-    public delegate* unmanaged<ulong, float, float, void> Transform2D_SetPosition;
+    public delegate* unmanaged<ulong, float*, float*, int> Transform2D_GetPosition;
+    public delegate* unmanaged<ulong, float, float, int> Transform2D_SetPosition;
     public delegate* unmanaged<ulong, float> Transform2D_GetRotation;
     public delegate* unmanaged<ulong, float, void> Transform2D_SetRotation;
     public delegate* unmanaged<ulong, float*, float*, void> Transform2D_GetScale;

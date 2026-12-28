@@ -719,7 +719,7 @@ namespace Funke {
 		}
 
 		// Standalone fields read the record and write to the live managed instance and its file.
-		PropertyDescriptor BuildDataAssetFieldDescriptor(EditorFieldRecord rec, uint64_t guid)
+		PropertyDescriptor BuildDataAssetFieldDescriptor(EditorFieldRecord rec, uint64_t guid, bool& writeFailed)
 		{
 			PropertyDescriptor d;
 			d.Name = rec.Name;
@@ -741,27 +741,23 @@ namespace Funke {
 			// Script TextureRefs carry only a UUID â€” slices can't round-trip, so keep them out of the picker.
 			d.Metadata.SuppressTextureSlices = true;
 
+			auto value = std::make_shared<std::string>(rec.Value);
+			auto save = [guid, name = rec.Name, value, &writeFailed](std::string next) {
+				DataAssetManager::SetField(guid, name, next);
+				writeFailed = !DataAssetManager::Save(guid);
+				if (writeFailed) DataAssetManager::SetField(guid, name, *value);
+				else *value = std::move(next);
+			};
 			if (const PropertyType itemType = ConfigureListItemMetadata(d, rec); d.Type == PropertyType::List) {
 				ListItemSchema schema = d.Metadata.ListItemFields;
-				d.Get = [value = rec.Value, itemType, schema](const Entity&) -> PropertyValue {
-					return MakeListPropertyValue(value, itemType, schema);
+				d.Get = [value, itemType, schema](const Entity&) {
+					return MakeListPropertyValue(*value, itemType, schema);
 				};
-				d.Set = [guid, fieldName = rec.Name, schema](Entity&, const PropertyValue& v) {
-					DataAssetManager::SetField(guid, fieldName, EncodeScriptList(v.ListValue, schema));
-					DataAssetManager::Save(guid);
-				};
-				return d;
+				d.Set = [save, schema](Entity&, const PropertyValue& v) { save(EncodeScriptList(v.ListValue, schema)); };
+			} else {
+				d.Get = [value, type = d.Type](const Entity&) { return PropertyValue::FromString(type, *value); };
+				d.Set = [save](Entity&, const PropertyValue& v) { save(v.ToString()); };
 			}
-
-			d.Get = [value = rec.Value, type = d.Type](const Entity&) -> PropertyValue {
-				return PropertyValue::FromString(type, value);
-			};
-
-			d.Set = [guid, fieldName = rec.Name](Entity&, const PropertyValue& v) {
-				const std::string newValueStr = v.ToString();
-				DataAssetManager::SetField(guid, fieldName, newValueStr);
-				DataAssetManager::Save(guid);
-			};
 			return d;
 		}
 	}

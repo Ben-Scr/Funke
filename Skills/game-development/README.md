@@ -1,6 +1,6 @@
 # Game development skills
 
-50 skills on the craft of making games: design, art, animation, UI, audio, code structure, testing and shipping. They are engine-neutral in substance and each ends with an **In Funke** section that names the Funke command, package, document or `funke-*` skill to use.
+51 skills on the craft of making games: design, art, animation, UI, audio, code structure, testing and shipping. They are engine-neutral in substance and each ends with an **In Funke** section that names the Funke command, package, document or `funke-*` skill to use.
 
 Start with `game-dev-guide`. It holds the shared working rules and the map of all other skills. `game-funke-integration` maps topics to the engine.
 
@@ -66,6 +66,7 @@ Adapted from the "Game Development Skills v17" pack (173 skills). What changed:
 | `game-platforms` | game-platform-compatibility, game-mobile-quality |
 | `game-accessibility` | game-accessibility, game-localization |
 | `game-release` | game-build-release, game-release-readiness, game-post-launch-maintenance, game-privacy-telemetry, game-asset-provenance |
+| `game-itch-publishing` | new: itch.io pages, store texts, devlogs |
 | `game-performance` | game-performance, game-stress-testing |
 | `game-funke-integration` | game-funke-integration |
 | `game-testing` | game-testing, game-automated-playtesting, game-runtime-inspection |

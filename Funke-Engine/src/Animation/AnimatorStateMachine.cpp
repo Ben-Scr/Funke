@@ -355,15 +355,21 @@ namespace Funke {
 			return;
 		}
 
-		const int firstCycle = static_cast<int>(std::floor(window.From / length));
-		const int lastCycle = std::min(static_cast<int>(std::floor(window.To / length)), firstCycle + k_MaxEventCyclesPerWindow - 1);
-		for (int cycle = firstCycle; cycle <= lastCycle; ++cycle) {
-			const float cycleStart = static_cast<float>(cycle) * length;
-			const float lo = std::max(window.From, cycleStart) - cycleStart;
-			const float hi = std::min(window.To, cycleStart + length) - cycleStart;
-			// A cycle boundary inside the window counts as a fresh start, so events at time 0 fire on every loop.
-			const bool includeLo = cycle > firstCycle || window.IncludesStart;
-			if (hi > lo || includeLo) fireRange(lo, hi, includeLo);
+		// Adjacent cycles share one rounded boundary, including when a frame ends exactly on it.
+		const auto boundary = [length](double cycle) { return static_cast<float>(cycle * length); };
+		double firstCycle = std::floor(static_cast<double>(window.From) / length);
+		if (boundary(firstCycle + 1) <= window.From) ++firstCycle;
+		for (int i = 0; i < k_MaxEventCyclesPerWindow; ++i) {
+			const float start = boundary(firstCycle + i);
+			const float end = boundary(firstCycle + i + 1);
+			if (start > window.To || end <= start) break;
+			const bool includeStart = i > 0 || window.IncludesStart;
+			for (const AnimationEvent& event : clip.Events) {
+				if (event.Time > length) break;
+				const float time = event.Time == length ? end : start + event.Time;
+				if (time > window.To) break;
+				if (time > window.From || (includeStart && time == window.From)) fn(event);
+			}
 		}
 	}
 

@@ -17,17 +17,25 @@ public:
     Vector2 XY => Vector2(X, Y);
     Vector3 XYZ => Vector3(X, Y, Z);
     float LengthSquared() { return X * X + Y * Y + Z * Z + W * W; }
-    static float Distance(Vector4 a, Vector4 b) { return (a-b).Length(); }
-    Vector4 Normalized() { float n = Length(); if (n <= Mathf.Epsilon) return Zero; return Vector4(X / n, Y / n, Z / n, W / n); }
-    float Length() { return Mathf.Sqrt(X * X + Y * Y + Z * Z + W * W); }
+    static float Distance(Vector4 a, Vector4 b) {
+        return (float)Magnitude((double)a.X - b.X, (double)a.Y - b.Y, (double)a.Z - b.Z, (double)a.W - b.W);
+    }
+    Vector4 Normalized() {
+        double length = Magnitude(X, Y, Z, W);
+        return length > Mathf.Epsilon ? Vector4((float)(X / length), (float)(Y / length), (float)(Z / length), (float)(W / length)) : Zero;
+    }
+    private static double Magnitude(double x, double y, double z, double w) {
+        return Math.Sqrt<double>(x * x + y * y + z * z + w * w);
+    }
+    float Length() { return (float)Magnitude(X, Y, Z, W); }
     static float Dot(Vector4 a, Vector4 b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W; }
     static Vector4 Lerp(Vector4 a, Vector4 b, float t) {
         t = Mathf.Clamp01(t);
         return Vector4(
-            a.X + (b.X - a.X) * t,
-            a.Y + (b.Y - a.Y) * t,
-            a.Z + (b.Z - a.Z) * t,
-            a.W + (b.W - a.W) * t
+            Mathf.LerpUnclamped(a.X, b.X, t),
+            Mathf.LerpUnclamped(a.Y, b.Y, t),
+            Mathf.LerpUnclamped(a.Z, b.Z, t),
+            Mathf.LerpUnclamped(a.W, b.W, t)
         );
     }
     static Vector4 operator +(Vector4 a, Vector4 b) { return Vector4(a.X + b.X, a.Y + b.Y, a.Z + b.Z, a.W + b.W); }

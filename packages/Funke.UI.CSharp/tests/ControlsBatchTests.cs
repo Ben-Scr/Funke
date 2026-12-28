@@ -103,6 +103,8 @@ static class ControlsBatchTests
         GradientTests();
         CurveTests();
         TimelineTests();
+        RippleTrimTests(true);
+        RippleTrimTests(false);
         CodeEditorTests();
         StateTests();
         ContainerTests();
@@ -137,6 +139,22 @@ static class ControlsBatchTests
         int star = 0;
         while (tree.PartOf(star) != "rating.star.filled") ++star;
         Check(tree.Nodes[star].Background == 0x112233ff);
+
+        var looping = new Carousel(1000) { Loop = true };
+        int announced = 0;
+        looping.IndexChanged += page => { announced = page; Check(page == looping.Index); };
+        looping.Build(new WidgetTree(), 1, 3, (_, _, _) => { });
+        looping.Previous();
+        Check(looping.Index == 2 && announced == 2);
+        looping.Next();
+        Check(looping.Index == 0);
+        foreach (int target in new[] { -1, int.MinValue, int.MaxValue })
+        {
+            looping.Go(target, false);
+            Check(looping.Index == (target % 3 + 3) % 3);
+        }
+        looping.Build(new WidgetTree(), 1, 0, (_, _, _) => { });
+        Check(looping.Index == 0);
 
         // Two looping pages: the neighbour shows on the side it is dragged in from. One page shows at all.
         foreach (int pages in new[] { 1, 2 })
@@ -507,6 +525,10 @@ static class ControlsBatchTests
         Check(number.Value == .5);
         foreach (var (typed, value) in new[] { ("1,234.50", 1234.5), ("1.234,50", 1234.5), ("1,234,567", 1234567.0), ("2,5", 2.5), ("3 days", 3.0) })
             Check(number.TryParse(typed, out double read) && read == value);
+        foreach (string invalid in new[] { "1e999", "weight 1e999 kg", new string('9', 400), new string('9', 400) + " kg", "NaN", "Infinity" })
+            Check(!number.TryParse(invalid, out _));
+        Check(number.TryParse("2.5e-2", out double small) && small == .025);
+        Check(number.TryParse("mass -2,5E+3 kg", out double mass) && mass == -2500);
 
         var range = new RangeSlider(2000, 20, 80) { Step = .125 };
         range.Low = 85;
@@ -571,14 +593,55 @@ static class ControlsBatchTests
         // A key between two others leaves the curve a function of time.
         var curve = new CurveEditor(5000);
         curve.ApplyPreset(CurvePreset.Linear);
-        curve.AddKey(.1f, .1f);
+        int inserted = curve.AddKey(.1f, .1f);
+        var saved = curve.Keys.ToArray();
+        int edits = 0;
+        curve.CurveChanged += _ => ++edits;
+        Check(curve.AddKey(.1f, 4) == -1);
+        Check(curve.AddKey(float.NaN, 1) == -1);
+        curve.SnapX = .1f;
+        Check(curve.AddKey(.101f, 4) == -1);
+        curve.MoveKey(inserted, .99f, 7, true);
+        Check(curve.SelectedIndex == inserted && saved.SequenceEqual(curve.Keys) && edits == 0);
+        curve.SnapX = 0;
         for (int i = 0; i <= 20; ++i) Check(MathF.Abs(curve.Curve.Evaluate(i / 20f) - i / 20f) < .02f);
         curve.AddKey(.9995f, 1);
         int between = curve.AddKey(.9998f, 1);
         curve.MoveKey(between, .5f, 1);
         Check(curve.Keys[between].Position.X is > .999f and < 1);
+        int far = curve.AddKey(1e6f, 1);
+        int last = curve.AddKey(1e6f + 1, 2);
+        curve.MoveKey(last, 5, 1);
+        Check(curve.Keys[last].Position.X > curve.Keys[far].Position.X);
 
         using var h = new Harness { Width = 1000, Height = 500 };
+        foreach (bool locked in new[] { false, true })
+        {
+            var ripple = new Timeline(8_000_000);
+            var row = ripple.AddTrack("Ripple");
+            var firstClip = ripple.AddClip(row, 0, 1);
+            var middleClip = ripple.AddClip(row, 1, 1);
+            var lastClip = ripple.AddClip(row, 2, 1);
+            middleClip.Locked = locked;
+            Check(ripple.RemoveClip(firstClip, true));
+            Check(middleClip.Start == (locked ? 1 : 0) && lastClip.Start == middleClip.End);
+        }
+
+        var gaps = new Timeline(8_000_000);
+        var lane = gaps.AddTrack("Exact fit");
+        gaps.AddClip(lane, 0, .2);
+        gaps.AddClip(lane, .3, .2);
+        var insert = gaps.AddClip(lane, 1, .1);
+        gaps.MoveClip(insert, .2);
+        Check(insert.Start == .2);
+        var otherLane = gaps.AddTrack("Other");
+        gaps.MoveClip(insert, 1, otherLane);
+        gaps.MoveClip(insert, .2, lane);
+        Check(insert.Start == .2 && gaps.TrackOf(insert) == lane);
+        var tooLong = gaps.AddClip(otherLane, 1, .11);
+        gaps.MoveClip(tooLong, .2, lane);
+        Check(tooLong.Start == 1 && gaps.TrackOf(tooLong) == otherLane);
+
         var timeline = new Timeline(8_000_000) { Duration = 10, PixelsPerSecond = 50, SnapStep = 100 };
         var track = new TimelineTrack("V");
         var a = new TimelineClip { Label = "A", Start = 1, Length = 2.03 };
@@ -742,6 +805,25 @@ static class ControlsBatchTests
         Check(Pagination.Items(20, 3).SequenceEqual([0, 1, 2, 3, 4, -1, 19]));
         Check(Pagination.Items(20, 4).SequenceEqual([0, -1, 3, 4, 5, -1, 19]));
         using var h = new Harness();
+        var large = new Pagination(4000) { TotalItems = int.MaxValue, PageSize = 20, Page = int.MaxValue };
+        Check(large.PageCount == 107374183 && large.Range == (2147483640, int.MaxValue));
+        large.TotalItems = 2147483640;
+        Check(large.PageCount == 107374182 && large.Range == (2147483620, 2147483640));
+        large.TotalItems = 0;
+        Check(large.PageCount == 1 && large.Range == (0, 0));
+        large.TotalItems = int.MaxValue;
+        large.PageSize = int.MaxValue;
+        Check(large.PageCount == 1 && large.Range == (0, int.MaxValue));
+        var last = Pagination.Items(int.MaxValue, int.MaxValue - 1, 3);
+        Check(last.Contains(int.MaxValue - 3) && last[^1] == int.MaxValue - 1);
+        large.PageCount = int.MaxValue;
+        large.PageSize = 2;
+        large.Page = int.MaxValue - 1;
+        Check(large.Range == (int.MaxValue, int.MaxValue));
+        large.PageSizes.AddRange([2, 4]);
+        large.HandleEvent(h.Canvas, new WidgetEvent { Id = 4003, Type = EventType.Change, Value = 1 });
+        Check(large.Page == 1073741823);
+
         var pages = new Pagination(2000) { TotalItems = 245, PageSize = 20 };
         pages.PageSizes.AddRange([10, 20, 50]);
         var visited = new List<int>();
@@ -807,6 +889,22 @@ static class ControlsBatchTests
     static void WizardTests()
     {
         using var h = new Harness();
+        var shortened = new Wizard(4000);
+        int checks = 0, finishes = 0;
+        shortened.Add("One", validate: () => { ++checks; return null; });
+        shortened.Add("Two");
+        shortened.Go(1);
+        shortened.Steps.RemoveAt(1);
+        shortened.Finished += () => ++finishes;
+        Check(shortened.TryNext() && checks == 1 && finishes == 1 && shortened.Current == 0);
+        shortened.Steps.Clear();
+        Check(!shortened.TryNext());
+        for (int i = 0; i < 17; ++i) shortened.Steps.Add(new WizardStep(i.ToString()));
+        shortened.Go(16);
+        Check(shortened.Current == 15 && shortened.IsLast && shortened.TryNext() && finishes == 2);
+        shortened.Build(new WidgetTree(), 1);
+        Check(shortened.Current == 15 && shortened.IsLast);
+
         var wizard = new Wizard(4000);
         bool named = false, finished = false;
         wizard.Add("Account", (t, c) => t.Add(new(90_000, Kind.Text, c) { Height = 30 }, "Your name"), () => named ? null : "Enter a name first");
@@ -904,6 +1002,12 @@ static class ControlsBatchTests
         h.Settle();
         Check(gradient.Evaluate(.5f) == 0x808080ffu && gradient.Evaluate(-1) == 0x000000ffu);
         Check(gradient.ToText() == "0 #000000ff, 1 #ffffffff");
+        Check(GradientEditor.TryParse(gradient.ToText(), out var roundTrip) && roundTrip.SequenceEqual(gradient.Stops));
+        foreach (string invalid in new[] { "NaN", "Infinity", "-Infinity", "1e999", "-1e999" })
+        {
+            Check(!GradientEditor.TryParse($"{invalid} #ff0000, 1 #00ff00", out _));
+            Check(!GradientEditor.TryParse($"0 #ff0000, {invalid}% #00ff00", out _));
+        }
         Check(GradientEditor.TryParse("0 #ff0000, 50% #00ff0080, 1 #0000ff", out var parsed) && parsed.Count == 3 && parsed[1].Position == .5f && parsed[1].Color == 0x00ff0080u);
         // The bar fill carries the ends and the stops hint.
         var paint = new WidgetPaint();
@@ -1000,6 +1104,35 @@ static class ControlsBatchTests
         h.Settle();
         h.Tap(Harness.Middle(h.Named("Linear")));
         Check(graph.Keys[0].OutTangent.X == .42f);
+    }
+
+    static void RippleTrimTests(bool locked)
+    {
+        using var h = new Harness { Width = 1100 };
+        var timeline = new Timeline(8_000_000) { Duration = 20, PixelsPerSecond = 50, Ripple = true, Snapping = false };
+        var row = timeline.AddTrack("Ripple");
+        var first = timeline.AddClip(row, 1, 2);
+        var next = timeline.AddClip(row, 3, 1);
+        var barrier = timeline.AddClip(row, 5, 1);
+        var last = timeline.AddClip(row, 6, 1);
+        barrier.Locked = locked;
+        timeline.Changed += () => h.Dirty = true;
+        h.Build = t => timeline.Build(t, 2);
+        h.Handle = e => timeline.HandleEvent(h.Canvas, e);
+        h.Update = () => timeline.Update(h.Canvas, 0);
+        h.Settle();
+        var area = h.Bounds(8_000_013);
+        float y = area.Y + timeline.RulerHeight + timeline.TrackHeight / 2;
+        void Trim(float delta)
+        {
+            float x = area.X + (float)(first.End * timeline.PixelsPerSecond) - 6.25f;
+            h.Drag((x, y), (x + delta, y));
+            Check(first.End == next.Start && next.End <= barrier.Start && barrier.End == last.Start);
+        }
+        Trim(100);
+        Check(first.End == (locked ? 4 : 5) && barrier.Start == (locked ? 5 : 7));
+        Trim(-50);
+        Check(first.End == (locked ? 3 : 4) && barrier.Start == (locked ? 5 : 6));
     }
 
     static void TimelineTests()

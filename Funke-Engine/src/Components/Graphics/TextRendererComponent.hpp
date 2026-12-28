@@ -47,6 +47,8 @@ namespace Funke {
         bool RichText = false;
         bool Bold = false;
         bool Italic = false;
+        // A newly attached renderer needs its first translation even if the key has not changed.
+        bool HasAppliedLocalization = false;
 
         // Defaults to IBMPlexSans GUID; without this, UUID() rolls a random id that resolves to nothing and the inspector shows "(Missing Asset)".
         UUID FontAssetId{ k_DefaultFontAssetId };

@@ -1,0 +1,3 @@
+- Refreshing a 1,109-node project tree took 25.85 ms instead of 145.45 ms on Windows x64 Release with a Ryzen 9 7900X and Radeon RX 7800 XT.
+- Relisting 1,024 PNG files with warm metadata took 2.97 ms instead of 42.67 ms on Windows x64 Release with a Ryzen 9 7900X and Radeon RX 7800 XT.
+- Processing a file change with 10,000 files in the open folder took 22.08 ms instead of 32.37 ms on Windows x64 Release with a Ryzen 9 7900X and Radeon RX 7800 XT.

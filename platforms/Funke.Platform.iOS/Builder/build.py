@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
@@ -178,7 +179,13 @@ def build(request: BuildRequest, *, vision: bool = False) -> Path:
     team = str(request.options.get("developmentTeam") or "")
     project_dir = request.output_dir / f"{re.sub(r'[^A-Za-z0-9._-]', '_', request.app_name)}-Xcode"
     project_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(request.content_dir, project_dir / "Content", dirs_exist_ok=True)
+    # Stage first so a failed copy leaves the previous export intact.
+    content = project_dir / "Content"
+    with tempfile.TemporaryDirectory(dir=project_dir, prefix=".content-") as work_dir:
+        staged = shutil.copytree(request.content_dir, Path(work_dir) / "Content")
+        if content.exists():
+            shutil.rmtree(content)
+        staged.rename(content)
     # Replaced, not merged: assemblies of an earlier C# build must not stay in a build without C#.
     shutil.rmtree(project_dir / "Managed", ignore_errors=True)
     if mono_pack:

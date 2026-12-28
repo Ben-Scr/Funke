@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Serialization/Json.hpp"
+#include "Serialization/IncrementalObjectReader.hpp"
 #include "Serialization/JsonProjection.hpp"
 #include "Core/Log.hpp"
 
@@ -24,13 +25,21 @@ namespace Funke::Json {
 		constexpr std::size_t kMaxTotalStringBytes = 256u * 1024u * 1024u;
 		constexpr std::size_t kMaxParseWork = 384u * 1024u * 1024u;
 
+		constexpr std::size_t k_MaxArrayElements = 16u * 1024u * 1024u;
+
 		class Parser {
+			friend class ObjectReader;
 		public:
 			explicit Parser(std::string_view text, bool unique = false, std::string_view member = {})
 				: m_Text(text), m_Unique(unique), m_Member(member) {
 			}
 
 			bool ParseValue(Value& outValue, std::string* outError) {
+				return Begin(outError) && ParseAny(outValue, outError, 0) && Finish(outError);
+			}
+
+		private:
+			bool Begin(std::string* outError) {
 				if (m_Text.size() > kMaxInputBytes) {
 					SetError(outError, "JSON input exceeds maximum byte count");
 					return false;
@@ -50,10 +59,10 @@ namespace Funke::Json {
 				}
 
 				SkipWhitespace();
-				if (!ParseAny(outValue, outError, 0)) {
-					return false;
-				}
+				return true;
+			}
 
+			bool Finish(std::string* outError) {
 				SkipWhitespace();
 				if (!IsAtEnd()) {
 					SetError(outError, "Unexpected trailing characters");
@@ -63,8 +72,7 @@ namespace Funke::Json {
 				return true;
 			}
 
-		private:
-			bool ParseAny(Value& outValue, std::string* outError, int depth, bool discard = false) {
+			bool BeginNode(std::string* outError, int depth) {
 				if (m_TotalNodes >= kMaxTotalNodes) {
 					SetError(outError, "JSON exceeds maximum total node count");
 					return false;
@@ -85,6 +93,11 @@ namespace Funke::Json {
 					return false;
 				}
 
+				return true;
+			}
+
+			bool ParseAny(Value& outValue, std::string* outError, int depth, bool discard = false) {
+				if (!BeginNode(outError, depth)) return false;
 				switch (Peek()) {
 				case 'n':
 					return ParseLiteral("null", Value(), outValue, outError);
@@ -381,6 +394,33 @@ namespace Funke::Json {
 				return true;
 			}
 
+			using MemberIndices = std::unordered_map<std::string, std::size_t>;
+
+			bool ParseKey(std::string& key, size_t count, std::string* outError, bool discard) {
+				if (count >= kMaxObjectMembers) {
+					SetError(outError, "JSON object exceeds maximum member count");
+					return false;
+				}
+				if (!ParseString(key, outError, discard)) return false;
+				SkipWhitespace();
+				if (Consume(':')) return true;
+				SetError(outError, "Expected ':' after object key");
+				return false;
+			}
+
+			Value* StoreMember(Value& object, MemberIndices& indices, std::string&& key, Value&& child, std::string* outError) {
+				auto& members = object.GetObject();
+				auto [it, inserted] = indices.try_emplace(key, members.size());
+				if (inserted) object.AddMemberUnchecked(std::move(key), std::move(child));
+				else {
+					if (m_Unique) { SetError(outError, "Duplicate JSON key: " + key); return nullptr; }
+					FNK_CORE_WARN_TAG("Serialization",
+						"Duplicate JSON key '{}' encountered while parsing — last occurrence wins", key);
+					members[it->second].second = std::move(child);
+				}
+				return &members[it->second].second;
+			}
+
 			bool ParseObject(Value& outValue, std::string* outError, int depth, bool discard) {
 				if (!Consume('{')) {
 					SetError(outError, "Expected object start");
@@ -388,7 +428,7 @@ namespace Funke::Json {
 				}
 
 				Value objectValue = Value::MakeObject();
-				std::unordered_map<std::string, std::size_t> memberIndices;
+				MemberIndices memberIndices;
 				std::size_t memberCount = 0;
 				SkipWhitespace();
 				if (Consume('}')) {
@@ -397,41 +437,16 @@ namespace Funke::Json {
 				}
 
 				while (!IsAtEnd()) {
-					if (memberCount >= kMaxObjectMembers) {
-						SetError(outError, "JSON object exceeds maximum member count");
-						return false;
-					}
-
 					const auto beforeKey = m_TotalStringBytes;
 					std::string key;
-					if (!ParseString(key, outError, discard)) {
-						return false;
-					}
-
-					SkipWhitespace();
-					if (!Consume(':')) {
-						SetError(outError, "Expected ':' after object key");
-						return false;
-					}
+					if (!ParseKey(key, memberCount, outError, discard)) return false;
 
 					const size_t keySize = m_TotalStringBytes - beforeKey;
 					const bool skip = discard || (depth == 0 && !m_Member.empty() && key != m_Member);
 					Value childValue;
 					if (!ParseAny(childValue, outError, depth + 1, skip)) return false;
 					if (!ChargeParseWork(keySize + 1, outError)) return false;
-					if (!skip) {
-						const std::size_t newIndex = objectValue.GetObject().size();
-						auto [memberIt, inserted] = memberIndices.try_emplace(key, newIndex);
-						if (!inserted) {
-							if (m_Unique) { SetError(outError, "Duplicate JSON key: " + key); return false; }
-							FNK_CORE_WARN_TAG("Serialization",
-								"Duplicate JSON key '{}' encountered while parsing — last occurrence wins", key);
-							objectValue.GetObject()[memberIt->second].second = std::move(childValue);
-						}
-						else {
-							objectValue.AddMemberUnchecked(std::move(key), std::move(childValue));
-						}
-					}
+					if (!skip && !StoreMember(objectValue, memberIndices, std::move(key), std::move(childValue), outError)) return false;
 					++memberCount;
 
 					SkipWhitespace();
@@ -466,7 +481,6 @@ namespace Funke::Json {
 				}
 
 				// 16M-element hard cap guards against hostile/corrupt input that would otherwise OOM.
-				constexpr std::size_t k_MaxArrayElements = 16u * 1024u * 1024u;
 				std::size_t elementCount = 0;
 
 				while (!IsAtEnd()) {
@@ -568,6 +582,113 @@ namespace Funke::Json {
 			std::size_t m_TotalNodes = 0;
 			std::size_t m_TotalStringBytes = 0;
 			std::size_t m_ParseWork = 0;
+		};
+
+		// Keep one parser across calls so the input, node, key and string limits
+		// apply to the entire document, even for an array spanning many frames.
+		class ObjectReader final : public IncrementalObjectReader {
+		public:
+			explicit ObjectReader(std::string_view text) : m_Parser(text) {}
+
+			Result ReadBatch(std::string& error) override {
+				auto& p = m_Parser;
+				if (!Root.IsObject()) {
+					if (!p.Begin(&error) || !p.BeginNode(&error, 0)) return Result::Failed;
+					if (!p.Consume('{')) return Fail(error, "Expected object start");
+					Root = Value::MakeObject();
+					p.SkipWhitespace();
+					if (p.Consume('}')) return Finish(error);
+				}
+				const size_t stop = p.m_TotalNodes + NodeBatchSize;
+				size_t items = 0;
+				while (items < BatchSize && p.m_TotalNodes < stop) {
+					Value* slot;
+					if (!m_Depth) {
+						if (!p.ParseKey(m_Key, m_MemberCount, &error, false)) return Result::Failed;
+						slot = &m_Child;
+						++items;
+					}
+					else {
+						auto& frame = m_Frames[m_Depth - 1];
+						if (frame.Container->IsArray()) {
+							auto& array = frame.Container->GetArray();
+							if (array.size() >= k_MaxArrayElements)
+								return Fail(error, "JSON array exceeds maximum element count");
+							slot = &array.emplace_back();
+							if (m_Depth == 1 && array.size() > 1) ++items;
+						}
+						else {
+							std::string key;
+							if (!p.ParseKey(key, frame.Members++, &error, false)
+								|| !p.ChargeParseWork(key.size() + 1, &error)) return Result::Failed;
+							slot = p.StoreMember(*frame.Container, frame.Indices, std::move(key), Value{}, &error);
+							if (!slot) return Result::Failed;
+						}
+					}
+
+					p.SkipWhitespace();
+					if (p.Peek() == '[' || p.Peek() == '{') {
+						if (!p.BeginNode(&error, static_cast<int>(m_Depth + 1))) return Result::Failed;
+						const bool array = p.Advance() == '[';
+						*slot = array ? Value::MakeArray() : Value::MakeObject();
+						p.SkipWhitespace();
+						if (!p.Consume(array ? ']' : '}')) {
+							if (m_Depth == m_Frames.size()) m_Frames.emplace_back();
+							auto& frame = m_Frames[m_Depth++];
+							frame.Container = slot;
+							frame.Members = 0;
+							continue;
+						}
+					}
+					else if (!p.ParseAny(*slot, &error, static_cast<int>(m_Depth + 1))) return Result::Failed;
+
+					while (m_Depth) {
+						auto& frame = m_Frames[m_Depth - 1];
+						const bool array = frame.Container->IsArray();
+						p.SkipWhitespace();
+						if (p.Consume(array ? ']' : '}')) {
+							if (!array) frame.Indices.clear();
+							--m_Depth;
+							continue;
+						}
+						if (!p.Consume(',')) return Fail(error, array
+							? "Expected ',' between array items" : "Expected ',' between object members");
+						p.SkipWhitespace();
+						break;
+					}
+					if (m_Depth) continue;
+					if (!p.ChargeParseWork(m_Key.size() + 1, &error)
+						|| !p.StoreMember(Root, m_Indices, std::move(m_Key), std::move(m_Child), &error)) return Result::Failed;
+					++m_MemberCount;
+					p.SkipWhitespace();
+					if (p.Consume('}')) return Finish(error);
+					if (!p.Consume(',')) return Fail(error, "Expected ',' between object members");
+					p.SkipWhitespace();
+				}
+				return Result::Pending;
+			}
+
+		private:
+			// A parent's vector cannot grow while a descendant is open. Keep the
+			// partial tree in m_Child so cancellation can release it in batches.
+			struct Frame {
+				Value* Container = nullptr;
+				Parser::MemberIndices Indices;
+				size_t Members = 0;
+			};
+			Result Fail(std::string& error, const char* message) {
+				m_Parser.SetError(&error, message);
+				return Result::Failed;
+			}
+			Result Finish(std::string& error) {
+				return m_Parser.Finish(&error) ? Result::Complete : Result::Failed;
+			}
+			Parser m_Parser;
+			Parser::MemberIndices m_Indices;
+			size_t m_MemberCount = 0;
+			std::vector<Frame> m_Frames;
+			size_t m_Depth = 0;
+			std::string m_Key;
 		};
 
 		void WriteIndent(std::string& out, int depth, int indentSize) {
@@ -690,6 +811,10 @@ namespace Funke::Json {
 		}
 	} // namespace
 
+	std::unique_ptr<IncrementalObjectReader> ReadObjectIncrementally(std::string_view text) {
+		return std::make_unique<ObjectReader>(text);
+	}
+
 	Value::Value(std::nullptr_t) {
 	}
 
@@ -777,7 +902,7 @@ namespace Funke::Json {
 		}
 
 		// double(INT_MAX) rounds up; comparing >= INT_MAX+1.0 avoids the UB-on-cast hazard.
-		if (m_Number < static_cast<double>(std::numeric_limits<int>::min()) ||
+		if (!std::isfinite(m_Number) || m_Number < static_cast<double>(std::numeric_limits<int>::min()) ||
 			m_Number >= static_cast<double>(std::numeric_limits<int>::max()) + 1.0) {
 			return fallback;
 		}
@@ -804,7 +929,7 @@ namespace Funke::Json {
 		constexpr double k_MaxSafeI64 = 9223372036854774784.0;  // INT64_MAX rounded down
 		constexpr double k_MinSafeI64 = -9223372036854775808.0; // INT64_MIN is exactly representable
 
-		if (m_Number < k_MinSafeI64 || m_Number > k_MaxSafeI64) {
+		if (!std::isfinite(m_Number) || m_Number < k_MinSafeI64 || m_Number > k_MaxSafeI64) {
 			return fallback;
 		}
 
@@ -827,7 +952,7 @@ namespace Funke::Json {
 		// Same UB hazard as AsInt64Or — use next-lower exactly-representable double.
 		constexpr double k_MaxSafeU64 = 18446744073709549568.0;
 
-		if (m_Number < 0.0 || m_Number > k_MaxSafeU64) {
+		if (!std::isfinite(m_Number) || m_Number < 0.0 || m_Number > k_MaxSafeU64) {
 			return fallback;
 		}
 

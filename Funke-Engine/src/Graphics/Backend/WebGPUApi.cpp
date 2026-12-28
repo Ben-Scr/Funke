@@ -481,6 +481,9 @@ namespace Funke {
 		g_GraphicsApi = GraphicsApi::Unknown;
 		g_GpuVendor = GpuVendor::Unknown;
 		g_SurfaceFormat = wgpu::TextureFormat::Undefined;
+		// Headless shader validation can follow a device with a larger storage budget.
+		g_StorageLightVolumes = false;
+		g_HasTimestampQuery = false;
 
 		g_Initialized = false;
 		g_Headless = false;

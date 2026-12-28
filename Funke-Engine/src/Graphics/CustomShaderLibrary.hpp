@@ -14,6 +14,10 @@ namespace Funke {
 	class FUNKE_API CustomShaderLibrary {
 	public:
 		CustomShaderLibrary() = delete;
+#if defined(FNK_PLATFORM_WEB)
+		static bool BeginWebValidation();
+		static bool WebValidationPending();
+#endif
         static size_t GetLoadedCount();
         static size_t GetCompiledCount();
         // Distinct custom shader assets requested by renderers in this engine frame; excludes fallbacks.

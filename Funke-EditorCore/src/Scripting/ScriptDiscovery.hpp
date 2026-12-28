@@ -2,6 +2,7 @@
 
 #include "Scripting/ScriptType.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -93,6 +94,7 @@ namespace Funke::EditorScriptDiscovery {
 	// Parses the managed GetPackageScriptTypes JSON; names the project scan already found are skipped.
 	void AppendPackageScriptEntries(const std::string& json, std::vector<ScriptEntry>& entries);
 	void MarkDirty();
+	uint64_t GetSourceRevision();
 	void AppendCompiledProjectScriptEntries(const char* json, std::vector<ScriptEntry>& entries);
 	void AppendCompiledProjectScripts(std::vector<ScriptEntry>& entries);
 	void CollectProjectScriptEntries(std::vector<ScriptEntry>& entries);

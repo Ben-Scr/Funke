@@ -955,6 +955,33 @@ namespace {
 	};
 }
 
+TEST_CASE("Save As preserves the project format and hierarchy with an independent scene identity") {
+	using Format = FunkeProject::ProjectAssetSerializationFormat;
+	for (auto format : { Format::Json, Format::Binary }) {
+		PrefabCacheProject project;
+		ProjectManager::GetCurrentProject()->AssetSerializationFormat = format;
+		const auto original = project.PathTo("Original.scene"), copy = project.PathTo("Copy.scene");
+		auto source = Scene::CreateDetachedScene("Original");
+		BuildHierarchyScene(*source);
+		REQUIRE(SceneSerializer::SaveToFile(*source, original));
+		const auto bytes = File::ReadAllBytes(original);
+		source->MarkDirty();
+		REQUIRE(SceneSerializer::SaveCopyToFile(*source, copy));
+		CHECK(source->IsDirty());
+		CHECK(File::ReadAllBytes(original) == bytes);
+		CHECK(SceneSerializer::IsBinarySerializedFile(copy) == (format == Format::Binary));
+		auto first = Scene::CreateDetachedScene("First");
+		auto second = Scene::CreateDetachedScene("Second");
+		REQUIRE(SceneSerializer::LoadFromFile(*first, original));
+		REQUIRE(SceneSerializer::LoadFromFile(*second, copy));
+		CHECK(first->GetName() == "Original");
+		CHECK(second->GetName() == "Copy");
+		CHECK(uint64_t(first->GetSceneId()) != uint64_t(second->GetSceneId()));
+		VerifyHierarchyScene(*first);
+		VerifyHierarchyScene(*second);
+	}
+}
+
 TEST_CASE("Prefab override presence tracks root and child edits without caching live values")
 {
 	PrefabCacheProject project;
@@ -1037,6 +1064,35 @@ TEST_CASE("Prefab root cache keeps shared live scenes and releases destroyed ins
 	second->DestroyEntity(secondInstance);
 	CHECK(SceneSerializer::PurgeUnusedCachedPrefabRoots(true) == 1);
 	CHECK(SceneSerializer::PurgeUnusedCachedPrefabRoots(true) == 0);
+}
+
+TEST_CASE("Digit-leading prefab filenames resolve the same base as dependency discovery") {
+	PrefabCacheProject project;
+	REQUIRE(project.WriteSource());
+	Json::Value other;
+	REQUIRE(Json::TryParse(R"({"Entity":{"uuid":"10002","Transform2D":{"posY":999}}})", other));
+	REQUIRE(project.Write("other.prefab", 1, other));
+	Json::Value viaPath = Json::Value::MakeObject();
+	viaPath.AddMember("PrefabRef", Json::Value("791001"));
+	REQUIRE(project.Write("01base.prefab", 791002, viaPath));
+	Json::Value derived = Json::Value::MakeObject();
+	derived.AddMember("PrefabRef", Json::Value("01base.prefab"));
+	Json::Value overrides = Json::Value::MakeObject();
+	overrides.AddMember("Transform2D.posX", Json::Value(11));
+	derived.AddMember("Overrides", std::move(overrides));
+	REQUIRE(project.Write("derived.prefab", 791003, derived));
+	std::vector<uint64_t> dependencies;
+	std::shared_ptr<const Json::Value> prepared;
+	REQUIRE(SceneSerializer::PreparePrefab(791003, project.PathTo("derived.prefab"), prepared));
+	REQUIRE(SceneSerializer::GetPrefabDependencies(791003, dependencies));
+	CHECK(std::find(dependencies.begin(), dependencies.end(), 1) == dependencies.end());
+	CHECK(std::find(dependencies.begin(), dependencies.end(), 791002) != dependencies.end());
+	auto scene = Scene::CreateDetachedScene("Numeric path");
+	const auto instance = SceneSerializer::InstantiatePrefab(*scene, 791003);
+	REQUIRE(instance != entt::null);
+	const auto& transform = scene->GetComponent<Transform2DComponent>(instance);
+	CHECK(transform.LocalPosition.x == doctest::Approx(11));
+	CHECK(transform.LocalPosition.y == doctest::Approx(2));
 }
 
 TEST_CASE("Prefab root cache retains inherited sources until the detached owner dies")

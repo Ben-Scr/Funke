@@ -2,6 +2,7 @@
 #include "Editor/SpriteSlicing.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <numeric>
 #include <queue>
 #include <unordered_map>
@@ -108,12 +109,15 @@ namespace Funke::SpriteSlicing {
 	int ByGridSize(std::vector<SpriteSlice>& slices, std::string_view stem, int textureWidth, int textureHeight,
 		int cellW, int cellH, int padX, int padY, int offsetX, int offsetY)
 	{
-		if (cellW < 1 || cellH < 1) return 0;
+		if (cellW < 1 || cellH < 1 || padX < 0 || padY < 0 || offsetX < 0 || offsetY < 0) return 0;
+		const std::int64_t stepX = std::int64_t(cellW) + padX;
+		const std::int64_t stepY = std::int64_t(cellH) + padY;
+		if (std::int64_t(offsetX) + cellW > textureWidth || std::int64_t(offsetY) + cellH > textureHeight) return 0;
 		SliceNames names(slices);
 		int emitted = 0;
-		for (int y = offsetY; y + cellH <= textureHeight; y += cellH + padY) {
-			for (int x = offsetX; x + cellW <= textureWidth; x += cellW + padX) {
-				Append(slices, names, stem, emitted++, x, y, cellW, cellH);
+		for (std::int64_t y = offsetY; y + cellH <= textureHeight; y += stepY) {
+			for (std::int64_t x = offsetX; x + cellW <= textureWidth; x += stepX) {
+				Append(slices, names, stem, emitted++, static_cast<int>(x), static_cast<int>(y), cellW, cellH);
 			}
 		}
 		return emitted;
@@ -122,11 +126,14 @@ namespace Funke::SpriteSlicing {
 	int ByGridCount(std::vector<SpriteSlice>& slices, std::string_view stem, int textureWidth, int textureHeight,
 		int columns, int rows, int padX, int padY)
 	{
-		if (columns < 1 || rows < 1) return -1;
-		const int cellW = (textureWidth - (columns - 1) * padX) / columns;
-		const int cellH = (textureHeight - (rows - 1) * padY) / rows;
+		if (columns < 1 || rows < 1 || padX < 0 || padY < 0) return -1;
+		const auto cellW = (textureWidth - std::int64_t(columns - 1) * padX) / columns;
+		const auto cellH = (textureHeight - std::int64_t(rows - 1) * padY) / rows;
 		if (cellW < 1 || cellH < 1) return -1;
-		return ByGridSize(slices, stem, textureWidth, textureHeight, cellW, cellH, padX, padY, 0, 0);
+		// Exclude the remainder so it cannot turn into extra rows or columns of small cells.
+		const int width = static_cast<int>(columns * cellW + std::int64_t(columns - 1) * padX);
+		const int height = static_cast<int>(rows * cellH + std::int64_t(rows - 1) * padY);
+		return ByGridSize(slices, stem, width, height, static_cast<int>(cellW), static_cast<int>(cellH), padX, padY, 0, 0);
 	}
 
 	int ByAlpha(std::vector<SpriteSlice>& slices, std::string_view stem, const std::uint8_t* rgba,

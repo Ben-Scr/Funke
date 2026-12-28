@@ -20,6 +20,7 @@ namespace Funke {
 
 	class Scene;
 	struct ScriptComponent;
+	struct PrefabMeshData;
 
 	// Baked prefab: first spawn serializes the live tree into payloadBlob; subsequent spawns replay from it, skipping disk/JSON/setter overhead.
 	// Names are separate from the blob (NameComponent holds a std::string whose bytes would alias source-entity heap after memcpy).
@@ -46,6 +47,8 @@ namespace Funke {
 		};
 		std::vector<ComponentRecord> components;
 		std::vector<uint8_t> payloadBlob;
+		// Native renderer fields beyond the managed byte prefix own strings and containers.
+		std::shared_ptr<const PrefabMeshData> meshes;
 
 		// False when prefab contains internal entity refs or a component with unwired writeBytes; callers must use the slow path.
 		bool bakeable = true;

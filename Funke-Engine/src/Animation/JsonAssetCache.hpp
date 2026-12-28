@@ -10,7 +10,7 @@
 
 namespace Funke {
 
-	// GUID -> shared immutable instance of a JSON asset. Failed loads are retried at most once per second; every
+	// GUID -> shared immutable instance of a JSON asset. Unchanged failed loads retry at most once per second. Each
 	// reload or store swaps the pointer so holders can detect changes by comparing it.
 	template<typename T>
 	class JsonAssetCache {
@@ -26,7 +26,7 @@ namespace Funke {
 				it = m_Entries.emplace(guid, Entry{}).first;
 				Load(guid, it->second);
 			}
-			else if (!it->second.Value && std::chrono::steady_clock::now() - it->second.LastAttempt > std::chrono::seconds(1)) {
+			else if (!it->second.Value && RetryDue(it->second)) {
 				Load(guid, it->second);
 			}
 			return it->second.Value;
@@ -36,7 +36,11 @@ namespace Funke {
 			Entry& entry = m_Entries[guid];
 			entry.Value = std::make_shared<const T>(value);
 			++m_Revision;
-			if (!path.empty()) entry.Path = path;
+			if (!path.empty()) {
+				entry.Path = path;
+				entry.Stamp = FileStamp::Read(path);
+				entry.Failed = false;
+			}
 		}
 
 		void Invalidate(uint64_t guid) {
@@ -49,10 +53,9 @@ namespace Funke {
 		size_t ReloadChangedFromDisk() {
 			size_t reloaded = 0;
 			for (auto& [guid, entry] : m_Entries) {
-				if (entry.Path.empty() || !KnownFileStamps::HasChangedOnDisk(entry.Path)) continue;
-				Load(guid, entry);
-				++m_Revision;
-				++reloaded;
+				if (entry.Path.empty()) continue;
+				if (FileStamp::Read(entry.Path) == entry.Stamp && !RetryDue(entry)) continue;
+				if (Load(guid, entry)) ++reloaded;
 			}
 			return reloaded;
 		}
@@ -69,15 +72,28 @@ namespace Funke {
 		struct Entry {
 			std::shared_ptr<const T> Value;
 			std::string Path;
+			FileStamp Stamp;
+			bool Failed = false;
 			std::chrono::steady_clock::time_point LastAttempt{};
 		};
 
-		void Load(uint64_t guid, Entry& entry) {
+		static bool RetryDue(const Entry& entry) {
+			return entry.Failed && std::chrono::steady_clock::now() - entry.LastAttempt >= std::chrono::seconds(1);
+		}
+
+		bool Load(uint64_t guid, Entry& entry) {
 			entry.LastAttempt = std::chrono::steady_clock::now();
-			entry.Path = AssetRegistry::ResolvePath(guid);
+			const auto path = AssetRegistry::ResolvePath(guid);
+			if (!path.empty()) entry.Path = path;
+			// A direct inspector read can update the global stamp without refreshing this entry.
+			entry.Stamp = FileStamp::Read(entry.Path);
 			T value{};
-			if (!entry.Path.empty() && m_Loader(entry.Path, value)) entry.Value = std::make_shared<const T>(std::move(value));
-			else entry.Value.reset();
+			const bool retry = entry.Failed;
+			entry.Failed = path.empty() || !m_Loader(path, value);
+			if (entry.Failed) return false;
+			if (entry.Value || retry) ++m_Revision;
+			entry.Value = std::make_shared<const T>(std::move(value));
+			return true;
 		}
 
 		uint64_t m_Revision = 0;

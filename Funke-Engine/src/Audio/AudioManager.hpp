@@ -232,6 +232,8 @@ namespace Funke {
 		static AudioHandle FindAudioByRawPath(const std::string& rawPath);
 		static bool RegisterAudioData(const Audio& audio);
 		static void UnregisterAudioData(const Audio& audio);
+		template<class Matches> static void DetachClips(Matches matches);
+		static void FreeClip(AudioHandle::HandleType id);
 		static uint32_t CreateSoundInstance(const AudioHandle& audioHandle);
 		static void DestroySoundInstance(uint32_t instanceId);
 		static void RecycleSoundInstance(uint32_t index);

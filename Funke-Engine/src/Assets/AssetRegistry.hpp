@@ -5,6 +5,7 @@
 #include "Core/Export.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,6 +47,8 @@ namespace Funke {
 
 		// Content-only edits keep path/GUID indexes and unrelated prefab templates valid.
 		static bool RefreshAssetPathIncremental(const std::string& path, bool metadataChanged);
+		// Reports the indexed ID for an existing file without creating metadata on a watcher miss.
+		static bool RefreshAssetPathIncremental(const std::string& path, bool metadataChanged, uint64_t& assetId);
 		// Standalone runtimes set this true: their Assets/ never changes on disk, so the registry
 		// trusts a shipped manifest (skips the directory walk) and never re-scans on a resolve miss.
 		// Editors leave it false so on-disk edits are detected. Set BEFORE the first Sync.
@@ -73,11 +76,17 @@ namespace Funke {
 		static bool IsFont(uint64_t assetId);
 		static std::vector<Record> GetAssetsByKind(AssetKind kind);
 		static std::vector<Record> FindAll(AssetKind kind, const std::string& pathPrefix = {});
+		// Script FindAll immediately loads every match. Check groups of paths together.
+		static std::vector<Record> FindAllForLoad(AssetKind kind, const std::string& pathPrefix);
 		static std::string GetDisplayName(uint64_t assetId);
 		static std::string GetMetaPath(const std::string& assetPath);
 		static void DeleteCompanionMetadata(const std::string& assetPath);
-		static void MoveCompanionMetadata(const std::string& from, const std::string& to);
+		static bool MoveCompanionMetadata(const std::string& from, const std::string& to);
 		static TextureMeta ReadTextureMeta(const std::string& assetPath);
+		// Main thread, after ResolvePath. Only immutable projects can skip the second stamp check.
+		static TextureMeta ReadTextureMetaForLoad(uint64_t assetId, const std::string& path);
+		// Pass the .meta entry from the current directory walk only, never a saved listing.
+		static TextureMeta ReadListedTextureMeta(const std::string& assetPath, const std::filesystem::directory_entry& sidecar);
 		// Merge-write `import` and `sprites` blocks; preserves all other meta fields already on disk.
 		static bool WriteTextureMeta(const std::string& assetPath, const TextureMeta& meta);
 	};

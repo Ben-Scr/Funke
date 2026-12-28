@@ -2137,6 +2137,13 @@ static void AssetBoxTests() {
 	box();
 	host.Held = {};
 	CHECK(assets.Selection().size() == 4 && assets.IsSelected(4));
+	CHECK(assets.Selection() == std::vector<int>({ 4, 0, 1, 2 }));
+	// Extending from the previous anchor keeps the original order and adds only new hits.
+	host.Frame({}, 1);
+	host.Held.Hold(KeyCode::LeftControl).Hold(KeyCode::LeftShift);
+	CHECK(host.ClickKey(assets.TileKey(1)));
+	CHECK(assets.Selection() == std::vector<int>({ 4, 0, 1, 2, 3 }));
+	host.Held = {};
 	host.Click(sx, sy);
 	CHECK(assets.Selection().empty());
 	// Back goes up one folder; the slider in the footer sizes the tiles.
@@ -2747,6 +2754,14 @@ static void AnimationTests() {
 	for (int i = 1; i <= 6; ++i) host.Hold(ax + 14 - 30 * float(i) / 6, ay - 9 + (by - ay + 18) * float(i) / 6);
 	host.Release(ax - 16, by + 9);
 	CHECK(sheet.Selection().size() == 2 && sheet.IsSelected(1, 0) && sheet.IsSelected(2, 0));
+	sheet.SetSelection({ { 2, 0 }, { 1, 1 } });
+	host.Held.Hold(KeyCode::LeftControl);
+	host.Frame({}, 1);
+	host.Press(ax + 14, ay - 9);
+	host.Hold(ax - 16, by + 9);
+	host.Release(ax - 16, by + 9);
+	CHECK(sheet.Selection() == std::vector<KeyRef>({ { 2, 0 }, { 1, 1 }, { 1, 0 } }));
+	host.Held = {};
 	// The ruler scrubs to the frame grid.
 	float time = -1;
 	sheet.TimeChanged = [&](float t) { time = t; };
@@ -2815,6 +2830,14 @@ static void AnimationTests() {
 	CHECK(curveHost.Doc.GetBounds(curves.CanvasKey(), canvas));
 	curveHost.Click(canvas.X + curves.TimeToX(1.5f), canvas.Y + 10);
 	CHECK(curves.Selection().empty() && std::fabs(curves.Time - 1.5f) < 1e-3f);
+	// Drag two keys past the unselected last key. Selection follows their new indices.
+	curves.SetSelection({ { 0, 0 }, { 0, 1 } });
+	curveHost.Frame({}, 1);
+	CHECK(curves.KeyPosition(curveHost.Doc, 0, 0, x, y));
+	curveHost.Press(x, y);
+	curveHost.Hold(x + 1.2f * curves.PixelsPerSecond, y);
+	curveHost.Release(x + 1.2f * curves.PixelsPerSecond, y);
+	CHECK(curves.Selection() == std::vector<KeyRef>({ { 0, 0 }, { 0, 2 } }));
 }
 
 static void NodeGraphTests() {

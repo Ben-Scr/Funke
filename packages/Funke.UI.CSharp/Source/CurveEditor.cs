@@ -68,7 +68,7 @@ public sealed class CurveEditor
     public int SelectedIndex => selected;
     /// <summary>The handles of a key move apart; otherwise moving one turns the other to keep the curve smooth.</summary>
     public bool BrokenTangents { get; set; }
-    /// <summary>Keys land on multiples of these while dragged; zero places them freely.</summary>
+    /// <summary>Keys land on multiples of these when added or dragged; zero places them freely.</summary>
     public float SnapX { get; set; }
     public float SnapY { get; set; }
     public bool ShowToolbar { get; set; } = true;
@@ -182,18 +182,27 @@ public sealed class CurveEditor
         (CurvePreset.Bell, "curveEditor.bell")
     ];
 
-    /// <summary>Adds a key at a time and value with flat handles a third of the way to its neighbours; returns its index.</summary>
+    private bool SnapPosition(ref float x, ref float y)
+    {
+        if (SnapX > 0) x = MathF.Round(x / SnapX) * SnapX;
+        if (SnapY > 0) y = MathF.Round(y / SnapY) * SnapY;
+        return float.IsFinite(x) && float.IsFinite(y);
+    }
+
+    /// <summary>Adds a key and returns its index, or -1 if the time is taken or the edit is invalid.</summary>
     public int AddKey(float x, float y)
     {
         var keys = curve.Keys;
-        if (keys.Count >= k_MaxKeys) return -1;
-        int at = keys.FindIndex(k => k.Position.X > x);
+        if (readOnly || keys.Count >= k_MaxKeys || !SnapPosition(ref x, ref y)) return -1;
+        int at = keys.FindIndex(k => k.Position.X >= x);
         if (at < 0) at = keys.Count;
+        else if (keys[at].Position.X == x) return -1;
         float left = at > 0 ? x - keys[at - 1].Position.X : .2f, right = at < keys.Count ? keys[at].Position.X - x : .2f;
         // The handles follow the curve's slope there, so adding a key on the curve does not bend it.
         float slope = (curve.Evaluate(x + 1e-3f) - curve.Evaluate(x - 1e-3f)) / 2e-3f;
         if (!float.IsFinite(slope) || keys.Count < 2) slope = 0;
         float l = Math.Max(1e-3f, left / 3), r = Math.Max(1e-3f, right / 3);
+        if (!float.IsFinite(l) || !float.IsFinite(r) || !float.IsFinite(l * slope) || !float.IsFinite(r * slope)) return -1;
         keys.Insert(at, new CurveKey(new(x, y), new(-l, -l * slope), new(r, r * slope)));
         ClampHandles(at - 1);
         ClampHandles(at);
@@ -226,13 +235,16 @@ public sealed class CurveEditor
     public void MoveKey(int index, float x, float y, bool commit = false)
     {
         var keys = curve.Keys;
-        if (index < 0 || index >= keys.Count) return;
-        if (SnapX > 0) x = MathF.Round(x / SnapX) * SnapX;
-        if (SnapY > 0) y = MathF.Round(y / SnapY) * SnapY;
-        float lo = index > 0 ? keys[index - 1].Position.X + 1e-3f : float.MinValue, hi = index < keys.Count - 1 ? keys[index + 1].Position.X - 1e-3f : float.MaxValue;
+        if (readOnly || index < 0 || index >= keys.Count || !SnapPosition(ref x, ref y)) return;
+        float previous = index > 0 ? keys[index - 1].Position.X : float.NegativeInfinity;
+        float next = index + 1 < keys.Count ? keys[index + 1].Position.X : float.PositiveInfinity;
+        if (x == previous || x == next) return;
+        float lo = previous + 1e-3f, hi = next - 1e-3f;
+        float time = lo <= hi ? Math.Clamp(x, lo, hi) : lo / 2 + hi / 2;
+        // A small gap can round away at large times. Only commit strictly ordered keys.
+        if (time <= previous || time >= next) return;
         var k = keys[index];
-        // Between neighbours closer than that there is only the middle.
-        k.Position = new(lo <= hi ? Math.Clamp(x, lo, hi) : lo / 2 + hi / 2, y);
+        k.Position = new(time, y);
         keys[index] = k;
         ClampHandles(index - 1);
         ClampHandles(index);

@@ -65,6 +65,7 @@ public sealed class Graph
         {
             if (t01 <= Keys[i].Position.X)
             {
+                if (t01 == Keys[i].Position.X) return Keys[i].Position.Y;
                 CurveKey a = Keys[i - 1], b = Keys[i];
                 Vector2 p0 = a.Position;
                 Vector2 p1 = new(a.Position.X + a.OutTangent.X, a.Position.Y + a.OutTangent.Y);
@@ -117,28 +118,38 @@ public sealed class Graph
 
     // Total: empty/garbage yields a default curve (never null), since the field-edit
     // path skips null and would otherwise silently drop the field.
-    internal static Graph Deserialize(string s)
-    {
-        var g = new Graph();
-        if (string.IsNullOrWhiteSpace(s)) return g;
+    internal static Graph Deserialize(string s) => Deserialize(s, out _);
 
-        var ic = CultureInfo.InvariantCulture;
+    internal static Graph Deserialize(string s, out string? error)
+    {
+        error = null;
+        var graph = new Graph();
+        if (string.IsNullOrWhiteSpace(s)) return graph;
+
         var keys = new List<CurveKey>();
+        Span<float> values = stackalloc float[6];
         foreach (string part in s.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
-            string[] f = part.Split(',');
-            if (f.Length < 6) continue;
-            if (float.TryParse(f[0], NumberStyles.Float, ic, out float px)
-                && float.TryParse(f[1], NumberStyles.Float, ic, out float py)
-                && float.TryParse(f[2], NumberStyles.Float, ic, out float ix)
-                && float.TryParse(f[3], NumberStyles.Float, ic, out float iy)
-                && float.TryParse(f[4], NumberStyles.Float, ic, out float ox)
-                && float.TryParse(f[5], NumberStyles.Float, ic, out float oy))
+            string[] fields = part.Split(',');
+            bool valid = fields.Length == values.Length;
+            for (int i = 0; valid && i < values.Length; ++i)
+                valid = float.TryParse(fields[i], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i])
+                    && float.IsFinite(values[i]);
+            if (!valid)
             {
-                keys.Add(new CurveKey(new Vector2(px, py), new Vector2(ix, iy), new Vector2(ox, oy)));
+                error = $"curve key {keys.Count} must contain six finite numbers";
+                return graph;
             }
+            if (keys.Count > 0 && values[0] <= keys[^1].Position.X)
+            {
+                error = $"curve key {keys.Count} must follow the previous key in X";
+                return graph;
+            }
+            keys.Add(new CurveKey(new Vector2(values[0], values[1]), new Vector2(values[2], values[3]),
+                new Vector2(values[4], values[5])));
         }
-        if (keys.Count >= 2) g.Keys = keys;
-        return g;
+        if (keys.Count < 2) error = "a curve needs at least two keys";
+        else graph.Keys = keys;
+        return graph;
     }
 }

@@ -70,9 +70,9 @@ def extend(classes, slots, directory):
             classes[widget].append(f"    WidgetEvent<{value}> OnValueChanged {{ get {{ return ValueChanged; }} set {{}} }}")
         previous = {"Interactable": "    private bool wasHovered, wasFocused;\n",
                     "InputField": "    private bool hasText, wasFocused;\n    private string lastText;\n"}.get(widget, "")
-        if any(event == "ValueChanged" for event, _ in events):
-            value = next(t for event, t in events if event == "ValueChanged")
-            declarations.append(f"    void FkChanged({value} value) {{ ValueChanged.Invoke(value); }}")
+        changed = next(((event, t) for event, t in events if event in ("ValueChanged", "SelectedIndexChange")), None)
+        if changed:
+            declarations.append(f"    void FkChanged({changed[1]} value) {{ {changed[0]}.Invoke(value); }}")
         if widget == "InputField":
             declarations.append("    void FkObserveText(string value) { hasText = true; lastText = value; }")
         if widget in POLL:

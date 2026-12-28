@@ -6,7 +6,7 @@ namespace Funke.ScriptCompiler;
 // Read back only when everything MSBuild looked at is unchanged; any doubt means a normal evaluation.
 static class ProjectEvaluationCache
 {
-    const int k_Version = 1;
+    const int k_Version = 4;
     static readonly string[] s_InheritedFiles =
     [
         "Directory.Build.props", "Directory.Build.targets", "Directory.Build.rsp", "Directory.Packages.props",
@@ -23,6 +23,8 @@ static class ProjectEvaluationCache
         public List<string> CscArguments { get; set; } = [];
         public List<string[]> CopyLocal { get; set; } = [];
         public Dictionary<string, long> ProjectFiles { get; set; } = [];
+        public Dictionary<string, string?>? Imports { get; set; }
+        public Dictionary<string, bool>? ImportConditions { get; set; }
         public List<string> SourceFiles { get; set; } = [];
         public List<string> Inputs { get; set; } = [];
     }
@@ -43,11 +45,11 @@ static class ProjectEvaluationCache
     {
         if (inputs == null) return;
         string path = CachePath(projectPath);
-        string temporary = path + "." + Environment.ProcessId + ".tmp";
         try
         {
             // A referenced project's own files are not tracked here.
-            if (evaluation.ProjectFiles.Keys.Any(f => File.ReadAllText(f).Contains("<ProjectReference", StringComparison.OrdinalIgnoreCase)))
+            if (evaluation.Imports == null || evaluation.Imports.Any(p => p.Value != null &&
+                    File.ReadAllText(p.Key).Contains("<ProjectReference", StringComparison.OrdinalIgnoreCase)))
             {
                 File.Delete(path);
                 return;
@@ -62,18 +64,16 @@ static class ProjectEvaluationCache
                 CscArguments = [.. evaluation.CscArguments],
                 CopyLocal = evaluation.CopyLocal.Select(c => new[] { c.Source, c.Destination }).ToList(),
                 ProjectFiles = evaluation.ProjectFiles.ToDictionary(p => p.Key, p => p.Value.Ticks),
+                Imports = evaluation.Imports,
+                ImportConditions = evaluation.ImportConditions,
                 SourceFiles = [.. evaluation.SourceFiles],
                 // Restore and SDK are results of the run, so they are read afterwards.
                 Inputs = [.. inputs, .. CollectResults(Path.GetDirectoryName(projectPath)!, evaluation.RoslynDirectory)],
             };
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(temporary, JsonSerializer.Serialize(entry, CompilerHost.JsonOptions));
-            File.Move(temporary, path, overwrite: true);
+            CompilerOutput.WriteAtomically(path, file => JsonSerializer.Serialize(file, entry, CompilerHost.JsonOptions));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            try { File.Delete(temporary); } catch (Exception) { }
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     public static ProjectEvaluation? Load(string projectPath, string fingerprint)
@@ -90,7 +90,7 @@ static class ProjectEvaluationCache
             string directory = Path.GetDirectoryName(projectPath)!;
             var inputs = CollectInputs(directory);
             inputs.AddRange(CollectResults(directory, entry.RoslynDirectory));
-            if (!inputs.SequenceEqual(entry.Inputs)) return null;
+            if (!inputs.SequenceEqual(entry.Inputs) || !ProjectEvaluation.ImportsCurrent(entry.Imports, entry.ImportConditions)) return null;
 
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var sources = new HashSet<string>(entry.SourceFiles, comparer);
@@ -103,6 +103,8 @@ static class ProjectEvaluationCache
                 CscArguments = entry.CscArguments,
                 CopyLocal = entry.CopyLocal.Select(c => (c[0], c[1])).ToList(),
                 ProjectFiles = entry.ProjectFiles.ToDictionary(p => p.Key, p => new DateTime(p.Value, DateTimeKind.Utc), comparer),
+                Imports = entry.Imports,
+                ImportConditions = entry.ImportConditions!,
                 SourceFiles = sources,
             };
         }
@@ -174,5 +176,25 @@ static class ProjectEvaluationCache
     {
         var file = new FileInfo(path);
         if (file.Exists) inputs.Add($"{file.FullName}|{file.LastWriteTimeUtc.Ticks}|{file.Length}");
+    }
+}
+
+// Evaluation runs before the SDK Roslyn assemblies are resolved.
+static class CompilerOutput
+{
+    internal static void WriteAtomically(string path, Action<Stream> write)
+    {
+        string temporary = Path.Combine(Path.GetDirectoryName(path)!, $".fnk-{Guid.NewGuid():N}.tmp");
+        var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (file) write(file);
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 }

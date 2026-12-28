@@ -8,6 +8,7 @@ never contact the registry. No editor, no build, no network beyond 127.0.0.1.
     python scripts/ci/cli_package_registry_test.py [--funke <funke exe>] [--keep]
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.server
 import io
@@ -147,11 +148,46 @@ def main() -> int:
         check("unknown name is explained with similar names", "not in the package registry" in result.stderr and APP in result.stderr, result.stderr)
         check("unknown name changes nothing", snapshot(project) == before)
 
+        # Each simultaneous lookup has a different answer. A shared file can leak the other response.
+        for suffix in ("Alpha", "Beta"):
+            Registry.files[f"/{suffix}.json"] = Registry.files["/index.json"].replace(APP.encode(), (APP + suffix).encode())
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            lookups = [pool.submit(run, project, "package", "add", "Probe.Registry", registry=f"{base}/{s}.json")
+                       for s in ("Alpha", "Beta")]
+            for suffix, task in zip(("Alpha", "Beta"), lookups):
+                result = task.result()
+                check(f"concurrent lookup sees its own {suffix} index",
+                      result.returncode == 1 and APP + suffix in result.stderr and LIB in result.stderr, result.stderr)
+        check("private registry directories removed", not list((project / ".funke").glob("cli-registry-*")))
+
+        # A sharing violation during replacement must leave the previous result and unrelated siblings alone.
+        if os.name == "nt":
+            tool = funke.with_name("Funke-PackageTool.exe")
+            if not tool.exists():
+                tool = funke.parent.parent / "Funke-PackageTool" / tool.name
+            output = work / "existing.json"
+            output.write_bytes(b"old")
+            other = work / "existing.json.tmp"
+            other.write_bytes(b"other")
+            fetch = [str(tool), "registry-fetch", base + "/index.json", str(output)]
+            with output.open("rb"):
+                failed = subprocess.run(fetch, capture_output=True, timeout=30, creationflags=NO_WINDOW)
+            check("failed index replacement preserves previous file", failed.returncode != 0 and output.read_bytes() == b"old")
+            check("failed index replacement cleans staging file", not list(work.glob(".registry-*.tmp")))
+            retry = subprocess.run(fetch, capture_output=True, timeout=30, creationflags=NO_WINDOW)
+            check("retry publishes complete index", retry.returncode == 0 and output.read_bytes() == Registry.files["/index.json"])
+            check("unrelated temporary file survives", other.read_bytes() == b"other")
+
         # 3. Registry unreachable.
+        stale = project / ".funke" / "cli-registry-index.json"
+        stale.parent.mkdir(exist_ok=True)
+        stale.write_bytes(Registry.files["/index.json"])
         result = run(project, "package", "add", APP, registry="http://127.0.0.1:9/index.json")
         check("unreachable registry exits 1", result.returncode == 1, str(result.returncode))
         check("unreachable registry is named", "could not be reached" in result.stderr and "127.0.0.1:9" in result.stderr, result.stderr)
         check("unreachable registry changes nothing", snapshot(project) == before)
+        check("offline lookup ignores unrelated old index", stale.is_file() and stale.read_bytes() == Registry.files["/index.json"])
+        stale.unlink(missing_ok=True)
 
         # 4. Corrupt release: the dependency downloads first and must be removed again.
         publish(base, app_sha="0" * 64)

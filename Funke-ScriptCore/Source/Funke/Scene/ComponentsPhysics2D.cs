@@ -401,6 +401,11 @@ public class PolygonCollider2D : Collider2D
         InternalCalls.PolygonCollider2D_SetPaths(RequireComponent<PolygonCollider2D>(), packed, counts);
     }
 
+    /// <summary>
+    /// Writes up to <see cref="MaxVertices"/> points of the first convex piece and returns how many, or 0 before the physics
+    /// shape exists. Despite the name they are not world positions: scale, size and offset are applied, but the entity's
+    /// position and rotation are not.
+    /// </summary>
     public int GetWorldPoints(Span<Vector2> outPoints)
     {
         if (outPoints.Length == 0) return 0;

@@ -1362,21 +1362,9 @@ namespace Funke::UIEditor {
 		const std::filesystem::path file = Path::FromUtf8(path);
 		const std::string name = Path::ToUtf8(file.stem());
 		if (name.empty() || !ProjectInternal::IsValidSceneName(name)) { if (error) *error = "'" + name + "' is not a valid scene name"; return false; }
-		Json::Value root = SceneSerializer::SerializeScene(*m_EditedScene);
-		// The copy is a scene of its own: its name follows the file, and it gets a new scene ID.
-		if (Json::Value* member = root.FindMember("name")) *member = Json::Value(name);
-		if (Json::Value* member = root.FindMember("sceneId")) *member = Json::Value(std::to_string(uint64_t(UUID())));
-		std::error_code code;
-		std::filesystem::create_directories(file.parent_path(), code);
-		const std::filesystem::path temp = file.string() + ".tmp";
-		{
-			std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-			out << Json::Stringify(root, true) << '\n';
-			if (!out) { if (error) *error = "Could not write " + path; return false; }
-		}
-		std::filesystem::rename(temp, file, code);
-		if (code) { if (error) *error = code.message(); return false; }
-		return true;
+		if (SceneSerializer::SaveCopyToFile(*m_EditedScene, path)) return true;
+		if (error) *error = "Could not write " + path;
+		return false;
 	}
 
 	void EditorContext::MarkSceneChanged() {

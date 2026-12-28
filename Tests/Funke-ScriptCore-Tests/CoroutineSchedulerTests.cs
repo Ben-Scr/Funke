@@ -20,6 +20,57 @@ public sealed class CoroutineSchedulerTests : IDisposable
     }
 
     [Fact]
+    public async Task WaitUntilPropagatesPredicateErrorsWithoutStoppingOtherWaits()
+    {
+        var failure = new InvalidOperationException("condition");
+        int cleanup = 0, success = 0;
+        async Task Wait(bool handle)
+        {
+            try
+            {
+                await new WaitUntil(() => throw failure);
+                success++;
+            }
+            catch (InvalidOperationException ex) when (handle) { Assert.Same(failure, ex); }
+            finally { cleanup++; }
+        }
+        var caught = Wait(true);
+        var faulted = Wait(false);
+        CoroutineScheduler.RegisterCondition(() => success++, default, () => true);
+        CoroutineScheduler.PumpUpdate(0.1f);
+        CoroutineScheduler.PumpUpdate(0.1f);
+        await caught;
+        Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => faulted));
+        Assert.Equal(2, cleanup);
+        Assert.Equal(1, success);
+    }
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 2)]
+    [InlineData(2, 3)]
+    public void PostedFrameWaitsStartCountingAfterTheirRegistrationTick(int count, int expected)
+    {
+        int tick = 0;
+        var order = new List<int>();
+        var context = FunkeSynchronizationContext.Instance;
+        async Task Wait()
+        {
+            order.Add(tick);
+            if (count == 0) await new WaitForNextFrame();
+            else await new WaitForFrames(count);
+            order.Add(tick);
+        }
+        context.Post(state =>
+        {
+            _ = Wait();
+            context.Post(other => { _ = Wait(); }, null);
+        }, null);
+        for (tick = 1; tick <= 4; ++tick) CoroutineScheduler.PumpUpdate(0.1f);
+        Assert.Equal(new[] { 1, 1, expected, expected }, order);
+    }
+
+    [Fact]
     public void FrameSecondsAndFixedWaitsAdvanceOnlyOnTheirOwnGlobalTick()
     {
         int frames = 0, seconds = 0, fixedTicks = 0;

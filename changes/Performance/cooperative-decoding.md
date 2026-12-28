@@ -1,0 +1,1 @@
+- Web builds without threads can decode several small assets per pump. A Windows test of this scheduling path needed 252 calls instead of 501 for 500 small textures. The p99 call duration rose from 1.04 to 1.97 ms.

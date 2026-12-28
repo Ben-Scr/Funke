@@ -84,6 +84,7 @@ EM_JS(void, FunkeWeb_VideoSeek, (int id, double seconds), {
 	const v = Module.funkeVideos && Module.funkeVideos.map.get(id);
 	if (!v) return;
 	v.ended = false;
+	v.lastTime = -1;
 	v.el.currentTime = seconds;
 });
 
@@ -116,7 +117,7 @@ EM_JS(int, FunkeWeb_VideoPoll, (int id, double* state), {
 // Copies the element's current picture into the texture when it changed; 1 when it did.
 EM_JS(int, FunkeWeb_VideoUpload, (int id, void* device, void* texture, int width, int height), {
 	const v = Module.funkeVideos && Module.funkeVideos.map.get(id);
-	if (!v || v.el.readyState < 2) return 0;
+	if (!v || v.el.seeking || v.el.readyState < 2) return 0;
 	const time = v.el.currentTime;
 	if (time === v.lastTime && v.frame === v.shown) return 0;
 	const w = Math.min(width, v.el.videoWidth), h = Math.min(height, v.el.videoHeight);
@@ -328,8 +329,7 @@ namespace Funke {
 		Player* p = Find(player);
 		if (!p || p->Failed) return false;
 		if (p->AtEnd) {
-			FunkeWeb_VideoSeek(p->Element, 0.0);
-			p->Clock = 0.0;
+			Seek(player, 0.0f);
 		}
 		p->Playing = true;
 		p->AtEnd = false;

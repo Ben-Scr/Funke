@@ -1,4 +1,5 @@
 #include "Editor/FunkePackageInstaller.hpp"
+#include "Editor/PackageUpdateTransaction.hpp"
 #include "Packages/PackageLockRestore.hpp"
 
 #include "Core/EngineModules.hpp"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <sstream>
 #include <unordered_set>
 
@@ -462,32 +464,37 @@ namespace Funke {
 			return content;
 		}
 
-		// If the .csproj doesn't yet `<Import>` the FunkePackages.props file, splice it in
-		// just before `</Project>`. Idempotent — does nothing if the import is already there.
-		void EnsureCsprojImportsPackagesProps(const std::string& csprojPath) {
-			if (!File::Exists(csprojPath)) {
-				return;
-			}
-			std::string content = File::ReadAllText(csprojPath);
-			if (content.find("FunkePackages.props") != std::string::npos) {
-				return;
-			}
+		// Publish the manifest last. A failed import or project save restores the generated files.
+		bool WritePackageReferences(const FunkeProject& project, const std::function<bool()>& saveProject = {}) {
+			const auto directory = Path::FromUtf8(project.PackagesDirectory);
+			const auto props = directory / "FunkePackages.props";
+			const auto csproj = Path::FromUtf8(project.CsprojPath);
+			std::error_code ec;
+			std::filesystem::create_directories(directory, ec);
+			if (ec) return false;
+			PackageUpdateTransaction transaction(directory, directory);
+			if (!transaction.CaptureFile(props) || !transaction.CaptureFile(csproj)) return false;
 
-			const std::string importLine =
-				"  <Import Project=\"Packages/FunkePackages.props\" Condition=\"Exists('Packages/FunkePackages.props')\" />\n";
+			const auto manifests = FunkePackageInstaller::EnumerateAll(project.RootDirectory);
+			const auto resolution = FunkePackageInstaller::ResolveProject(project, manifests);
+			const auto content = BuildPackagesPropsContent(resolution.LoadOrder, manifests);
+			const auto path = Path::ToUtf8(props);
+			// Keep the timestamp when MSBuild inputs are unchanged.
+			if ((!File::Exists(path) || File::ReadAllText(path) != content) && !File::WriteAllText(path, content))
+				return false;
 
-			const std::string closing = "</Project>";
-			const auto pos = content.rfind(closing);
-			if (pos == std::string::npos) {
-				return;
+			if (!project.CsprojPath.empty() && File::Exists(project.CsprojPath)) {
+				auto xml = File::ReadAllText(project.CsprojPath);
+				if (xml.find("FunkePackages.props") == std::string::npos) {
+					const auto end = xml.rfind("</Project>");
+					if (end == std::string::npos) return false;
+					xml.insert(end, "  <Import Project=\"Packages/FunkePackages.props\" Condition=\"Exists('Packages/FunkePackages.props')\" />\n\n");
+					if (!File::WriteAllText(project.CsprojPath, xml)) return false;
+				}
 			}
-
-			content.insert(pos, importLine + "\n");
-			if (!File::WriteAllText(csprojPath, content)) {
-				FNK_ERROR_TAG("FunkePackages", "Failed to patch {} (write error)", csprojPath);
-				return;
-			}
-			FNK_INFO_TAG("FunkePackages", "Patched {} to import FunkePackages.props", csprojPath);
+			if (saveProject && !saveProject()) return false;
+			transaction.Commit();
+			return true;
 		}
 	}
 
@@ -536,18 +543,13 @@ namespace Funke {
 		}
 
 		project.Packages.push_back(packageName);
-		if (!project.Save()) {
-			// Reporting success here would leave the package live only in memory; it vanishes on next open.
+		if (!WritePackageReferences(project, [&] { return project.Save(); })) {
 			project.Packages.pop_back();
 			project.Modules = previousModules;
 			result.EnabledModules.clear();
-			result.Message = "Could not save project.json for '" + project.Name + "' (read-only or locked?); '"
-				+ packageName + "' was not installed.";
-			FNK_ERROR_TAG("FunkePackages", "{}", result.Message);
+			result.Message = "Could not save project.json or package references for '" + project.Name + "'.";
 			return result;
 		}
-
-		RegeneratePackageReferences(project);
 
 		result.Success = true;
 		result.Message = "Installed '" + packageName + "' to project '" + project.Name + "'";
@@ -658,8 +660,9 @@ namespace Funke {
 				if (!entry.is_regular_file(entryEc) || entryEc) continue;
 
 				const std::string filename = entry.path().filename().generic_string();
-				if (filename.size() <= prefix.size()) continue;
-				if (filename.compare(0, prefix.size(), prefix) != 0) continue;
+				if (!filename.starts_with(prefix)) continue;
+				const auto suffix = std::string_view(filename).substr(prefix.size());
+				if (suffix != "dll" && suffix != "pdb" && suffix != "deps.json" && suffix != "runtimeconfig.json") continue;
 
 				toRemove.push_back(entry.path());
 			}
@@ -698,13 +701,11 @@ namespace Funke {
 
 		const std::string removed = *it;
 		const auto next = project.Packages.erase(it);
-		if (!project.Save()) {
+		if (!WritePackageReferences(project, [&] { return project.Save(); })) {
 			project.Packages.insert(next, removed);
-			result.Message = "Could not save project.json. The package was not removed.";
+			result.Message = "Could not save project.json or package references. The package was not removed.";
 			return result;
 		}
-
-		RegeneratePackageReferences(project);
 
 		// Delete any Pkg.<Name>.dll / .pdb / .deps.json / .runtimeconfig.json copies
 		// that dotnet build placed in the user project's bin tree. Without this, stale
@@ -717,25 +718,8 @@ namespace Funke {
 		return result;
 	}
 
-	void FunkePackageInstaller::RegeneratePackageReferences(const FunkeProject& project) {
-		std::error_code ec;
-		std::filesystem::create_directories(project.PackagesDirectory, ec);
-
-		auto manifests = EnumerateAll(project.RootDirectory);
-		const PackageResolution resolution = ResolveProject(project, manifests);
-		const std::string content = BuildPackagesPropsContent(resolution.LoadOrder, manifests);
-
-		std::filesystem::path propsPath = std::filesystem::path(project.PackagesDirectory) / "FunkePackages.props";
-		// Unchanged content keeps its write time: a rewrite made MSBuild rebuild the scripts and the editor's
-		// in-process compiler re-run MSBuild ("project files changed") after every refresh.
-		const std::string propsPathString = propsPath.generic_string();
-		if (!File::Exists(propsPathString) || File::ReadAllText(propsPathString) != content)
-			(void)File::WriteAllText(propsPathString, content);
-
-		EnsureCsprojImportsPackagesProps(project.CsprojPath);
-
-		FNK_INFO_TAG("FunkePackages", "Regenerated {} ({} package(s))",
-			propsPath.generic_string(), project.Packages.size());
+	bool FunkePackageInstaller::RegeneratePackageReferences(const FunkeProject& project) {
+		return WritePackageReferences(project);
 	}
 
 	FunkePackageInstaller::InstallResult FunkePackageInstaller::Uninstall(const std::string& projectPackagesDir, const std::string& packageName) {

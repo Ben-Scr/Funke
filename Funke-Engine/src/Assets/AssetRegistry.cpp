@@ -1,10 +1,13 @@
 #include "pch.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Video/VideoFile.hpp"
 #include "Assets/AssetRegistry.hpp"
+#include "Assets/AssetReadBatch.hpp"
 
 #include "Assets/AssetBundle.hpp"
 #include "Assets/AssetGuid.hpp"
 #include "Core/UUID.hpp"
+#include "Jobs/ParallelFor.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Serialization/File.hpp"
@@ -18,6 +21,7 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <exception>
 #include <filesystem>
 #include <magic_enum/magic_enum.hpp>
 #include <mutex>
@@ -45,6 +49,8 @@ namespace Funke {
 			std::mutex TextureMetaMutex;
 			std::unordered_map<std::string, TextureMetaEntry> TextureMetaCache;
 			uint64_t RebuildCount = 0;
+			// A sync can invalidate a suspended recovery scan even without rebuilding.
+			uint64_t RecoveryEpoch = 1;
 			bool Dirty = true;
 			// Set once by a standalone runtime (assets are read-only): trust the shipped manifest.
 			// TrustedLoaded latches after the manifest is loaded (so a later miss forces one real walk
@@ -53,10 +59,15 @@ namespace Funke {
 			bool AssetsImmutable = false;
 			bool ImmutableTrustedLoaded = false;
 			bool ImmutableFullScanned = false;
+			bool MetaCacheWarmed = false;
 			// Diagnostic: cold .meta reads (file open+parse) during the current Rebuild; reset at its start.
 			uint64_t ColdMetaReads = 0;
 			uint64_t ChangeVersion = 1;
 			std::string TrackedRoot;
+			std::string FrameRootAlias;
+			bool MatchesRoot(const std::string& path) const {
+				return path == TrackedRoot || (!FrameRootAlias.empty() && path == FrameRootAlias);
+			}
 			std::unordered_map<uint64_t, Record> IdToRecord;
 			std::unordered_map<std::string, uint64_t> PathToId;
 			std::unordered_map<std::string, MetaIdCacheEntry> MetaIdCache;
@@ -101,11 +112,9 @@ namespace Funke {
 
 		uint64_t CreateAssetId();
 		std::string GetAssetsRoot(bool forceRefresh = false);
-		void EnsureUpToDate(bool forceRootRefresh = false);
-		void Rebuild();
+		bool EnsureUpToDate(bool forceRootRefresh = false);
+		bool Rebuild();
 		std::string GetSnapshotPath();
-		std::string MakeRelativeGeneric(const std::string& assetPath);
-		std::string ReconstructAbsolute(const std::string& relGeneric);
 		uint64_t SnapshotU64(std::string_view s);
 		long long SnapshotI64(std::string_view s);
 		bool ReadSnapshot(std::vector<SnapshotRecord>& out);
@@ -115,20 +124,25 @@ namespace Funke {
 		struct MetaStamp {
 			std::filesystem::file_time_type Mtime{};
 			std::uintmax_t Size = 0;
+			uint64_t PreparedGuid = 0;
+			bool Prepared = false;
 		};
-		void IndexAsset(const std::string& assetPath, const MetaStamp* metaStamp = nullptr);
-		void Register(const std::string& assetPath, uint64_t id, AssetKind kind);
-		std::string NormalizeScannedPath(const std::filesystem::directory_entry& entry,
-			std::unordered_map<std::filesystem::path, std::filesystem::path>& canonicalDirectories);
+		uint64_t ParseMetaId(const std::string& metaPath, const MetaStamp* stamp = nullptr);
+		void IndexAsset(std::string assetPath, AssetKind kind, const MetaStamp* metaStamp = nullptr);
+		void Register(std::string assetPath, uint64_t id, AssetKind kind);
+		std::string NormalizeScannedPath(const std::filesystem::directory_entry& entry, std::string rawPath,
+			std::unordered_map<std::filesystem::path, std::filesystem::path>& canonicalDirectories,
+			std::filesystem::path::string_type& directParent);
 		std::string NormalizePath(const std::string& path);
 		bool IsTrackedPath(const std::string& assetPath);
 		bool IsTrackedAsset(const std::string& assetPath);
 		AssetKind Classify(const std::string& assetPath);
+		AssetKind ClassifyExtension(const std::string& extension);
 		// knownStamp: the .meta's write time and size as a directory walk just reported them.
 		uint64_t ReadMetaId(const std::string& assetPath, const MetaStamp* knownStamp = nullptr);
 		void SetOrAddMember(Json::Value& object, const std::string& key, Json::Value value);
-		Json::Value LoadMetaJson(const std::string& metaPath);
-		void WriteMeta(const std::string& assetPath, uint64_t id, AssetKind kind);
+		Json::Value LoadMetaJson(const std::string& metaPath, bool repair = true);
+		bool WriteMeta(const std::string& assetPath, uint64_t id, AssetKind kind);
 		SpriteBorder ReadSpriteBorder(const Json::Value& owner);
 		Json::Value MakeSpriteBorderValue(const SpriteBorder& border);
 		std::string AssetKindToString(AssetKind kind);
@@ -142,7 +156,7 @@ namespace Funke {
 		std::string GetAssetsRoot(bool forceRefresh) {
 			if (FunkeProject* project = ProjectManager::GetCurrentProject()) {
 				// Dirty notifications and explicit Sync recheck filesystem aliases; relative roots never match.
-				if (!forceRefresh && !State().Dirty && project->AssetsDirectory == State().TrackedRoot) {
+				if (!forceRefresh && !State().Dirty && State().MatchesRoot(project->AssetsDirectory)) {
 					return State().TrackedRoot;
 				}
 				return NormalizePath(project->AssetsDirectory);
@@ -176,48 +190,210 @@ namespace Funke {
 			return id;
 		}
 
-		void EnsureUpToDate(bool forceRootRefresh) {
+		// True only when this lookup just walked the project. A trusted manifest can still be stale.
+		bool EnsureUpToDate(bool forceRootRefresh) {
 			auto& state = State();
 			if (!forceRootRefresh && !state.Dirty) {
 				if (const auto* project = ProjectManager::GetCurrentProject();
-					project && project->AssetsDirectory == state.TrackedRoot) {
-					return;
+					project && state.MatchesRoot(project->AssetsDirectory)) {
+					return false;
 				}
 			}
 			const std::string root = GetAssetsRoot(forceRootRefresh);
+			// Different casing or a directory alias can resolve to the same project.
+			// Recheck on the next frame, an explicit sync, or a watcher notification.
+			state.FrameRootAlias.clear();
+			if (s_FramesRunning.load(std::memory_order_relaxed)) {
+				if (const auto* project = ProjectManager::GetCurrentProject();
+					project && project->AssetsDirectory != root && Path::FromUtf8(project->AssetsDirectory).is_absolute())
+					state.FrameRootAlias = project->AssetsDirectory;
+			}
 			if (root != state.TrackedRoot) {
 				state.TrackedRoot = root;
 				state.KnownMissingIds.clear();
 				state.Dirty = true;
 				state.ImmutableTrustedLoaded = false;
 				state.ImmutableFullScanned = false;
+				state.MetaCacheWarmed = false;
 			}
 
 			if (!state.Dirty) {
-				return;
+				return false;
 			}
 
 			// Immutable assets can't change on disk, so once a full authoritative walk has run a
 			// per-miss recovery (ResolvePath/GetKind set State().Dirty) is pointless — short-circuit it.
 			if (state.AssetsImmutable && state.ImmutableFullScanned) {
 				state.Dirty = false;
-				return;
+				return false;
 			}
 
-			Rebuild();
+			return Rebuild();
 		}
 
-		void Rebuild() {
-			State().IdToRecord.clear();
-			State().PathToId.clear();
+		bool RecoverMissingAsset(uint64_t id, bool justScanned = false) {
+			auto& state = State();
+			if (state.KnownMissingIds.contains(id)) return false;
+			auto& batch = g_AssetReadBatch;
+			// Don't put skipped ids in KnownMissingIds. Outside this read batch they
+			// must still trigger recovery, even before a file watcher event arrives.
+			if (batch.Depth && batch.Scan.Version == state.ChangeVersion
+				&& batch.Scan.Epoch == state.RecoveryEpoch) return false;
+			if (!justScanned) {
+				state.Dirty = true;
+				EnsureUpToDate();
+			}
+			if (batch.Depth) {
+				batch.Scan = { state.ChangeVersion, state.RecoveryEpoch };
+			}
+			return true;
+		}
+
+		struct ScannedAsset {
+			std::string AssetPath;
+			std::string RawMetaPath;
+			MetaStamp Stamp;
+			AssetKind Kind;
+			bool Direct;
+			bool HasStamp = false;
+			bool MatchesIndex = false;
+			uint64_t CachedGuid = 0;
+		};
+
+		struct AssetSubtree {
+			std::filesystem::path Root;
+			size_t Before;
+			std::vector<ScannedAsset> Files;
+			std::exception_ptr Error;
+		};
+
+		std::vector<ScannedAsset> ScanFiles(const std::filesystem::path& root, std::vector<AssetSubtree>* subtrees) {
+			std::unordered_map<std::filesystem::path, std::filesystem::path> canonicalDirectories;
+			if (subtrees) canonicalDirectories.emplace(root, root);
+			std::filesystem::path::string_type directParent, previousMeta;
+			std::error_code ec;
+			// Capture sidecar stamps during enumeration to avoid a stat per asset.
+			std::vector<ScannedAsset> scanned;
+			std::unordered_map<std::string, MetaStamp> metaStamps;
+			for (std::filesystem::recursive_directory_iterator it(
+				 root,
+				 std::filesystem::directory_options::skip_permission_denied,
+				 ec), end;
+				 it != end;
+				 it.increment(ec)) {
+				if (ec) {
+					ec.clear();
+					continue;
+				}
+
+				if (!it->is_regular_file(ec) || ec) {
+					if (subtrees && !ec && it->symlink_status(ec).type() == std::filesystem::file_type::directory) {
+						subtrees->push_back({ it->path(), scanned.size(), {}, {} });
+						it.disable_recursion_pending();
+					}
+					ec.clear();
+					continue;
+				}
+
+				// Skip .meta sidecars BEFORE NormalizePath's weakly_canonical — there are ~as
+				// many .meta files as assets, and each would pay multi-syscall path resolution
+				// only to be discarded here.
+				const auto& native = it->path().native();
+				const bool adjacent = native == previousMeta;
+				std::string rawPath;
+				if (!adjacent) rawPath = Path::ToUtf8(it->path());
+				if (adjacent || AssetRegistry::IsMetaFilePath(rawPath)) {
+					MetaStamp stamp;
+					stamp.Mtime = it->last_write_time(ec);
+					if (!ec) stamp.Size = it->file_size(ec);
+					if (!ec) {
+						// NTFS usually lists a sidecar just after its asset. Other orders use the map below.
+						if (adjacent) {
+							scanned.back().Stamp = stamp;
+							scanned.back().HasStamp = true;
+						}
+						else metaStamps.emplace(std::move(rawPath), stamp);
+					}
+					ec.clear();
+					continue;
+				}
+
+				std::string rawMetaPath = rawPath;
+				rawMetaPath += AssetRegistry::MetaExtension;
+				std::string assetPath = NormalizeScannedPath(*it, std::move(rawPath), canonicalDirectories, directParent);
+				if (assetPath.empty()) {
+					continue;
+				}
+
+				// For regular files the iterator already has the native path. Linked
+				// files can resolve to a target with a different extension.
+				const bool direct = rawMetaPath.size() == assetPath.size() + AssetRegistry::MetaExtension.size()
+					&& rawMetaPath.starts_with(assetPath);
+				const AssetKind kind = direct
+					? ClassifyExtension(StringHelper::ToLower(Path::ToUtf8(it->path().extension())))
+					: Classify(assetPath);
+				previousMeta = native;
+				previousMeta.append(AssetRegistry::MetaExtension.begin(), AssetRegistry::MetaExtension.end());
+				scanned.push_back({ std::move(assetPath), std::move(rawMetaPath), {}, kind, direct });
+			}
+			if (!metaStamps.empty()) {
+				for (auto& asset : scanned) {
+					if (asset.HasStamp) continue;
+					if (const auto stamp = metaStamps.find(asset.RawMetaPath); stamp != metaStamps.end()) {
+						asset.Stamp = stamp->second;
+						asset.HasStamp = true;
+					}
+				}
+			}
+			return scanned;
+		}
+
+		std::vector<ScannedAsset> ScanProjectFiles(const std::filesystem::path& root) {
+			std::vector<AssetSubtree> subtrees;
+			auto direct = ScanFiles(root, JobSystem::IsParallel() ? &subtrees : nullptr);
+			if (subtrees.empty()) return direct;
+			ParallelFor(0, subtrees.size(), [&](size_t i) {
+				auto& tree = subtrees[i];
+				try {
+					tree.Files = ScanFiles(tree.Root, nullptr);
+				}
+				catch (...) {
+					// The job system logs and swallows exceptions. Never publish a partial catalog.
+					tree.Error = std::current_exception();
+				}
+			}, 1);
+
+			// Merge at the original iterator positions. Encounter order decides
+			// which file keeps its GUID when two sidecars claim the same one.
+			size_t count = direct.size();
+			for (const auto& tree : subtrees) {
+				if (tree.Error) std::rethrow_exception(tree.Error);
+				count += tree.Files.size();
+			}
+			if (direct.empty() && subtrees.size() == 1) return std::move(subtrees.front().Files);
+			std::vector<ScannedAsset> files;
+			files.reserve(count);
+			size_t next = 0;
+			for (auto& tree : subtrees) {
+				while (next < tree.Before) files.push_back(std::move(direct[next++]));
+				for (auto& file : tree.Files) files.push_back(std::move(file));
+			}
+			while (next < direct.size()) files.push_back(std::move(direct[next++]));
+			return files;
+		}
+
+		bool Rebuild() {
 			// Recovery for one missing GUID must not re-arm every other missing GUID.
 			++State().RebuildCount;
+			++State().RecoveryEpoch;
 			State().ColdMetaReads = 0;
 			const auto rebuildStart = std::chrono::steady_clock::now();
 
 			if (State().TrackedRoot.empty() || !File::IsDirectory(Path::FromUtf8(State().TrackedRoot))) {
+				State().IdToRecord.clear();
+				State().PathToId.clear();
 				State().Dirty = false;
-				return;
+				return false;
 			}
 
 			// Immutable assets (standalone runtime): trust the shipped manifest and skip the whole
@@ -231,65 +407,76 @@ namespace Funke {
 				const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rebuildStart).count();
 				FNK_CORE_INFO_TAG("AssetRegistry", "Project registry: trusted manifest, {} assets, no walk, in {} ms",
 					State().IdToRecord.size(), static_cast<long long>(ms));
-				return;
+				return false;
 			}
 
 			// Mutable/editor (or an immutable recovery walk): warm the .meta fingerprint cache from
 			// the last snapshot so the walk skips File::ReadAllText + JSON parse for every .meta whose
 			// (mtime,size) is unchanged.
-			WarmMetaCacheFromSnapshot();
+			// A recovery scan of this root already has the in-memory fingerprints.
+			// Reloading the snapshot would also revive explicitly evicted entries.
+			if (!State().MetaCacheWarmed) {
+				WarmMetaCacheFromSnapshot();
+				State().MetaCacheWarmed = true;
+			}
 
 			const std::filesystem::path nativeRoot = Path::FromUtf8(State().TrackedRoot);
-			std::unordered_map<std::filesystem::path, std::filesystem::path> canonicalDirectories;
-			canonicalDirectories.emplace(nativeRoot, nativeRoot);
+			auto scanned = ScanProjectFiles(nativeRoot);
 			std::error_code ec;
-			// The walk already reports each .meta's write time and size; handing them to ReadMetaId spares
-			// a stat per asset (that was ~0.1 ms each, 400 ms for 3.4k assets with every .meta cached).
-			struct ScannedAsset {
-				std::string AssetPath;
-				std::string RawMetaPath;
-			};
-			std::vector<ScannedAsset> scanned;
-			std::unordered_map<std::string, MetaStamp> metaStamps;
-			for (std::filesystem::recursive_directory_iterator it(
-				 nativeRoot,
-				 std::filesystem::directory_options::skip_permission_denied,
-				 ec), end;
-				 it != end;
-				 it.increment(ec)) {
-				if (ec) {
-					ec.clear();
-					continue;
-				}
-
-				if (!it->is_regular_file(ec) || ec) {
-					ec.clear();
-					continue;
-				}
-
-				// Skip .meta sidecars BEFORE NormalizePath's weakly_canonical — there are ~as
-				// many .meta files as assets, and each would pay multi-syscall path resolution
-				// only to be discarded here.
-				std::string rawPath = Path::ToUtf8(it->path());
-				if (AssetRegistry::IsMetaFilePath(rawPath)) {
-					MetaStamp stamp;
-					stamp.Mtime = it->last_write_time(ec);
-					if (!ec) stamp.Size = it->file_size(ec);
-					if (!ec) metaStamps.emplace(std::move(rawPath), stamp);
-					ec.clear();
-					continue;
-				}
-
-				std::string assetPath = NormalizeScannedPath(*it, canonicalDirectories);
-				if (assetPath.empty()) {
-					continue;
-				}
-
-				scanned.push_back({ std::move(assetPath), rawPath + std::string(AssetRegistry::MetaExtension) });
+			// Only read cold sidecars on workers. Keep GUID ownership, collision
+			// repair, and all registry mutations in directory traversal order.
+			const auto& byId = State().IdToRecord;
+			const auto& byPath = State().PathToId;
+			// A trusted manifest was inserted in snapshot order. Rebuild it in
+			// traversal order to keep the serialized snapshot stable on recovery.
+			const bool canReuse = !State().ImmutableTrustedLoaded
+				&& scanned.size() == byId.size() && scanned.size() == byPath.size();
+			if (scanned.size() >= 64 && JobSystem::IsParallel()) {
+				const auto& cache = State().MetaIdCache;
+				ParallelFor(0, scanned.size(), [&](size_t i) {
+					auto& asset = scanned[i];
+					if (!asset.HasStamp || !IsTrackedPath(asset.AssetPath)) return;
+					// Aliases can resolve outside the directory that supplied the stamp.
+					if (!asset.Direct) return;
+					const auto cached = cache.find(asset.RawMetaPath);
+					if (cached != cache.end() && cached->second.Mtime == asset.Stamp.Mtime
+						&& cached->second.Size == asset.Stamp.Size) {
+						asset.CachedGuid = cached->second.AssetGuid;
+						if (canReuse && asset.CachedGuid) {
+							const auto record = byId.find(asset.CachedGuid);
+							const auto path = byPath.find(asset.AssetPath);
+							asset.MatchesIndex = record != byId.end() && record->second.Path == asset.AssetPath
+								&& record->second.Kind == asset.Kind && path != byPath.end() && path->second == asset.CachedGuid;
+						}
+						return;
+					}
+					asset.Stamp.PreparedGuid = ParseMetaId(asset.RawMetaPath, &asset.Stamp);
+					asset.Stamp.Prepared = true;
+				}, 16);
 			}
-			for (const ScannedAsset& asset : scanned) {
-				const auto stamp = metaStamps.find(asset.RawMetaPath);
-				IndexAsset(asset.AssetPath, stamp != metaStamps.end() ? &stamp->second : nullptr);
+			// A recovery scan often confirms every entry. Reuse both maps only
+			// when all direct paths, GUIDs and kinds still match in both directions.
+			if (canReuse && std::all_of(scanned.begin(), scanned.end(), [](const auto& asset) { return asset.MatchesIndex; })) {
+				for (auto& [id, record] : State().IdToRecord) record.TrustedUntilMs = 0;
+			}
+			else {
+				State().IdToRecord.clear();
+				State().PathToId.clear();
+				// Pre-size both indexes so the first scan does not rehash halfway through
+				// and serialize the same snapshot in a different order on the next scan.
+				State().IdToRecord.reserve(scanned.size());
+				State().PathToId.reserve(scanned.size());
+				// Direct entries each have their own cache key. After a linked path
+				// we must recheck the cache in case collision repair rewrote a target.
+				bool directOnly = true;
+				for (auto& asset : scanned) {
+					directOnly = directOnly && asset.Direct;
+					if (directOnly && asset.CachedGuid && !State().IdToRecord.contains(asset.CachedGuid)) {
+						Register(std::move(asset.AssetPath), asset.CachedGuid, asset.Kind);
+						continue;
+					}
+					IndexAsset(std::move(asset.AssetPath), asset.Kind, asset.HasStamp ? &asset.Stamp : nullptr);
+				}
 			}
 
 			const auto mounted = AssetBundle::ListMounted(nativeRoot, true);
@@ -299,7 +486,7 @@ namespace Funke {
 			for (const auto& path : mounted) {
 				const auto assetPath = virtualOnly ? Path::ToUtf8(std::filesystem::path(path).make_preferred())
 					: NormalizePath(Path::ToUtf8(path));
-				if (!AssetRegistry::IsMetaFilePath(assetPath) && !State().PathToId.contains(assetPath)) IndexAsset(assetPath);
+				if (!AssetRegistry::IsMetaFilePath(assetPath) && !State().PathToId.contains(assetPath)) IndexAsset(assetPath, Classify(assetPath));
 			}
 			State().Dirty = false;
 			if (State().AssetsImmutable) {
@@ -311,6 +498,7 @@ namespace Funke {
 				"Project registry: walked + indexed {} assets in {} ms ({} cold .meta reads, {} cache hits)",
 				State().IdToRecord.size(), static_cast<long long>(ms), State().ColdMetaReads,
 				State().IdToRecord.size() >= State().ColdMetaReads ? State().IdToRecord.size() - State().ColdMetaReads : 0);
+			return true;
 		}
 
 		std::string GetSnapshotPath() {
@@ -321,24 +509,28 @@ namespace Funke {
 			return Path::ToUtf8((dir / "asset-registry.cache").make_preferred());
 		}
 
-		// assetPath is under State().TrackedRoot (verified by caller); strip the root + separator, force '/'.
-		std::string MakeRelativeGeneric(const std::string& assetPath) {
-			if (assetPath.size() <= State().TrackedRoot.size() + 1) {
-				return {};
-			}
-			std::string rel = assetPath.substr(State().TrackedRoot.size() + 1);
-			std::replace(rel.begin(), rel.end(), '\\', '/');
-			return rel;
-		}
-
 		std::string ReconstructAbsolute(const std::string& relGeneric) {
-			return Path::ToUtf8((Path::FromUtf8(State().TrackedRoot) / Path::FromUtf8(relGeneric)).make_preferred());
+			const auto& root = State().TrackedRoot;
+			// Snapshot rows normally contain plain relative UTF-8 paths. Preserve
+			// filesystem join semantics for rooted paths and drive prefixes.
+			if (relGeneric.empty() || relGeneric.front() == '/' || relGeneric.front() == '\\'
+				|| (relGeneric.size() > 1 && relGeneric[1] == ':') || root.empty()
+				|| root.back() == '/' || root.back() == '\\') {
+				return Path::ToUtf8((Path::FromUtf8(root) / Path::FromUtf8(relGeneric)).make_preferred());
+			}
+			std::string path;
+			path.reserve(root.size() + 1 + relGeneric.size() + AssetRegistry::MetaExtension.size());
+			path += root;
+			path += static_cast<char>(std::filesystem::path::preferred_separator);
+			path += relGeneric;
+#ifdef _WIN32
+			std::replace(path.begin() + root.size() + 1, path.end(), '/', '\\');
+#endif
+			return path;
 		}
 
 		uint64_t SnapshotU64(std::string_view s) {
-			uint64_t v = 0;
-			std::from_chars(s.data(), s.data() + s.size(), v);
-			return v;
+			return Json::ParseDecimalId(s).value_or(0);
 		}
 
 		long long SnapshotI64(std::string_view s) {
@@ -354,7 +546,9 @@ namespace Funke {
 			}
 
 			const std::string text = File::ReadAllText(snapshotPath);
-			if (text.size() < 7 || text.compare(0, 6, "FNKAR1") != 0) {
+			// Older editors cached numeric prefixes as IDs. Keep legacy player manifests readable.
+			const bool legacy = text.starts_with("FNKAR1\n");
+			if (!legacy && !text.starts_with("FNKAR2\n")) {
 				return false;  // missing/old format header -> fall back to a cold scan
 			}
 
@@ -396,8 +590,8 @@ namespace Funke {
 				SnapshotRecord rec;
 				rec.Guid = SnapshotU64(fields[0]);
 				rec.Kind = static_cast<int>(SnapshotI64(fields[1]));
-				rec.MetaMtime = SnapshotI64(fields[2]);
-				rec.MetaSize = static_cast<std::uintmax_t>(SnapshotU64(fields[3]));
+				rec.MetaMtime = legacy ? 0 : SnapshotI64(fields[2]);
+				rec.MetaSize = legacy ? 0 : static_cast<std::uintmax_t>(SnapshotU64(fields[3]));
 				rec.RelPath = std::string(line.substr(cursor));
 				if (rec.Guid == 0 || rec.RelPath.empty()) {
 					continue;
@@ -409,16 +603,20 @@ namespace Funke {
 		}
 
 		bool LoadSnapshotTrusted() {
+			State().IdToRecord.clear();
+			State().PathToId.clear();
 			std::vector<SnapshotRecord> records;
 			if (!ReadSnapshot(records)) {
 				return false;
 			}
+			State().IdToRecord.reserve(records.size());
+			State().PathToId.reserve(records.size());
 			for (const SnapshotRecord& rec : records) {
-				const std::string abs = ReconstructAbsolute(rec.RelPath);
+				std::string abs = ReconstructAbsolute(rec.RelPath);
 				if (abs.empty()) {
 					continue;
 				}
-				Register(abs, rec.Guid, static_cast<AssetKind>(rec.Kind));
+				Register(std::move(abs), rec.Guid, static_cast<AssetKind>(rec.Kind));
 			}
 			return !State().IdToRecord.empty();
 		}
@@ -428,11 +626,12 @@ namespace Funke {
 			if (!ReadSnapshot(records)) {
 				return;
 			}
+			State().MetaIdCache.reserve(records.size());
 			for (const SnapshotRecord& rec : records) {
 				if (rec.MetaMtime == 0 && rec.MetaSize == 0) {
 					continue;  // no recorded fingerprint -> let ReadMetaId cold-read this one
 				}
-				const std::string abs = ReconstructAbsolute(rec.RelPath);
+				std::string abs = ReconstructAbsolute(rec.RelPath);
 				if (abs.empty()) {
 					continue;
 				}
@@ -441,7 +640,8 @@ namespace Funke {
 				entry.Size = rec.MetaSize;
 				entry.AssetGuid = rec.Guid;
 				// An explicit metadata refresh is newer than the persisted snapshot, even at the same timestamp.
-				State().MetaIdCache.try_emplace(AssetRegistry::GetMetaPath(abs), entry);
+				abs += AssetRegistry::MetaExtension;
+				State().MetaIdCache.try_emplace(std::move(abs), entry);
 			}
 		}
 
@@ -452,28 +652,33 @@ namespace Funke {
 			}
 
 			std::string out;
-			out.reserve(State().IdToRecord.size() * 48 + 8);
-			out += "FNKAR1\n";
+			out.reserve(State().IdToRecord.size() * 64 + 8);
+			out += "FNKAR2\n";
+			auto appendField = [&out](auto value) {
+				char buffer[32];
+				const auto end = std::to_chars(buffer, buffer + sizeof(buffer), value).ptr;
+				out.append(buffer, end);
+				out += '\t';
+			};
+			const size_t relativeStart = State().TrackedRoot.size() + 1;
+			std::string metaPath;
 			for (const auto& [id, rec] : State().IdToRecord) {
-				const std::string rel = MakeRelativeGeneric(rec.Path);
-				if (rel.empty()) {
-					continue;
-				}
+				if (rec.Path.size() <= relativeStart) continue;
 				long long mtime = 0;
 				std::uintmax_t size = 0;
-				if (const auto it = State().MetaIdCache.find(AssetRegistry::GetMetaPath(rec.Path)); it != State().MetaIdCache.end()) {
+				metaPath = rec.Path;
+				metaPath += AssetRegistry::MetaExtension;
+				if (const auto it = State().MetaIdCache.find(metaPath); it != State().MetaIdCache.end()) {
 					mtime = static_cast<long long>(it->second.Mtime.time_since_epoch().count());
 					size = it->second.Size;
 				}
-				out += std::to_string(id);
-				out += '\t';
-				out += std::to_string(static_cast<int>(rec.Kind));
-				out += '\t';
-				out += std::to_string(mtime);
-				out += '\t';
-				out += std::to_string(size);
-				out += '\t';
-				out += rel;
+				appendField(id);
+				appendField(static_cast<int>(rec.Kind));
+				appendField(mtime);
+				appendField(size);
+				const size_t start = out.size();
+				out.append(rec.Path, relativeStart);
+				std::replace(out.begin() + start, out.end(), '\\', '/');
 				out += '\n';
 			}
 			if (File::Exists(snapshotPath) && File::ReadAllText(snapshotPath) == out) {
@@ -486,17 +691,16 @@ namespace Funke {
 
 		// Rebuild's directory iterator already proved this is a regular file, so use the
 		// path-only tracked check and skip a redundant exists()+is_regular_file() re-stat.
-		void IndexAsset(const std::string& assetPath, const MetaStamp* metaStamp) {
+		void IndexAsset(std::string assetPath, AssetKind kind, const MetaStamp* metaStamp) {
 			if (!IsTrackedPath(assetPath)) {
 				return;
 			}
 
-			AssetKind kind = Classify(assetPath);
 			uint64_t id = ReadMetaId(assetPath, metaStamp);
 			if (id == 0) {
 				// Brand-new asset: mint an id and write its meta.
 				id = CreateAssetId();
-				WriteMeta(assetPath, id, kind);
+				if (!WriteMeta(assetPath, id, kind)) return;
 			} else if (auto existing = State().IdToRecord.find(id); existing != State().IdToRecord.end()) {
 				// Two assets claim the same GUID. Surface the collision so
 				// the user knows references to one of them will silently
@@ -505,29 +709,30 @@ namespace Funke {
 					"GUID collision while indexing '{}': id {} already owned by '{}' — regenerating new GUID for '{}'",
 					assetPath, id, existing->second.Path, assetPath);
 				id = CreateAssetId();
-				WriteMeta(assetPath, id, kind);
+				if (!WriteMeta(assetPath, id, kind)) return;
 			}
-			Register(assetPath, id, kind);
+			Register(std::move(assetPath), id, kind);
 		}
 
-		void Register(const std::string& assetPath, uint64_t id, AssetKind kind) {
-			Record record;
-			record.Id = id;
-			record.Path = assetPath;
-			record.Kind = kind;
-
+		void Register(std::string assetPath, uint64_t id, AssetKind kind) {
 			State().PathToId[assetPath] = id;
-			State().IdToRecord[id] = std::move(record);
+			State().IdToRecord[id] = Record{ id, std::move(assetPath), kind };
 		}
 
-		std::string NormalizeScannedPath(const std::filesystem::directory_entry& entry,
-			std::unordered_map<std::filesystem::path, std::filesystem::path>& canonicalDirectories) {
+		std::string NormalizeScannedPath(const std::filesystem::directory_entry& entry, std::string rawPath,
+			std::unordered_map<std::filesystem::path, std::filesystem::path>& canonicalDirectories,
+			std::filesystem::path::string_type& directParent) {
 			std::error_code ec;
 			if (entry.is_symlink(ec) || ec) {
-				return NormalizePath(Path::ToUtf8(entry.path()));
+				return NormalizePath(rawPath);
 			}
 
-			// Enumeration supplies the filename; only linked files need their own canonicalization.
+			// Siblings share the last canonical parent. Match the directory
+			// boundary as well so a nested folder still gets its own check.
+			const auto& native = entry.path().native();
+			constexpr auto separator = std::filesystem::path::preferred_separator;
+			if (!directParent.empty() && native.starts_with(directParent)
+				&& native.find(separator, directParent.size()) == std::filesystem::path::string_type::npos) return rawPath;
 			const auto parent = entry.path().parent_path();
 			auto [cached, inserted] = canonicalDirectories.try_emplace(parent);
 			if (inserted) {
@@ -535,6 +740,11 @@ namespace Funke {
 			}
 			if (cached->second.empty()) {
 				return {};
+			}
+			if (cached->second.native() == parent.native()) {
+				directParent = parent.native();
+				if (!directParent.empty() && directParent.back() != separator) directParent += separator;
+				return rawPath;
 			}
 			return Path::ToUtf8((cached->second / entry.path().filename()).make_preferred());
 		}
@@ -569,6 +779,13 @@ namespace Funke {
 			return Path::ToUtf8(Path::CanonicalIdentity(fsPath));
 		}
 
+		// After a case-only rename, canonicalizing the leaf returns its new spelling.
+		std::string MovedSource(const std::string& path) {
+			const auto file = Path::FromUtf8(path);
+			if (!file.is_absolute()) return NormalizePath(path);
+			return Path::ToUtf8(Path::CanonicalIdentity(file.parent_path()) / file.filename());
+		}
+
 		// Prefix/containment check only — no filesystem stat. Use when the caller already
 		// confirmed the file exists (e.g. Rebuild's directory iterator).
 		bool IsTrackedPath(const std::string& assetPath) {
@@ -598,7 +815,10 @@ namespace Funke {
 		}
 
 		AssetKind Classify(const std::string& assetPath) {
-			const std::string extension = StringHelper::ToLower(Path::ToUtf8(Path::FromUtf8(assetPath).extension()));
+			return ClassifyExtension(StringHelper::ToLower(Path::ToUtf8(Path::FromUtf8(assetPath).extension())));
+		}
+
+		AssetKind ClassifyExtension(const std::string& extension) {
 			if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tga"
 				|| extension == ".hdr") {
 				return AssetKind::Texture;
@@ -659,11 +879,9 @@ namespace Funke {
 				size = knownStamp->Size;
 				fingerprintOk = true;
 			}
-			const std::filesystem::path nativeMetaPath = Path::FromUtf8(metaPath);
-			const std::filesystem::directory_entry metaFile = knownStamp ? std::filesystem::directory_entry{}
-				: std::filesystem::directory_entry(nativeMetaPath, ec);
-			if (!knownStamp && !ec) {
-				mtime = metaFile.last_write_time(ec);
+			else {
+				const std::filesystem::directory_entry metaFile(Path::FromUtf8(metaPath), ec);
+				if (!ec) mtime = metaFile.last_write_time(ec);
 				if (!ec) {
 					size = metaFile.file_size(ec);
 					fingerprintOk = !ec;
@@ -686,37 +904,44 @@ namespace Funke {
 			// A real file open+read+parse (Defender-scans the open) rather than a cache hit — counted
 			// so Rebuild can report how many of these the cold path actually paid.
 			++State().ColdMetaReads;
-			Json::Value meta;
-			std::string parseError;
-			if (!Json::TryParse(File::ReadAllText(metaPath), meta, &parseError) || !meta.IsObject()) {
-				return 0;
-			}
-
-			const Json::Value* uuidValue = meta.FindMember("AssetGUID");
-			if (!uuidValue) {
-				uuidValue = meta.FindMember("uuid");
-			}
-			if (!uuidValue) {
-				return 0;
-			}
-
-			uint64_t parsed = 0;
-			if (uuidValue->IsString()) {
-				try {
-					parsed = static_cast<uint64_t>(std::stoull(uuidValue->AsStringOr()));
-				}
-				catch (...) {
-					parsed = 0;
-				}
-			}
-			else {
-				parsed = uuidValue->AsUInt64Or(0);
-			}
-
+			const uint64_t parsed = knownStamp && knownStamp->Prepared ? knownStamp->PreparedGuid : ParseMetaId(metaPath, knownStamp);
 			if (fingerprintOk && parsed != 0) {
 				State().MetaIdCache[metaPath] = MetaIdCacheEntry{ mtime, size, parsed };
 			}
 			return parsed;
+		}
+
+		std::string ReadMetaText(const std::string& metaPath, const MetaStamp* stamp) {
+#ifdef FNK_PLATFORM_WINDOWS
+			// Most sidecars fit in one read. Ask for one extra byte so a file
+			// that grew since enumeration falls back to the full reader.
+			char buffer[4096];
+			if (stamp && stamp->Size < sizeof(buffer)) {
+				const auto path = Path::FromUtf8(metaPath);
+				if (!AssetBundle::ContainsMounted(path)) {
+					HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+						nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+					if (file != INVALID_HANDLE_VALUE) {
+						DWORD count = 0;
+						const bool ok = ReadFile(file, buffer, static_cast<DWORD>(stamp->Size + 1), &count, nullptr);
+						CloseHandle(file);
+						if (ok && count == stamp->Size) return std::string(buffer, count);
+					}
+				}
+			}
+#endif
+			return File::ReadAllText(metaPath);
+		}
+
+		uint64_t ParseMetaId(const std::string& metaPath, const MetaStamp* stamp) {
+			Json::Value meta;
+			std::string parseError;
+			if (!Json::TryParse(ReadMetaText(metaPath, stamp), meta, &parseError) || !meta.IsObject()) {
+				return 0;
+			}
+
+			const auto* id = Json::AssetIdentity(meta);
+			return id ? Json::ReadId(*id).value_or(0) : 0;
 		}
 
 		// Insert OR overwrite; AddMember alone is append-only and would silently produce duplicate keys.
@@ -728,49 +953,44 @@ namespace Funke {
 			object.AddMember(key, std::move(value));
 		}
 
-		// Only for callers about to rewrite the meta: an unparsable one is backed up first, since the
-		// rewrite drops its GUID and `import`/`sprites` blocks (often a hand edit with a typo).
-		Json::Value LoadMetaJson(const std::string& metaPath) {
-			Json::Value root = Json::Value::MakeObject();
-			if (!File::Exists(metaPath)) {
-				return root;
-			}
-			const std::string text = File::ReadAllText(metaPath);
+		// Preserve malformed content before replacing its identity or rebuilding the JSON.
+		Json::Value LoadMetaJson(const std::string& metaPath, bool repair) {
+			if (!File::Exists(metaPath)) return Json::Value::MakeObject();
+			const auto text = File::ReadAllText(metaPath);
 			Json::Value parsed;
-			std::string parseError;
-			const bool parsedOk = Json::TryParse(text, parsed, &parseError);
-			if (parsedOk && parsed.IsObject()) {
-				return parsed;
+			const bool object = Json::TryParse(text, parsed) && parsed.IsObject();
+			if (object) {
+				const auto* id = Json::AssetIdentity(parsed);
+				if (!id || Json::ReadId(*id).value_or(0)) return parsed;
 			}
-			if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
-				return root;
+			if (text.empty()) {
+				std::error_code ec;
+				if (std::filesystem::file_size(Path::FromUtf8(metaPath), ec) != 0 || ec) return {};
+				return Json::Value::MakeObject();
 			}
-
-			const std::string backupPath = metaPath + ".corrupt";
-			const bool backedUp = File::WriteAllText(backupPath, text);
-			FNK_CORE_ERROR_TAG("AssetRegistry",
-				"Meta file '{}' is not a valid JSON object ({}); it is regenerated, original {}",
-				metaPath, parsedOk ? std::string("root is not an object") : parseError,
-				backedUp ? "saved as '" + backupPath + "'" : std::string("could NOT be backed up"));
-			return root;
+			// Only identity repair may replace invalid metadata and consume the backup slot.
+			if (!repair) return {};
+			const auto backup = metaPath + ".corrupt";
+			if (File::Exists(backup) ? File::ReadAllText(backup) != text : !File::WriteAllText(backup, text)) {
+				FNK_CORE_ERROR_TAG("AssetRegistry", "Cannot preserve invalid metadata '{}'", metaPath);
+				return {};
+			}
+			FNK_CORE_WARN_TAG("AssetRegistry", "Saved invalid metadata to '{}'", backup);
+			return object ? std::move(parsed) : Json::Value::MakeObject();
 		}
 
 		// Merge-write: load existing meta, overwrite identity fields only — leaves `import`, `sprites`, etc. intact.
-		void WriteMeta(const std::string& assetPath, uint64_t id, AssetKind kind) {
+		bool WriteMeta(const std::string& assetPath, uint64_t id, AssetKind kind) {
 			const std::string metaPath = AssetRegistry::GetMetaPath(assetPath);
 			Json::Value meta = LoadMetaJson(metaPath);
-			if (!meta.IsObject()) {
-				meta = Json::Value::MakeObject();
-			}
+			if (!meta.IsObject()) return false;
 			SetOrAddMember(meta, "AssetGUID", Json::Value(std::to_string(id)));
 			SetOrAddMember(meta, "uuid",      Json::Value(std::to_string(id)));
 			SetOrAddMember(meta, "kind",      Json::Value(AssetKindToString(kind)));
-			if (File::WriteAllText(metaPath, Json::Stringify(meta, true))) {
-				// Invalidate the (mtime,size) fingerprint cache — same-size/same-tick
-				// rewrites (e.g. a GUID-collision regen) would otherwise let ReadMetaId
-				// return the STALE pre-write id. Mirrors WriteTextureMeta.
-				State().MetaIdCache.erase(metaPath);
-			}
+			const bool written = File::WriteAllText(metaPath, Json::Stringify(meta, true));
+			// A read-only sidecar can already own this ID. Never confirm it from a stale fingerprint.
+			State().MetaIdCache.erase(metaPath);
+			return written || ReadMetaId(assetPath) == id;
 		}
 
 		// "border": [left, bottom, right, top]; absent or malformed = no border.
@@ -832,6 +1052,7 @@ namespace Funke {
 	}
 
 	void AssetRegistry::MarkDirty() {
+		State().FrameRootAlias.clear();
 		State().Dirty = true;
 		++State().ChangeVersion;
 		{
@@ -923,6 +1144,7 @@ namespace Funke {
 	}
 
 	void AssetRegistry::Sync() {
+		++State().RecoveryEpoch;
 		State().KnownMissingIds.clear();
 		EnsureUpToDate(true);
 	}
@@ -932,6 +1154,12 @@ namespace Funke {
 	}
 
 	bool AssetRegistry::RefreshAssetPathIncremental(const std::string& path, bool metadataChanged) {
+		uint64_t ignored;
+		return RefreshAssetPathIncremental(path, metadataChanged, ignored);
+	}
+
+	bool AssetRegistry::RefreshAssetPathIncremental(const std::string& path, bool metadataChanged, uint64_t& assetId) {
+		assetId = 0;
 		const std::string normalized = NormalizePath(path);
 		if (normalized.empty() || !IsTrackedPath(normalized)) return false;
 		const std::string metaPath = GetMetaPath(normalized);
@@ -949,15 +1177,18 @@ namespace Funke {
 			State().KnownMissingIds.clear();
 			return true;
 		}
+		assetId = previous;
 		if (previous != 0 && !metadataChanged) return false;
 		const uint64_t current = ReadMetaId(normalized);
 		if (current == previous && current != 0) return false;
 		if (current == 0 || (State().IdToRecord.contains(current)
 			&& State().IdToRecord.at(current).Path != normalized)) {
+			assetId = 0;
 			MarkDirty();
 			return true;
 		}
 		if (previous != 0) State().IdToRecord.erase(previous);
+		assetId = current;
 		Register(normalized, current, Classify(normalized));
 		State().KnownMissingIds.clear();
 		++State().ChangeVersion;
@@ -966,6 +1197,24 @@ namespace Funke {
 
 	void AssetRegistry::SetAssetsImmutable(bool immutable) {
 		State().AssetsImmutable = immutable;
+	}
+
+	namespace {
+		// An immediate import can precede the watcher notification for a folder move.
+		bool HasOtherOwner(uint64_t id, const std::string& path) {
+			auto& state = State();
+			auto it = state.IdToRecord.find(id);
+			if (it == state.IdToRecord.end() || it->second.Path == path) return false;
+			const auto& previous = it->second.Path;
+			std::error_code ec;
+			const bool exists = std::filesystem::exists(Path::FromUtf8(previous), ec);
+			if (ec || (exists && NormalizePath(previous) != path)) return true;
+			state.PathToId.erase(previous);
+			state.MetaIdCache.erase(AssetRegistry::GetMetaPath(previous));
+			state.IdToRecord.erase(it);
+			++state.ChangeVersion;
+			return false;
+		}
 	}
 
 	uint64_t AssetRegistry::GetOrCreateAssetUUID(const std::string& path) {
@@ -994,7 +1243,8 @@ namespace Funke {
 		uint64_t id = ReadMetaId(normalizedPath);
 		if (id == 0) {
 			id = CreateAssetId();
-		} else if (auto existing = State().IdToRecord.find(id); existing != State().IdToRecord.end()) {
+		} else if (HasOtherOwner(id, normalizedPath)) {
+			const auto existing = State().IdToRecord.find(id);
 			// GUID collision: a different asset already owns this GUID.
 			// Regenerate so we don't break the existing reference, but
 			// surface the collision — silent overwrite breaks references
@@ -1005,8 +1255,9 @@ namespace Funke {
 			id = CreateAssetId();
 		}
 
-		WriteMeta(normalizedPath, id, Classify(normalizedPath));
-		Register(normalizedPath, id, Classify(normalizedPath));
+		const AssetKind kind = Classify(normalizedPath);
+		if (!WriteMeta(normalizedPath, id, kind)) return 0;
+		Register(normalizedPath, id, kind);
 		State().KnownMissingIds.erase(id);
 		++State().ChangeVersion;
 		return id;
@@ -1024,6 +1275,7 @@ namespace Funke {
 
 		const std::string root = GetAssetsRoot();
 		if (root != State().TrackedRoot) {
+			State().FrameRootAlias.clear();
 			State().TrackedRoot = root;
 			State().IdToRecord.clear();
 			State().PathToId.clear();
@@ -1035,16 +1287,18 @@ namespace Funke {
 			return 0;
 		}
 
-		if (const auto it = State().PathToId.find(normalizedPath); it != State().PathToId.end()) {
-			return it->second;
-		}
-
+		// A reused path may already have a different sidecar or none at all.
+		State().MetaIdCache.erase(GetMetaPath(normalizedPath));
 		uint64_t id = ReadMetaId(normalizedPath);
+		if (const auto it = State().PathToId.find(normalizedPath); it != State().PathToId.end()) {
+			if (id && it->second == id) return id;
+			ForgetAssetPathIncremental(normalizedPath);
+		}
 		if (id == 0) {
 			id = CreateAssetId();
 		}
-		else if (auto existing = State().IdToRecord.find(id);
-			existing != State().IdToRecord.end() && existing->second.Path != normalizedPath) {
+		else if (HasOtherOwner(id, normalizedPath)) {
+			const auto existing = State().IdToRecord.find(id);
 			FNK_CORE_WARN_TAG("AssetRegistry",
 				"GUID collision while indexing '{}': id {} already owned by '{}' - regenerating new GUID for '{}'",
 				normalizedPath, id, existing->second.Path, normalizedPath);
@@ -1052,7 +1306,7 @@ namespace Funke {
 		}
 
 		const AssetKind kind = Classify(normalizedPath);
-		WriteMeta(normalizedPath, id, kind);
+		if (!WriteMeta(normalizedPath, id, kind)) return 0;
 		Register(normalizedPath, id, kind);
 		State().KnownMissingIds.erase(id);
 		++State().ChangeVersion;
@@ -1114,22 +1368,37 @@ namespace Funke {
 	}
 
 	uint64_t AssetRegistry::MoveAssetPathIncremental(const std::string& from, const std::string& to) {
-		const std::string normalizedFrom = NormalizePath(from);
+		const std::string normalizedFrom = MovedSource(from);
 		const std::string normalizedTo = NormalizePath(to);
 		if (normalizedFrom.empty() || normalizedTo.empty()
 			|| IsMetaFilePath(normalizedFrom) || IsMetaFilePath(normalizedTo)) {
 			return 0;
 		}
 
-		auto pathIt = State().PathToId.find(normalizedFrom);
-		if (pathIt == State().PathToId.end()) {
-			return ImportAssetPathIncremental(normalizedTo);
+		if (!IsTrackedPath(normalizedTo)) {
+			if (File::Exists(normalizedTo) && !File::Exists(normalizedFrom))
+				ForgetAssetPathIncremental(normalizedFrom);
+			return 0;
 		}
-
-		const uint64_t id = pathIt->second;
-		State().PathToId.erase(pathIt);
+		if (!IsTrackedAsset(normalizedTo)) return 0;
+		auto& state = State();
+		auto pathIt = state.PathToId.find(normalizedFrom);
+		// The watcher may still know the previous occupant of the source path.
+		// Read the sidecar that actually moved before publishing either mapping.
+		state.MetaIdCache.erase(GetMetaPath(normalizedFrom));
+		state.MetaIdCache.erase(GetMetaPath(normalizedTo));
+		const uint64_t id = ReadMetaId(normalizedTo);
+		const bool sourceRemains = File::Exists(normalizedFrom) && NormalizePath(normalizedFrom) != normalizedTo;
+		if (pathIt == state.PathToId.end() || sourceRemains || id != pathIt->second) {
+			const auto imported = ImportAssetPathIncremental(normalizedTo);
+			if (imported && !sourceRemains && normalizedFrom != normalizedTo)
+				ForgetAssetPathIncremental(normalizedFrom);
+			return imported;
+		}
 		const AssetKind kind = Classify(normalizedTo);
-		WriteMeta(normalizedTo, id, kind);
+		if (!WriteMeta(normalizedTo, id, kind)) return 0;
+		if (normalizedFrom != normalizedTo) ForgetAssetPathIncremental(normalizedTo);
+		State().PathToId.erase(pathIt);
 		Register(normalizedTo, id, kind);
 		State().KnownMissingIds.erase(id);
 		++State().ChangeVersion;
@@ -1151,8 +1420,14 @@ namespace Funke {
 		}
 	}
 
-	void AssetRegistry::NotifyFrame() { s_FramesRunning.store(true, std::memory_order_relaxed); }
-	void AssetRegistry::NotifyFramesStopped() { s_FramesRunning.store(false, std::memory_order_relaxed); }
+	void AssetRegistry::NotifyFrame() {
+		State().FrameRootAlias.clear();
+		s_FramesRunning.store(true, std::memory_order_relaxed);
+	}
+	void AssetRegistry::NotifyFramesStopped() {
+		State().FrameRootAlias.clear();
+		s_FramesRunning.store(false, std::memory_order_relaxed);
+	}
 
 	std::string AssetRegistry::ResolvePath(uint64_t assetId) {
 		// Built-ins skip dirty/rebuild — their paths don't change at runtime.
@@ -1163,18 +1438,13 @@ namespace Funke {
 			return {};
 		}
 
-		EnsureUpToDate();
+		const bool justScanned = EnsureUpToDate();
 		auto it = State().IdToRecord.find(assetId);
 		if (it == State().IdToRecord.end()) {
 			// The asset and its .meta may have been written to disk (scripts, external
 			// tools, a not-yet-delivered FileWatcher event) after the last sync. Force one
 			// recovery scan before treating the GUID as missing.
-			if (State().KnownMissingIds.contains(assetId)) {
-				return {};
-			}
-
-			State().Dirty = true;
-			EnsureUpToDate();
+			if (!RecoverMissingAsset(assetId, justScanned)) return {};
 			it = State().IdToRecord.find(assetId);
 			if (it == State().IdToRecord.end()) {
 				State().KnownMissingIds.insert(assetId);
@@ -1187,12 +1457,7 @@ namespace Funke {
 		}
 
 		// Cache miss so a permanently-moved asset doesn't trigger an O(N) rescan every frame; cleared by MarkDirty().
-		if (State().KnownMissingIds.contains(assetId)) {
-			return {};
-		}
-
-		State().Dirty = true;
-		EnsureUpToDate();
+		if (!RecoverMissingAsset(assetId)) return {};
 		it = State().IdToRecord.find(assetId);
 		if (it == State().IdToRecord.end() || !RecordFileExists(it->second)) {
 			State().KnownMissingIds.insert(assetId);
@@ -1206,12 +1471,9 @@ namespace Funke {
 		if (auto it = State().BuiltInById.find(assetId); it != State().BuiltInById.end()) {
 			return it->second.Kind;
 		}
-		EnsureUpToDate();
+		const bool justScanned = EnsureUpToDate();
 		auto it = State().IdToRecord.find(assetId);
-		if (it == State().IdToRecord.end() && !State().KnownMissingIds.contains(assetId)) {
-			// Match ResolvePath's recovery scan for late-created assets.
-			State().Dirty = true;
-			EnsureUpToDate();
+		if (it == State().IdToRecord.end() && RecoverMissingAsset(assetId, justScanned)) {
 			it = State().IdToRecord.find(assetId);
 			if (it == State().IdToRecord.end()) {
 				State().KnownMissingIds.insert(assetId);
@@ -1274,9 +1536,14 @@ namespace Funke {
 			records.push_back(record);
 		}
 
-		std::sort(records.begin(), records.end(), [](const Record& a, const Record& b) {
-			const std::string aName = Path::ToUtf8(Path::FromUtf8(a.Path).filename());
-			const std::string bName = Path::ToUtf8(Path::FromUtf8(b.Path).filename());
+		// Registry paths already use native separators. Compare UTF-8 bytes without
+		// converting the same paths to filesystem objects on every comparison.
+		const auto filename = [](std::string_view path) {
+			return path.substr(path.rfind(static_cast<char>(std::filesystem::path::preferred_separator)) + 1);
+		};
+		std::sort(records.begin(), records.end(), [filename](const Record& a, const Record& b) {
+			const auto aName = filename(a.Path);
+			const auto bName = filename(b.Path);
 			if (aName == bName) {
 				return a.Path < b.Path;
 			}
@@ -1322,6 +1589,45 @@ namespace Funke {
 		return records;
 	}
 
+	std::vector<AssetRegistry::Record> AssetRegistry::FindAllForLoad(AssetKind kind, const std::string& pathPrefix) {
+		auto records = FindAll(kind, pathPrefix);
+		if (!s_FramesRunning.load(std::memory_order_relaxed)) return records;
+
+		// Script FindAll loads every match. For dense runs in the sorted list,
+		// one directory listing can confirm many paths inside the usual trust window.
+		const auto parent = [](const Record& record) {
+			const auto path = std::string_view(record.Path);
+			return path.substr(0, path.rfind(static_cast<char>(std::filesystem::path::preferred_separator)) + 1);
+		};
+		const auto now = NowMs();
+		for (auto first = records.begin(); first != records.end();) {
+			const auto directory = parent(*first);
+			auto last = first;
+			size_t expired = 0;
+			do {
+				if (last->TrustedUntilMs <= now) ++expired;
+			} while (++last != records.end() && parent(*last) == directory);
+			if (expired >= 16 && !directory.empty()) {
+				// Bound work in folders with many unrelated files. Missing entries,
+				// links, virtual files and inaccessible paths keep normal resolution.
+				std::error_code ec;
+				size_t budget = expired * 8;
+				for (std::filesystem::directory_iterator it(Path::FromUtf8(std::string(directory)), ec), end;
+					!ec && it != end && budget; it.increment(ec), --budget) {
+					if (it->symlink_status(ec).type() != std::filesystem::file_type::regular) continue;
+					const auto path = Path::ToUtf8(it->path());
+					const auto match = std::lower_bound(first, last, path,
+						[](const Record& record, const std::string& name) { return record.Path < name; });
+					if (match == last || match->Path != path || match->TrustedUntilMs > now) continue;
+					State().IdToRecord.at(match->Id).TrustedUntilMs = now + k_TrustMs;
+					if (--expired == 0) break;
+				}
+			}
+			first = last;
+		}
+		return records;
+	}
+
 	std::string AssetRegistry::GetDisplayName(uint64_t assetId) {
 		const std::string path = ResolvePath(assetId);
 		if (path.empty()) {
@@ -1348,20 +1654,25 @@ namespace Funke {
 		const std::string metaPath = GetMetaPath(normalizedPath);
 		std::error_code ec;
 		std::filesystem::remove(Path::FromUtf8(metaPath), ec);
+		if (ec) {
+			FNK_CORE_ERROR_TAG("AssetRegistry", "Could not remove '{}': {}", metaPath, ec.message());
+			MarkDirty();
+			return;
+		}
 		ForgetAssetPathIncremental(normalizedPath);
 	}
 
-	void AssetRegistry::MoveCompanionMetadata(const std::string& from, const std::string& to) {
-		const std::string normalizedFrom = NormalizePath(from);
+	bool AssetRegistry::MoveCompanionMetadata(const std::string& from, const std::string& to) {
+		const std::string normalizedFrom = MovedSource(from);
 		const std::string normalizedTo = NormalizePath(to);
 		if (normalizedFrom.empty() || normalizedTo.empty() || IsMetaFilePath(normalizedFrom) || IsMetaFilePath(normalizedTo)) {
-			return;
+			return true;
 		}
 
 		const std::string metaFrom = GetMetaPath(normalizedFrom);
 		if (!File::Exists(metaFrom)) {
-			MoveAssetPathIncremental(normalizedFrom, normalizedTo);
-			return;
+			if (!State().PathToId.contains(normalizedFrom) && !IsTrackedAsset(normalizedTo)) return true;
+			return MoveAssetPathIncremental(normalizedFrom, normalizedTo) != 0 || !IsTrackedAsset(normalizedTo);
 		}
 
 		const std::string metaTo = GetMetaPath(normalizedTo);
@@ -1376,14 +1687,54 @@ namespace Funke {
 		std::filesystem::rename(source, target, ec);
 		if (ec) {
 			ec.clear();
-			std::filesystem::copy_file(source, target, std::filesystem::copy_options::overwrite_existing, ec);
-			if (!ec) {
-				ec.clear();
-				std::filesystem::remove(source, ec);
+			std::filesystem::copy_file(source, target, std::filesystem::copy_options::none, ec);
+			if (ec) return false;
+			std::filesystem::remove(source, ec);
+			if (ec) {
+				std::filesystem::remove(target, ec);
+				return false;
 			}
 		}
 
-		MoveAssetPathIncremental(normalizedFrom, normalizedTo);
+		if (MoveAssetPathIncremental(normalizedFrom, normalizedTo) != 0 || !IsTrackedAsset(normalizedTo)) return true;
+		std::filesystem::rename(target, source, ec);
+		return false;
+	}
+
+	TextureMeta AssetRegistry::ReadListedTextureMeta(const std::string& assetPath, const std::filesystem::directory_entry& sidecar) {
+		const auto metaPath = GetMetaPath(assetPath);
+		std::error_code error;
+		FileStamp stamp;
+		// A directory listing can validate an existing cache entry. On a miss, stamp
+		// the file again at read time so the cache never stores an old listing's stamp.
+		if (sidecar.path() == Path::FromUtf8(metaPath) && !sidecar.is_symlink(error) && !error
+			&& !AssetBundle::GetMountedStamp(sidecar.path(), stamp.Size, stamp.WriteTime)) {
+			stamp.WriteTime = sidecar.last_write_time(error);
+			if (!error) stamp.Size = sidecar.file_size(error);
+			if (!error) {
+				stamp.Exists = true;
+				std::lock_guard lock(State().TextureMetaMutex);
+				const auto it = State().TextureMetaCache.find(metaPath);
+				if (it != State().TextureMetaCache.end() && it->second.Stamp == stamp) return it->second.Meta;
+			}
+		}
+		return ReadTextureMeta(assetPath);
+	}
+
+	TextureMeta AssetRegistry::ReadTextureMetaForLoad(uint64_t assetId, const std::string& path) {
+		// A standalone project's assets are fixed for the session. Reuse the
+		// prefetch result only for the exact record from the current registry.
+		auto& state = State();
+		if (state.AssetsImmutable && !state.Dirty) {
+			const auto record = state.IdToRecord.find(assetId);
+			if (record != state.IdToRecord.end() && record->second.Path == path) {
+				const auto metaPath = GetMetaPath(path);
+				std::lock_guard lock(state.TextureMetaMutex);
+				if (const auto it = state.TextureMetaCache.find(metaPath); it != state.TextureMetaCache.end())
+					return it->second.Meta;
+			}
+		}
+		return ReadTextureMeta(path);
 	}
 
 	TextureMeta AssetRegistry::ReadTextureMeta(const std::string& assetPath) {
@@ -1464,10 +1815,8 @@ namespace Funke {
 
 	bool AssetRegistry::WriteTextureMeta(const std::string& assetPath, const TextureMeta& meta) {
 		const std::string metaPath = GetMetaPath(assetPath);
-		Json::Value root = LoadMetaJson(metaPath);
-		if (!root.IsObject()) {
-			root = Json::Value::MakeObject();
-		}
+		Json::Value root = LoadMetaJson(metaPath, false);
+		if (!root.IsObject()) return false;
 
 		if (meta.HasImportBlock) {
 			Json::Value importValue = Json::Value::MakeObject();

@@ -187,8 +187,12 @@ public sealed class Timeline
             if (track.Clips.Remove(clip))
             {
                 if (ripple)
+                {
+                    double stop = RippleStop(track, clip);
                     foreach (var later in track.Clips)
-                        if (!later.Locked && later.Start >= clip.End - 1e-9) later.Start = Math.Max(0, later.Start - clip.Length);
+                        if (!later.Locked && later.Start >= clip.End - 1e-9 && later.Start < stop)
+                            later.Start = Math.Max(0, later.Start - clip.Length);
+                }
                 if (selected == clip) Select(null);
                 Changed?.Invoke();
                 return true;
@@ -509,7 +513,7 @@ public sealed class Timeline
             // On another track the clip may shift by at most half its length to fit, so it does not jump away.
             var gap = Gap(to, clip, start + clip.Length / 2);
             bool fits = gap is { } room && room.Hi - room.Lo >= clip.Length - 1e-9;
-            double placed = fits ? Math.Clamp(start, gap!.Value.Lo, gap.Value.Hi - clip.Length) : start;
+            double placed = fits ? Math.Clamp(start, gap!.Value.Lo, Math.Max(gap.Value.Lo, gap.Value.Hi - clip.Length)) : start;
             if (!fits || (to != from && Math.Abs(placed - start) > clip.Length / 2))
             {
                 if (to == from || from is null) { Changed?.Invoke(); return; }
@@ -544,6 +548,18 @@ public sealed class Timeline
         return hi >= lo ? (lo, hi) : null;
     }
 
+    // A locked clip divides a track into independent ripple regions.
+    private double RippleStop(TimelineTrack track, TimelineClip clip)
+    {
+        double stop = double.PositiveInfinity;
+        if (!AllowOverlap)
+            foreach (var later in track.Clips)
+                if (later.Locked && later.Start >= clip.End - 1e-9) stop = Math.Min(stop, later.Start);
+        return stop;
+    }
+
+    private double rippleRoom;
+
     // Clips after the one being trimmed, with their starts when the trim began, for ripple editing.
     private readonly List<(TimelineClip Clip, double Start)> followers = [];
 
@@ -553,7 +569,7 @@ public sealed class Timeline
         if (Ripple)
         {
             // Ripple trims keep the start and change the length; the clips after it follow.
-            clip.Length = Math.Max(MinClipLength, end - start);
+            clip.Length = Math.Min(grabLength + rippleRoom, Math.Max(MinClipLength, end - start));
             double shift = clip.Length - grabLength;
             foreach (var (later, from) in followers) later.Start = Math.Max(0, from + shift);
         }
@@ -641,8 +657,15 @@ public sealed class Timeline
                 grabLength = clip.Length;
                 grabTime = XT(x);
                 followers.Clear();
+                double stop = RippleStop(owner, clip);
+                double lastEnd = clip.End;
                 foreach (var later in owner.Clips)
-                    if (later != clip && !later.Locked && later.Start >= clip.End - 1e-9) followers.Add((later, later.Start));
+                {
+                    if (later == clip || later.Locked || later.Start < clip.End - 1e-9 || later.Start >= stop) continue;
+                    followers.Add((later, later.Start));
+                    lastEnd = Math.Max(lastEnd, later.End);
+                }
+                rippleRoom = Math.Max(0, stop - lastEnd);
                 return true;
             }
             case EventType.PointerMove when fingers == 1:
@@ -658,6 +681,11 @@ public sealed class Timeline
                     return true;
                 }
                 if (selected is not { } clip) return true;
+                if (!CanEdit(clip) || TrackOf(clip) is null || (Ripple && followers.Exists(item => item.Clip.Locked)))
+                {
+                    mode = 0;
+                    return true;
+                }
                 double delta = XT(x) - grabTime;
                 if (mode == 2)
                 {

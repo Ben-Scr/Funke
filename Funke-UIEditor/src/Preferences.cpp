@@ -1,10 +1,12 @@
 #include "Preferences.hpp"
+#include "Serialization/JsonId.hpp"
 #include <WidgetTree.hpp>
 
 #include "Assets/AssetRegistry.hpp"
 #include "Core/Log.hpp"
 #include "Core/Platform.hpp"
 #include "Serialization/Json.hpp"
+#include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
 
 #include <algorithm>
@@ -51,14 +53,7 @@ namespace Funke::UIEditor::Preferences {
 		bool WriteText(const std::filesystem::path& path, const std::string& text) {
 			std::error_code error;
 			std::filesystem::create_directories(path.parent_path(), error);
-			const std::filesystem::path temp = path.string() + ".tmp";
-			{
-				std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-				file << text;
-				if (!file) return false;
-			}
-			std::filesystem::rename(temp, path, error);
-			return !error;
+			return !error && File::WriteAllText(Path::ToUtf8(path), text);
 		}
 
 		Json::Value ReadJson(const std::filesystem::path& path) {
@@ -201,7 +196,8 @@ namespace Funke::UIEditor::Preferences {
 			own.AddMember("ToolsBottom", Json::Value(v.Tools.Bottom));
 			own.AddMember("ViewOptionsX", Json::Value(double(v.ViewOptions.X)));
 			own.AddMember("ViewOptionsBottom", Json::Value(v.ViewOptions.Bottom));
-			WriteText(OwnFile(), Json::Stringify(own, true));
+			if (!WriteText(OwnFile(), Json::Stringify(own, true)))
+				FNK_CORE_WARN_TAG("UIEditor", "Could not save editor settings to {}", Path::ToUtf8(OwnFile()));
 		}
 	}
 
@@ -250,9 +246,7 @@ namespace Funke::UIEditor::Preferences {
 		if (const Json::Value* theme = root.FindMember("Theme")) v.EditorTheme = SharedThemeFrom(theme->AsStringOr("SystemDefault"));
 		s.SharedTheme = v.EditorTheme;
 		if (const Json::Value* font = root.FindMember("EditorFontAssetId")) {
-			// A decimal string, so 64-bit ids round-trip.
-			if (font->IsString()) v.EditorFontAssetId = std::strtoull(font->AsStringOr("0").c_str(), nullptr, 10);
-			else if (font->IsNumber()) v.EditorFontAssetId = uint64_t(font->AsDoubleOr(0));
+			v.EditorFontAssetId = Json::ReadId(*font).value_or(v.EditorFontAssetId);
 		}
 		if (const auto* lines = root.FindMember("LogMessageLines")) v.LogMessageLines = lines->AsIntOr(2);
 		if (const Json::Value* zoom = root.FindMember("EditorFontZoomPercent"); zoom && zoom->IsNumber()) v.EditorFontZoomPercent = zoom->AsIntOr(100);

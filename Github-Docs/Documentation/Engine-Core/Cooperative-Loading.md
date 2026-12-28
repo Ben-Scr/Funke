@@ -4,6 +4,12 @@ The asynchronous loader separates file preparation from main-thread publication.
 Its budgets are cooperative: they limit when another unit starts, not how long an
 individual driver call, component loader or user callback can take.
 
+On Web builds without threads, each pump can start several small asset decodes.
+After the first decode it uses the average cost so far in that pump to estimate
+whether another fits. The publication count limit still applies. A single large
+decode can overrun the budget. The [native scheduling experiment](Loading-and-Tools-Measurements-2026-12.md#cooperative-texture-loading)
+measures this trade-off separately from browser frame timing.
+
 Pending observer checks now use a per-work counter. The
 [14 November CPU measurements](Remaining-Bottleneck-Measurements.md#pending-asset-queue)
 describe its queue-management benefit separately from decode/upload latency.

@@ -7,12 +7,14 @@
 #include "Components/Physics3D/Collider3DComponents.hpp"
 #include "Components/Physics3D/Joint3DComponents.hpp"
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
+#include "Components/Tags.hpp"
 #include "Physics3D/PhysicsSystem3D.hpp"
 #include "Scene/Scene.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <unordered_map>
 #include <vector>
 
 // C# bindings for Jolt 3D physics. Packed layouts:
@@ -58,12 +60,34 @@ namespace Funke {
 			return &scene->GetComponent<TComponent>(handle);
 		}
 
+		PhysicsWorld3D* LiveBody(PhysicsWorld3D* world, Scene& scene, EntityHandle owner, uint64_t id, bool writing) {
+			if (!world) return nullptr;
+			if (world->EnsureBody(scene, owner)) return world;
+#ifndef FNK_DIST
+			auto& registry = scene.GetRegistry();
+			if (writing && registry.any_of<DisabledTag, InheritedDisabledTag>(owner)) {
+				// One warning per entity lifetime, bounded by the scene's entity slots.
+				struct DisabledWrites { std::unordered_map<size_t, EntityHandle> Warned; };
+				auto* state = registry.ctx().find<DisabledWrites>();
+				if (!state) state = &registry.ctx().emplace<DisabledWrites>();
+				auto [it, added] = state->Warned.try_emplace(entt::to_entity(owner), owner);
+				if (added || it->second != owner) {
+					it->second = owner;
+					FNK_CORE_WARN_TAG("Physics3D", "Ignoring a runtime write to disabled Rigidbody3D on entity {}. Enable it before applying velocities or forces.", id);
+				}
+			}
+#else
+			(void)id;
+			(void)writing;
+#endif
+			return nullptr;
+		}
+
 		// The live body behind a Rigidbody3D; null outside play mode.
-		PhysicsWorld3D* ResolveBody(uint64_t entityID, EntityHandle& outOwner) {
+		PhysicsWorld3D* ResolveBody(uint64_t entityID, EntityHandle& outOwner, bool writing = false) {
 			Scene* scene = nullptr;
 			if (!Resolve<Rigidbody3DComponent>(entityID, &scene, &outOwner)) return nullptr;
-			PhysicsWorld3D* world = PhysicsSystem3D::FindWorld(*scene);
-			return world && world->EnsureBody(*scene, outOwner) ? world : nullptr;
+			return LiveBody(PhysicsSystem3D::FindWorld(*scene), *scene, outOwner, entityID, writing);
 		}
 
 		void Funke_Rigidbody3D_Get(uint64_t id, float* values, int count) {
@@ -111,7 +135,7 @@ namespace Funke {
 
 		void Funke_Rigidbody3D_SetVelocity(uint64_t id, int angular, float x, float y, float z) {
 			EntityHandle owner = entt::null;
-			PhysicsWorld3D* world = ResolveBody(id, owner);
+			PhysicsWorld3D* world = ResolveBody(id, owner, true);
 			if (!world) return;
 			if (angular) world->SetAngularVelocity(owner, { x, y, z });
 			else world->SetLinearVelocity(owner, { x, y, z });
@@ -120,7 +144,7 @@ namespace Funke {
 		void Funke_Rigidbody3D_AddForce(uint64_t id, int kind, int mode, float x, float y, float z, float px, float py, float pz) {
 			if (mode < 0 || mode > static_cast<int>(ForceMode3D::VelocityChange)) return;
 			EntityHandle owner = entt::null;
-			PhysicsWorld3D* world = ResolveBody(id, owner);
+			PhysicsWorld3D* world = ResolveBody(id, owner, true);
 			if (!world) return;
 			const ForceMode3D forceMode = static_cast<ForceMode3D>(mode);
 			switch (kind) {
@@ -139,7 +163,7 @@ namespace Funke {
 
 		void Funke_Rigidbody3D_SetSleeping(uint64_t id, int sleeping) {
 			EntityHandle owner = entt::null;
-			PhysicsWorld3D* world = ResolveBody(id, owner);
+			PhysicsWorld3D* world = ResolveBody(id, owner, true);
 			if (!world) return;
 			if (sleeping) world->Sleep(owner);
 			else world->WakeUp(owner);
@@ -396,29 +420,22 @@ namespace Funke {
 			return (c->IsGrounded ? 1 : 0) | (c->IsOnSteepGround ? 2 : 0);
 		}
 
-		// Resolves the bodies of one batch call. A world syncs at most once per batch, so ids whose entity
-		// has no body (disabled, or created after the step) don't rebuild the world for every id.
+		// Cache the world, but use the same eligibility checks as scalar calls even before the next step.
 		class BodyBatch3D {
 		public:
-			PhysicsWorld3D* Find(uint64_t id, EntityHandle& owner) {
+			PhysicsWorld3D* Find(uint64_t id, EntityHandle& owner, bool writing = false) {
 				Scene* scene = nullptr;
 				if (!Resolve<Rigidbody3DComponent>(id, &scene, &owner)) return nullptr;
 				if (scene != m_Scene) {
 					m_Scene = scene;
 					m_World = PhysicsSystem3D::FindWorld(*scene);
-					m_Synced = false;
 				}
-				if (!m_World) return nullptr;
-				if (m_World->HasBody(owner)) return m_World;
-				if (m_Synced) return nullptr;
-				m_Synced = true;
-				return m_World->EnsureBody(*scene, owner) ? m_World : nullptr;
+				return LiveBody(m_World, *scene, owner, id, writing);
 			}
 
 		private:
 			Scene* m_Scene = nullptr;
 			PhysicsWorld3D* m_World = nullptr;
-			bool m_Synced = false;
 		};
 
 		void StoreVec3(float* values, int index, const Vec3& value) {
@@ -455,7 +472,7 @@ namespace Funke {
 			int written = 0;
 			for (int i = 0; i < count; ++i) {
 				EntityHandle owner = entt::null;
-				PhysicsWorld3D* world = batch.Find(ids[i], owner);
+				PhysicsWorld3D* world = batch.Find(ids[i], owner, true);
 				if (!world) continue;
 				const Vec3 value(values[3 * i], values[3 * i + 1], values[3 * i + 2]);
 				switch (op) {

@@ -364,6 +364,41 @@ TEST_CASE("Bulk spawning and cached prefabs respect play-mode scene dirty state"
 	CHECK(application.ExistingDirtyPreserved);
 }
 
+TEST_CASE("2D script bindings reject missing transforms and recycled entity slots")
+{
+	Application application;
+	auto scene = Scene::CreateDetachedScene("2D binding lifetime");
+	SceneExecutionScope scope(*scene);
+	NativeBindings bindings{};
+	ScriptBindings::PopulateNativeBindings(bindings);
+	REQUIRE(bindings.Transform2D_GetPosition);
+	REQUIRE(bindings.Transform2D_SetPosition);
+
+	Entity original = scene->CreateEntity("Original");
+	const uint64_t id = scene->GetEntityPersistentID(original.GetHandle());
+	REQUIRE(id != 0);
+	auto checkMissing = [&] {
+		float x = 1, y = 1;
+		CHECK(bindings.Transform2D_SetPosition(id, 12, 34) == 0);
+		CHECK(bindings.Transform2D_GetPosition(id, &x, &y) == 0);
+		CHECK(x == 0);
+		CHECK(y == 0);
+	};
+	original.RemoveComponent<Transform2DComponent>();
+	checkMissing();
+	CHECK_FALSE(original.HasComponent<Transform2DComponent>());
+	scene->DestroyEntity(original);
+	Entity replacement = scene->CreateEntity("Replacement");
+	const uint64_t replacementId = scene->GetEntityPersistentID(replacement.GetHandle());
+	REQUIRE(replacementId != id);
+	CHECK(bindings.Transform2D_SetPosition(replacementId, 3, 5) == 1);
+	checkMissing();
+	float x = 0, y = 0;
+	CHECK(bindings.Transform2D_GetPosition(replacementId, &x, &y) == 1);
+	CHECK(x == 3);
+	CHECK(y == 5);
+}
+
 TEST_CASE("2D world-preserving reparent sees an ancestor moved in the same callback")
 {
 	Application application;

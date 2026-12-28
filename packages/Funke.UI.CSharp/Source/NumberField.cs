@@ -46,8 +46,36 @@ public sealed class NumberField
             Changed?.Invoke();
         }
     }
-    public double Min { get; set; } = double.MinValue;
-    public double Max { get; set; } = double.MaxValue;
+    private double min = double.MinValue, max = double.MaxValue;
+    public double Min
+    {
+        get => min;
+        set
+        {
+            if (min == value) return;
+            min = value;
+            if (max < min) max = min;
+            UpdateBounds();
+        }
+    }
+    public double Max
+    {
+        get => max;
+        set
+        {
+            if (max == value) return;
+            max = value;
+            if (min > max) min = max;
+            UpdateBounds();
+        }
+    }
+
+    private void UpdateBounds()
+    {
+        value = Math.Clamp(value, Min, Max);
+        Changed?.Invoke();
+    }
+
     public double Step { get; set; } = 1;
     public int Decimals { get; set; }
     public string Prefix { get; set; } = "";
@@ -108,10 +136,15 @@ public sealed class NumberField
             plain = whole + (grouped ? "" : ".") + plain[(mark + 1)..];
         }
         plain = plain.Replace(',', '.');
-        if (double.TryParse(plain, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number)) return true;
-        // Text around the number, such as a formatted "3 days", still reads as the number.
-        var match = System.Text.RegularExpressions.Regex.Match(plain, @"-?\d+(\.\d+)?");
-        return match.Success && double.TryParse(match.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
+        if (!double.TryParse(plain, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed))
+        {
+            // Formatted text such as "3 days" can surround the number. Keep any exponent with it.
+            var match = System.Text.RegularExpressions.Regex.Match(plain, @"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?");
+            if (!match.Success || !double.TryParse(match.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)) return false;
+        }
+        if (!double.IsFinite(parsed)) return false;
+        number = parsed;
+        return true;
     }
 
     public void Build(WidgetTree tree, ulong parent)

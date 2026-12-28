@@ -53,7 +53,7 @@ class LinuxInstallerTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("linux_smoke", ROOT / "installer/linux/smoke_test.py")
         smoke = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(smoke)
-        with mock.patch.dict(os.environ, {"MSBuildSDKsPath": "/source/sdk", "FUNKE_ENGINE_ROOT": "/source/engine"}):
+        with mock.patch("os.environ", {**os.environ, "MSBuildSDKsPath": "/source/sdk", "FUNKE_ENGINE_ROOT": "/source/engine"}):
             environment = smoke.isolated_environment(self.root, self.root / "dotnet/dotnet")
         self.assertNotIn("MSBuildSDKsPath", environment)
         self.assertNotIn("FUNKE_ENGINE_ROOT", environment)
@@ -169,7 +169,7 @@ class LinuxInstallerTests(unittest.TestCase):
         runner_temp = self.root / "Runner temporary directory"
         dotnet = self.root / "dotnet"
         write(dotnet, "fixture")
-        with mock.patch.dict(os.environ, {"RUNNER_TEMP": str(runner_temp)}), \
+        with mock.patch("os.environ", {**os.environ, "RUNNER_TEMP": str(runner_temp)}), \
                 mock.patch.object(smoke.sys, "platform", "linux"), \
                 mock.patch.object(smoke.sys, "argv", ["smoke_test.py", "--installer", str(self.package), "--dotnet", str(dotnet)]), \
                 mock.patch.object(smoke, "verify") as verify:
@@ -183,8 +183,8 @@ class LinuxInstallerTests(unittest.TestCase):
     def test_desktop_exec_escapes_keyfile_and_command_layers(self):
         home = self.root / 'Home with \\ $ " % ` spaces'
         home.mkdir()
-        with mock.patch.object(installer.Path, "home", return_value=home), mock.patch.dict(
-                os.environ, {"XDG_DATA_HOME": str(home / ".local/share")}):
+        with (mock.patch.object(installer.Path, "home", return_value=home),
+              mock.patch("os.environ", {**os.environ, "XDG_DATA_HOME": str(home / ".local/share")})):
             files = installer.integration_files(home / "Funke", {"files": {"Funke-Launcher": {}}})
         entry = files[home / ".local/share/applications/dev.funke.Launcher.desktop"].decode()
         value = next(line.removeprefix("Exec=") for line in entry.splitlines() if line.startswith("Exec="))
@@ -209,8 +209,8 @@ class LinuxInstallerTests(unittest.TestCase):
         marker = self.root / "desktop-marker"
         write(executable, "#!/bin/sh\nprintf desktop-ok > " + shlex.quote(str(marker)) + "\n")
         executable.chmod(0o755)
-        with mock.patch.object(installer.Path, "home", return_value=home), mock.patch.dict(
-                os.environ, {"XDG_DATA_HOME": str(home / ".local/share")}):
+        with (mock.patch.object(installer.Path, "home", return_value=home),
+              mock.patch("os.environ", {**os.environ, "XDG_DATA_HOME": str(home / ".local/share")})):
             files = installer.integration_files(home / "Funke", {"files": {"Funke-Launcher": {}}})
         entry_path = home / ".local/share/applications/dev.funke.Launcher.desktop"
         entry_path.parent.mkdir(parents=True)
@@ -238,8 +238,8 @@ class LinuxInstallerTests(unittest.TestCase):
             if path.suffix == ".desktop":
                 raise OSError("simulated disk write failure")
             return original_write(path, *args, **kwargs)
-        with mock.patch.object(installer.Path, "home", return_value=home), mock.patch.dict(
-                os.environ, {"XDG_DATA_HOME": str(home / ".local/share")}):
+        with (mock.patch.object(installer.Path, "home", return_value=home),
+              mock.patch("os.environ", {**os.environ, "XDG_DATA_HOME": str(home / ".local/share")})):
             with mock.patch.object(installer, "atomic_write", side_effect=fail_desktop):
                 with self.assertRaisesRegex(OSError, "simulated"):
                     installer.install(self.package, prefix, skip_prerequisites=True)
@@ -261,8 +261,8 @@ class LinuxInstallerTests(unittest.TestCase):
         prefix = home / "app"
         victim = self.root / "unrelated/funke"
         write(victim, "unrelated")
-        with mock.patch.object(installer.Path, "home", return_value=home), mock.patch.dict(
-                os.environ, {"XDG_DATA_HOME": str(home / ".local/share")}):
+        with (mock.patch.object(installer.Path, "home", return_value=home),
+              mock.patch("os.environ", {**os.environ, "XDG_DATA_HOME": str(home / ".local/share")})):
             installer.install(self.package, prefix, skip_prerequisites=True)
             state = installer.load_state(prefix)
             state["registered"][str(victim)] = installer.file_digest(victim)
@@ -322,7 +322,8 @@ class LinuxInstallerTests(unittest.TestCase):
         other.mkdir()
         linked = home / "linked"
         linked.symlink_to(other, target_is_directory=True)
-        with mock.patch.object(installer.Path, "home", return_value=home), mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(home / ".local/share")}):
+        with (mock.patch.object(installer.Path, "home", return_value=home),
+              mock.patch("os.environ", {**os.environ, "XDG_DATA_HOME": str(home / ".local/share")})):
             with self.assertRaisesRegex(ValueError, "link"):
                 installer.install(self.package, linked, skip_prerequisites=True)
             command = home / ".local/bin/funke"

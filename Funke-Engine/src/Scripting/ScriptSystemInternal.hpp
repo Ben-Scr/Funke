@@ -140,12 +140,11 @@ namespace Funke {
 			}
 		}
 
-		// Funke-based walk with re-fetch each step; user callbacks can add/remove scripts or destroy the entity.
-		template <typename Fn>
-		void ForEachScriptOnEntitySafe(Scene& scene, EntityHandle entity, Fn&& fn)
+		// Callbacks can destroy the entity or resize Scripts. Keep only the pool
+		// across calls and fetch the component again for each entry.
+		template <typename Pool, typename Fn>
+		void ForEachScriptInPoolSafe(Pool& pool, EntityHandle entity, Fn&& fn)
 		{
-			// The pool outlives its components, so one lookup serves the walk; a stale handle is not contained in it.
-			auto& pool = scene.GetRegistry().template storage<ScriptComponent>();
 			for (size_t i = 0; ; ++i) {
 				if (!pool.contains(entity)) {
 					return;
@@ -158,6 +157,12 @@ namespace Funke {
 					return;
 				}
 			}
+		}
+
+		template <typename Fn>
+		void ForEachScriptOnEntitySafe(Scene& scene, EntityHandle entity, Fn&& fn)
+		{
+			ForEachScriptInPoolSafe(scene.GetRegistry().storage<ScriptComponent>(), entity, fn);
 		}
 	}
 

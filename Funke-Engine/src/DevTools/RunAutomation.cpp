@@ -9,6 +9,7 @@
 #include "Core/Time.hpp"
 #include "DevTools/DevConsole.hpp"
 #include "DevTools/ScreenCapture.hpp"
+#include "Project/FunkeProject.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
@@ -734,14 +735,11 @@ namespace Funke {
 			else if (arg == "--scripted-input-only") options.ScriptedInputOnly = true;
 			else if (arg == "--sound") options.Sound = true;
 			else if (arg == "--mute") options.Mute = true;
-			// An empty --prefs-profile= turns a build's isolated profile off: that is a player's run.
 			else if (arg == "--prefs-profile=" || valueOf(arg, "--prefs-profile", value)) {
 				options.PrefsProfileOverride = value;
-				options.PrefsProfile = !value.empty();
 			}
 			else if (arg == "--prefs-profile" && i + 1 < argc && argv[i + 1]) {
 				options.PrefsProfileOverride = argv[++i];
-				options.PrefsProfile = !options.PrefsProfileOverride->empty();
 			}
 			else if (valueOf(arg, "--input-script", value)) options.InputScriptPath = value;
 			else if (valueOf(arg, "--screenshot-dir", value)) options.ScreenshotDirectory = value;
@@ -766,6 +764,11 @@ namespace Funke {
 					start = comma + 1;
 				}
 			}
+		}
+		// Script bindings must see the same profile as the runtime and project.json.
+		if (auto& profile = options.PrefsProfileOverride) {
+			*profile = FunkeProject::SanitizePrefsProfileName(*profile);
+			options.PrefsProfile = !profile->empty();
 		}
 		return options;
 	}

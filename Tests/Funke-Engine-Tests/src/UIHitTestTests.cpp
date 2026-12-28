@@ -13,6 +13,8 @@
 #include "Components/Graphics/TextRendererComponent.hpp"
 #include "Components/UI/InteractableComponent.hpp"
 #include "Components/UI/DropdownComponent.hpp"
+#include "Components/UI/ScrollRectComponent.hpp"
+#include "Components/UI/ScrollbarComponent.hpp"
 #include "Components/UI/SliderComponent.hpp"
 #include "Components/UI/InputFieldComponent.hpp"
 #include "Scene/Scene.hpp"
@@ -459,6 +461,52 @@ TEST_CASE("UI keyboard widget changes emit one event through the existing UI eve
 	CHECK(dd.SelectedIndex == 1);
 	events.Update(*ui.ScenePtr);
 	CHECK_FALSE(dd.SelectionChangedThisFrame);
+}
+
+TEST_CASE("UI scrollbars and their list move each other whichever way the bar runs") {
+	Application app;
+	SurfaceGuard surface(1000);
+	NavigationFixture ui;
+	UIEventSystem events;
+	ScrollbarDirection direction = ScrollbarDirection::TopToBottom;
+	SUBCASE("top to bottom") { direction = ScrollbarDirection::TopToBottom; }
+	SUBCASE("bottom to top") { direction = ScrollbarDirection::BottomToTop; }
+	const bool startsAtTop = direction == ScrollbarDirection::TopToBottom;
+
+	const auto list = MakeRect(ui.Registry, ui.Root, {}, { 200, 100 });
+	const auto content = MakeRect(ui.Registry, list, {}, { 200, 400 });
+	const auto bar = MakeRect(ui.Registry, list, {}, { 10, 100 });
+	const auto handle = MakeRect(ui.Registry, bar, {}, { 10, 20 });
+	auto& scroll = ui.Registry.emplace<ScrollRectComponent>(list);
+	scroll.Content = content;
+	scroll.VerticalScrollbar = bar;
+	scroll.MovementType = ScrollRectMovementType::Clamped;
+	auto& scrollbar = ui.Registry.emplace<ScrollbarComponent>(bar);
+	scrollbar.Direction = direction;
+	scrollbar.HandleEntity = handle;
+	const auto handleBottom = [&] { return ui.Registry.get<RectTransform2DComponent>(handle).AnchoredPosition.y; };
+	const auto offset = [&]() -> float& { return ui.Registry.get<RectTransform2DComponent>(content).AnchoredPosition.y; };
+
+	// The list is at its top: the handle, a quarter of the track, is at the upper end.
+	events.Update(*ui.ScenePtr);
+	events.Update(*ui.ScenePtr);
+	CHECK(scrollbar.Size == doctest::Approx(0.25f));
+	CHECK(handleBottom() == doctest::Approx(75.0f));
+
+	// Scrolled to the end, the handle follows to the lower end.
+	offset() = 300.0f;
+	events.Update(*ui.ScenePtr);
+	events.Update(*ui.ScenePtr);
+	CHECK(handleBottom() == doctest::Approx(0.0f));
+	CHECK(offset() == doctest::Approx(300.0f));
+
+	// A new value, as from a click on the track, moves the list and stays.
+	scrollbar.Value = startsAtTop ? 0.25f : 0.75f;
+	events.Update(*ui.ScenePtr);
+	events.Update(*ui.ScenePtr);
+	CHECK(offset() == doctest::Approx(75.0f));
+	CHECK(scrollbar.Value == doctest::Approx(startsAtTop ? 0.25f : 0.75f));
+	CHECK(handleBottom() == doctest::Approx(56.25f));
 }
 
 TEST_CASE("UI widgets hidden after a click do not keep reporting it") {

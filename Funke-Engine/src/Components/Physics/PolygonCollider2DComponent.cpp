@@ -1,4 +1,6 @@
 #include <pch.hpp>
+#include "Physics/CompoundMass2D.hpp"
+#include "Components/Physics/RestoreColliderProperties2D.hpp"
 #include <Components/Physics/PolygonCollider2DComponent.hpp>
 #include <Components/Physics/Rigidbody2DComponent.hpp>
 #include <Components/General/Transform2DComponent.hpp>
@@ -505,7 +507,7 @@ namespace Funke {
 			}
 		}
 		// SetPolygon keeps the old mass; recompute it from the new pieces.
-		b2Body_ApplyMassFromShapes(m_BodyId);
+		if (!DeferCompoundMass2D(m_BodyId)) b2Body_ApplyMassFromShapes(m_BodyId);
 
 		m_LastAppliedScale = GetShapeScale(tr);
 		m_LastAppliedLocalSize = m_LocalSize;
@@ -663,12 +665,7 @@ namespace Funke {
 	void PolygonCollider2DComponent::RestoreShapeFromState(Scene& scene) {
 		if (!IsValid()) return;
 		RebuildAndRefreshMass(scene, "RestoreShapeFromState");
-		SetFriction(m_Friction);
-		SetBounciness(m_Bounciness);
-		SetDensity(m_Density);
-		SetLayer(m_Layer);
-		SetRegisterContacts(m_RegisterContacts);
-		SetSensor(m_Sensor, scene);
+		RestoreColliderProperties2D(*this, scene);
 	}
 
 	void PolygonCollider2DComponent::SyncWithTransform(const Scene& scene) {

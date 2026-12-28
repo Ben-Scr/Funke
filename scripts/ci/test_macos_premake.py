@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from pathlib import Path
 import stat
 import tempfile
@@ -68,7 +67,7 @@ class MacPremakeTests(unittest.TestCase):
     def test_build_environment_drops_injected_make_and_script_configuration(self):
         inherited = {"MAKEFILES": "/tmp/injected.mk", "MAKEFLAGS": "CC=bad", "CC": "bad", "PREMAKE_PATH": "/tmp/lua",
                      "DYLD_LIBRARY_PATH": "/tmp/libs", "MACOSX_DEPLOYMENT_TARGET": "99.0", "PATH": "/usr/bin"}
-        with patch.dict(os.environ, inherited, clear=True):
+        with patch("os.environ", inherited):
             environment = setup.build_environment()
         self.assertEqual(environment, {"PATH": "/usr/bin", "MACOSX_DEPLOYMENT_TARGET": "15.0"})
 

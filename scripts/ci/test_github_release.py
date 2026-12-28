@@ -18,7 +18,7 @@ class ReleaseArtifactTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.version = "2026.1.0-rc.1"
         self.commit = "a" * 40
-        self.environment = mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "2"})
+        self.environment = mock.patch("os.environ", {**os.environ, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "2"})
         self.environment.start()
         self.addCleanup(self.environment.stop)
         for name in release.payload_names(self.version):

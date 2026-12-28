@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "name": "SampleScene",
+  "systems": [],
+  "entities": [
+    { "name": "Camera", "Transform3D": { "posY": 2, "posZ": 11 }, "Camera3D": { "background": 0, "fov": 50 },
+      "Scripts": [ { "className": "WebSceneProbe", "type": "Native" } ] },
+    { "name": "Sun", "Transform3D": { "posY": 5, "rotX": -40, "rotY": 25 }, "DirectionalLight": { "intensity": 1.2 } },
+    { "name": "Displaced", "Transform3D": { "scaleX": 2 },
+      "MeshRenderer": { "mesh": 0, "material": "7500000000000000602" } },
+    { "name": "Wall", "Transform3D": { "posY": -1.1, "posZ": -0.3, "scaleX": 12, "scaleY": 3, "scaleZ": 0.2 },
+      "MeshRenderer": { "mesh": 0, "material": "7500000000000000603" } },
+    { "name": "Rest", "Transform3D": { "posX": -4.2, "posY": 3.4 },
+      "SkinnedMeshRenderer": { "model": "7500000000000000604", "speed": 0, "morphWeights": { "smile": 0, "blink": 0 } } },
+    { "name": "Scripted", "Transform3D": { "posX": -1.4, "posY": 3.4 },
+      "SkinnedMeshRenderer": { "model": "7500000000000000604", "speed": 0, "morphWeights": { "smile": 0, "blink": 0 } },
+      "Scripts": [ { "className": "WebMorph", "type": "Native" } ] },
+    { "name": "Saved", "Transform3D": { "posX": 1.4, "posY": 3.4 },
+      "SkinnedMeshRenderer": { "model": "7500000000000000604", "speed": 0, "morphWeights": { "smile": 1.2, "blink": 1 } } },
+    { "name": "Animated", "Transform3D": { "posX": 4.2, "posY": 3.4 },
+      "SkinnedMeshRenderer": { "model": "7500000000000000604", "speed": 1 } },
+    {
+      "name": "GpuFountain",
+      "Transform3D": { "posX": -2.5, "posY": -2.5 },
+      "ParticleSystem3D": {
+        "simulation": 1, "playOnAwake": false, "lifetime": 2.5, "speed": 5, "speedVariation": 0.3,
+        "size": 0.15, "useGravity": true, "gravityY": -4, "coneAngle": 18, "radius": 0.1,
+        "emitOverTime": 1200, "maxParticles": 4096, "blendMode": 0,
+        "color": { "r": 1, "g": 0.55, "b": 0.15, "a": 0.8 }
+      },
+      "Scripts": [ { "className": "WebFountain", "type": "Native" } ]
+    },
+    {
+      "name": "CpuFountain",
+      "Transform3D": { "posX": 2.5, "posY": -2.5 },
+      "ParticleSystem3D": {
+        "simulation": 0, "playOnAwake": false, "lifetime": 2.5, "speed": 5, "speedVariation": 0.3,
+        "size": 0.15, "useGravity": true, "gravityY": -4, "coneAngle": 18, "radius": 0.1,
+        "emitOverTime": 1200, "maxParticles": 4096, "blendMode": 0,
+        "color": { "r": 1, "g": 0.55, "b": 0.15, "a": 0.8 }
+      },
+      "Scripts": [ { "className": "WebFountain", "type": "Native" } ]
+    }
+  ]
+}

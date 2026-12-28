@@ -124,9 +124,7 @@ namespace Funke {
 		desc.multisample.count = sampleCount;
 		desc.multisample.mask = 0xFFFFFFFF;
 
-		wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr;
-		m_Pipelines.emplace(key, pipeline);
-		return pipeline;
+		return layout ? CustomShaderGpu::CreateCachedPipeline(m_Pipelines, key, desc, program) : nullptr;
 	}
 
 	CustomSpriteDrawer::Draw CustomSpriteDrawer::Resolve(uint64_t materialGuid, ShaderTarget target,

@@ -6,6 +6,7 @@ namespace Funke;
 public class Random {
 public:
     private ulong state;
+    private ulong initialSeed;
 
     Random(ulong seed)
     {
@@ -33,7 +34,7 @@ public:
 
     void SetSeed(ulong seed)
     {
-        
+        initialSeed = seed;
         state = seed != 0ul ? seed : 11400714819323198485ul;
     }
     void RemoveSeed()
@@ -41,7 +42,7 @@ public:
         SetSeed(System.Random().State);
     }
 
-    ulong GetSeed() { return state; }
+    ulong GetSeed() { return initialSeed; }
 
     Vector2 InsideUnitCircle()
     {
@@ -105,6 +106,15 @@ public:
 
     bool NextBool() { return NextInt(0, 2) == 0; }
 
+    // The generator visits 1 through ulong.MaxValue. Discard the incomplete group.
+    private ulong NextBelow(ulong count)
+    {
+        ulong remainder = ulong.MaxValue % count;
+        ulong sample = NextState();
+        while (sample <= remainder) sample = NextState();
+        return sample % count;
+    }
+
     byte NextByte()
     {
         return (byte)(NextState() & 255ul);
@@ -112,12 +122,12 @@ public:
     byte NextByte(byte max)
     {
         if (max <= 0) throw System.ArgumentOutOfRangeException("max");
-        return (byte)(NextByte() % max);
+        return (byte)NextBelow((ulong)max);
     }
     byte NextByte(byte min, byte max)
     {
         if (min >= max) throw System.ArgumentOutOfRangeException("min");
-        return (byte)(min + (NextByte() % (max - min)));
+        return (byte)((ulong)min + NextBelow((ulong)(max - min)));
     }
 
     int NextInt()
@@ -127,13 +137,13 @@ public:
     int NextInt(int max)
     {
         if (max <= 0) throw System.ArgumentOutOfRangeException("max");
-        return NextInt() % max;
+        return (int)NextBelow((ulong)max);
     }
     int NextInt(int min, int max)
     {
         if (min >= max) throw System.ArgumentOutOfRangeException("min");
         ulong range = (ulong)((long)max - min);
-        return (int)(min + (long)(NextState() % range));
+        return (int)((long)min + (long)NextBelow(range));
     }
 
     double NextDouble()
@@ -141,14 +151,17 @@ public:
         
         return (double)(NextState() >> 11) * (1.0 / 9007199254740992.0);
     }
-    double NextDouble(double max)
-    {
-        if (max <= 0) throw System.ArgumentOutOfRangeException("max");
-        return NextDouble() * max;
-    }
+    double NextDouble(double max) { return NextDouble(0, max); }
     double NextDouble(double min, double max)
     {
-        return min + (NextDouble() * (max - min));
+        Mathf.FkValidateRandomRange(min, max);
+        double t = NextDouble();
+        // A checked subtraction can overflow even with finite endpoints.
+        double value = min < 0 && max > double.MaxValue + min ? (1 - t) * min + t * max : min + t * (max - min);
+        if (value < max) return value;
+        if (max == 0) return Reinterpret<double>(9223372036854775809ul);
+        ulong bits = Reinterpret<ulong>(max);
+        return Reinterpret<double>(max > 0 ? bits - 1ul : bits + 1ul);
     }
 
     float NextFloat()
@@ -156,14 +169,11 @@ public:
 
         return (float)(NextState() >> 40) * (1.0f / 16777216.0f);
     }
-    float NextFloat(float max)
-    {
-        if (max <= 0) throw System.ArgumentOutOfRangeException("max");
-        return NextFloat() * max;
-    }
+    float NextFloat(float max) { return NextFloat(0, max); }
     float NextFloat(float min, float max)
     {
-        return min + (NextFloat() * (max - min));
+        Mathf.FkValidateRandomRange(min, max);
+        return Mathf.FkRandomFloat(min, max, NextFloat());
     }
 
     Color NextColor() { return Color(NextFloat(), NextFloat(), NextFloat()); }

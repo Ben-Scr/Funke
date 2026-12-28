@@ -55,6 +55,8 @@ For structured authoring use `editor scenes`, `entities`, `inspect`, `schema`, `
 3. Runs `git init`.
 4. Adds the project to the Launcher's project list.
 
+If the Launcher list is unreadable, locked or changed since it was loaded, `create` keeps the new project on disk and prints a registration warning. Open the existing folder in the Launcher after resolving the conflict.
+
 The steps can be skipped with `--no-compile`, `--no-git` and `--no-register`. New projects store scenes and prefabs as **JSON**. Pass `--format binary` to select binary storage.
 
 `funke create` also writes an `AGENTS.md` into the project root. It tells AI coding agents that this is a Funke project, how to look things up (`funke api`, `funke schema`, `funke editor schema`), how to check their work (`funke validate`, `funke run`, `funke test`, `funke editor`), the few API traps (world or local positions, degrees or radians, Contact Events) and which agent skills to start with. It is an ordinary file: edit it for your project, or pass `--no-agent-files` to skip it. Projects created in the Launcher do not get one.
@@ -150,6 +152,8 @@ funke convert --format json                  # every .scene/.prefab/.dataasset, 
 funke convert --format binary Assets/Levels  # only that folder; the project setting stays
 ```
 
+A project-wide conversion updates the default format only after every file converts successfully. On failure, the CLI lists the files it already converted. Those files keep their new format. Correct the reported error and rerun the command. Use `--keep-setting` to leave the default unchanged even on success.
+
 Binary files cannot be edited as text. Convert a project to JSON before editing its scenes by hand or with a script. Builds always ship binary regardless.
 
 ### Check the project
@@ -200,6 +204,12 @@ funke sprite border Assets/Textures/Ui.png --slice Ui_3 --border 8,8,12,8
 
 `--keep` appends to the existing slices instead of replacing them. `--dry-run` prints the slices without writing them.
 
+`--count CxR` creates exactly C columns and R rows. The CLI and Sprite Editor leave unused pixels at the right and bottom edges after accounting for padding. `--keep` adds those cells to the existing list.
+
+Supply whole numbers for grid sizes, offsets, padding and borders. Use a positive minimum size, an alpha threshold from 0 to 255 and finite pivot coordinates from 0 to 1. Invalid numbers, extra components or trailing text cause a usage error before metadata is written.
+
+Grid slicing skips partial cells. If no complete cell fits at the requested offset, the CLI returns an error and leaves the texture's `.meta` file untouched. The Sprite Editor keeps the current slices, selection and unsaved edits so you can adjust the grid. Use nonnegative padding and offsets.
+
 `sprite border` stores a 9-slice border (`left,bottom,right,top` in pixels, or one value for all four; `0` clears it) for the whole texture or, with `--slice`, for one sprite slice. Sliced and Tiled Images use it when their own border is 0. `sprite list` prints the slices' borders too. For a worked panel example, see [Resizable UI images](../Assets/Resizable-UI-Images.md).
 
 ### Prefabs
@@ -212,6 +222,10 @@ funke prefab revert SampleScene Player          # drop all overrides
 funke prefab revert SampleScene Player --path Transform2D.posX
 funke prefab unpack SampleScene Enemy/Weapon
 ```
+
+A decimal entity name outside the unsigned 64-bit range goes through the usual name lookup. A valid UUID takes precedence when it identifies an entity.
+
+`prefab create` refuses a destination that has only a `.meta` file, even with `--force`. If the scene cannot be saved, `create` and `apply` restore the previous prefab and sidecar or remove files created by the command. Release the scene lock before retrying. If rollback itself fails, check the logged path and rescan the project.
 
 Scenes are named as in `project.json` or given as a `.scene` path. An entity is addressed by its uuid, by its name, or by a `Parent/Child` path. If a name matches more than one entity, the command lists the candidates and stops.
 
@@ -231,7 +245,9 @@ funke package refresh                             # regenerate Packages/FunkePac
 funke package build                               # rebuild packages whose native build this engine cannot load
 ```
 
-`add` and `remove` update `project.json` **and** the generated `FunkePackages.props` that the C# project imports. Editing the `packages` list in `project.json` by hand needs an `funke package refresh` afterwards.
+`add` and `remove` write `FunkePackages.props` and ensure the C# project imports it before saving `project.json`. If a write fails, the command reports the error and rolls back the reference changes. Resolve the file error and retry. After editing the package list by hand, run `funke package refresh`.
+
+Removing a package cleans up only its own `Pkg.<name>` outputs with the extensions `.dll`, `.pdb`, `.deps.json` and `.runtimeconfig.json`. Packages with longer names that share the same prefix keep their outputs.
 
 `funke package add <Name>` resolves a bare name in this order: an engine module, a package already in `<project>/Packages/` or `<engine>/packages/`, then the [package registry](../Packages/Package-System.md). A registry install is the Package Manager's **Install** without the editor: it picks the newest release that fits this engine, adds the dependencies it needs, downloads every release through `Funke-PackageTool`, checks its SHA-256, extracts it into `Packages/`, adds the package to `project.json` and pins the releases in `packages-lock.json`. If a download, a checksum or a later step fails, the `Packages/` folder, `project.json`, the lock and the references are put back as they were and the command exits with 1. An unknown name lists similar registry names; an unreachable registry (offline) says so and names the URL. `--json` prints `{ "added", "source": "registry", "installed": [{ "name", "version", "dependency" }] }`. The packages are compiled by `funke package build`, when the editor next opens the project or by the next `funke build`, not by `add`. `FUNKE_PACKAGE_REGISTRY_URL` points the command at another registry `index.json`, for example a loopback test registry (`scripts/ci/cli_package_registry_test.py` uses one).
 

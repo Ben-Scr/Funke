@@ -1,0 +1,1 @@
+- Single-threaded Web exports can now download later levels' assets on demand. C# players also download content alongside .NET and show progress by bytes. In local Chrome tests on a Ryzen 9 7900X with 32 MiB/s shared across requests, on-demand loading reduced Marble Ride's startup transfer from 334 MB to 115 MB and the wait for engine startup from 10.15 to 3.72 seconds.

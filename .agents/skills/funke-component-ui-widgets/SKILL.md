@@ -75,7 +75,7 @@ Prefab instance with its own label and click target (verified):
 | `targetGraphic` (Button only) | entity uuid string whose Image gets the tint; `"0"`/absent = the button's own Image |
 
 - **ColorSwap overwrites the Image colour every frame.** The Image's own `r,g,b` is ignored; put the resting colour in `normal`. A Scrollbar or Toggle left at the default `normal` turns white.
-- What gets tinted: Button → target graphic or itself; Toggle, Dropdown, InputField → own Image; Slider → the `Handle` Image (its own Image without a handle); Scrollbar → its own Image (the track).
+- What gets tinted: Button → target graphic or itself; Toggle, Dropdown, InputField → own Image; Slider → the `Handle` Image (its own Image without a handle); Scrollbar → the `Handle` Image when the handle has an Interactable, else its own Image (the track).
 - Disable a control: `"interactable": false` on its `Interactable` (shows `disabled`). Hide it: `"disabled": true` on the entity.
 
 ## Values and events
@@ -108,8 +108,8 @@ LevelList  RectTransform2D, Image (frame), Interactable, ScrollRect
 ├─ Viewport  RectTransform2D (inner size), Image (plain or rounded 9-slice), Mask
 │  └─ Content  RectTransform2D {anchorMinY 1, anchorMaxY 1, pivotY 1}, VerticalLayoutGroup, ContentSizeFitter {verticalFit}
 │     └─ rows instantiated from LevelRow.prefab
-└─ Scrollbar Vertical  RectTransform2D, Image, Interactable, Scrollbar {direction 2}
-   └─ Handle  RectTransform2D, Image
+└─ Scrollbar Vertical  RectTransform2D, Image, Interactable, Scrollbar {direction 3}
+   └─ Handle  RectTransform2D, Image, Interactable
 ```
 
 ```json
@@ -117,6 +117,7 @@ LevelList  RectTransform2D, Image (frame), Interactable, ScrollRect
 ```
 
 - `content`, `viewport` and the scrollbars may stay unset when the children follow this structure (verified 2026-12-16 with wheel and touch drag). The engine looks for: viewport = the child named `Viewport`, else the first child with a `Mask`, else the ScrollRect itself; content = the viewport's child named `Content`, else its first RectTransform child. Short form: `Mask` on the ScrollRect and `Content` as its direct child. Setting `content` and `viewport` (uuid strings) still works and wins; with only `content` set, its holder under the ScrollRect becomes the viewport.
+- The `Handle` needs its own `Interactable`, or it cannot be dragged. `direction` 3 (TopToBottom) gives `value` 0 at the top of the list; 2 (BottomToTop) looks the same on screen and counts from the end.
 - Content never resolves to the ScrollRect or the viewport; such refs (also old saved ones) are cleared and resolved again. C# `ScrollRect.Content`/`Viewport` return the resolved entities, already in `OnStart`.
 - Content is top-anchored with pivot top; its `sizeY` must be the list height: `ContentSizeFitter` `verticalFit` over a `VerticalLayoutGroup` does that. Scrolling moves its `posY` from 0 down to `height − viewport height`.
 - `movementType` 0 Unrestricted / 1 Elastic (default) / 2 Clamped; `inertia` true; `scrollSensitivity` 5 (wheel). Mouse drag, touch drag and the wheel all scroll; a drag that starts on a row button cancels that button's click.

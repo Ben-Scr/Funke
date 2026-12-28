@@ -31,6 +31,7 @@ static std::string s_ProjectPath;
 static std::string s_SceneOverride;
 static std::string s_PrefsProfile;
 static bool s_HasPrefsProfile = false;
+static bool s_BenchmarkUncapped = false;
 
 
 class RuntimeApplication : public Funke::Application {
@@ -76,6 +77,10 @@ public:
 			config.Vsync = project->BuildVsync;
 		} else {
 			config.WindowSpecification = WindowSpecification(800, 800, title, true, true, false);
+		}
+		if (s_BenchmarkUncapped) {
+			config.Vsync = false;
+			config.TargetFrameRate = 0.0f;
 		}
 		config.EnableAudio = true;
 		config.EnablePhysics2D = true;
@@ -219,6 +224,10 @@ Funke::Application* Funke::CreateApplication() {
 			if (s_ProjectPath.size() >= 2 && s_ProjectPath.front() == '"' && s_ProjectPath.back() == '"') {
 				s_ProjectPath = s_ProjectPath.substr(1, s_ProjectPath.size() - 2);
 			}
+		}
+		else if (arg == "--benchmark-uncapped") {
+			s_BenchmarkUncapped = true;
+			FNK_CORE_INFO_TAG("Runtime", "Benchmark: frame cap and vsync disabled");
 		}
 		else if (arg.rfind("--scene=", 0) == 0) {
 			s_SceneOverride = arg.substr(8);

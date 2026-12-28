@@ -45,6 +45,8 @@ namespace Funke {
         }
 
         bool HasListeners() const {
+            // Invoke already protects the list on this thread, even with a writer queued.
+            if (CallerIsDispatchingThisEvent()) return !m_Listeners.empty();
             std::shared_lock lock(m_Mutex);
             return !m_Listeners.empty();
         }

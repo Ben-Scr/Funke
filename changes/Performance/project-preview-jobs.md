@@ -1,0 +1,1 @@
+- Editing a WAV file in the Project panel skipped 24 thumbnail renders and reduced preview work over 18 frames from 31.75 to 0.26 ms in Windows Release on a Ryzen 9 7900X and Radeon RX 7800 XT.

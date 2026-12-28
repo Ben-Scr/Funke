@@ -1,9 +1,7 @@
 // Tests for Funke::EditorScriptDiscovery — the editor's script scanner that
 // classifies project .cs / native .cpp files into the "Add Component" /
 // script pickers. The pure string + token helpers and the file-parsing
-// helpers are exercised directly; the cached, ProjectManager-driven
-// CollectProjectScriptEntries() is intentionally left out (it depends on
-// global project state and a 1s time cache).
+// helpers are exercised directly. Catalog tests use temporary projects.
 
 #include <doctest/doctest.h>
 
@@ -73,6 +71,39 @@ TEST_CASE("Bolt IComponent declarations appear as native components in script di
 		CHECK(entry.IsNativeComponent);
 		CHECK(entry.Type == ScriptType::Bolt);
 	}
+}
+
+TEST_CASE("EditorScriptDiscovery revisions survive a catalog refresh by another panel") {
+	ScopedTempDir dir;
+	struct RestoreProject {
+		std::unique_ptr<FunkeProject> Previous;
+		~RestoreProject() {
+			ProjectManager::SetCurrentProject(std::move(Previous));
+			MarkDirty();
+		}
+	} restore;
+	if (auto* current = ProjectManager::GetCurrentProject()) restore.Previous = std::make_unique<FunkeProject>(*current);
+	auto project = std::make_unique<FunkeProject>();
+	project->RootDirectory = Path::ToUtf8(dir.Root);
+	project->AssetsDirectory = Path::ToUtf8(dir.Root / "Assets");
+	std::filesystem::create_directory(dir.Root / "Assets");
+	ProjectManager::SetCurrentProject(std::move(project));
+	const auto refresh = [] {
+		const auto previous = GetSourceRevision();
+		MarkDirty();
+		std::vector<ScriptEntry> entries;
+		CollectProjectScriptEntries(entries);
+		CHECK(GetSourceRevision() != previous);
+		return entries;
+	};
+	const auto path = dir.Write("Assets/Player.cpp", "REGISTER_SCRIPT(Player)");
+	CHECK(ContainsScriptEntry(refresh(), "Player", ScriptType::Native));
+	dir.Write("Assets/Player.cpp", "REGISTER_SCRIPT(Hero)");
+	const auto renamed = refresh();
+	CHECK_FALSE(ContainsScriptEntry(renamed, "Player", ScriptType::Native));
+	CHECK(ContainsScriptEntry(renamed, "Hero", ScriptType::Native));
+	REQUIRE(std::filesystem::remove(path));
+	CHECK_FALSE(ContainsScriptEntry(refresh(), "Hero", ScriptType::Native));
 }
 
 TEST_CASE("EditorScriptDiscovery extension predicates are case-insensitive") {

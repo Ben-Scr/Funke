@@ -33,7 +33,7 @@ public struct Quaternion : IEquatable<Quaternion>
     public static Quaternion AngleAxis(float degrees, Vector3 axis)
     {
         if (!float.IsFinite(degrees) || !Vector3.TryNormalize(axis, out axis)) return Identity;
-        float half = degrees * (MathF.PI / 360f);
+        float half = (degrees % 720f) * (MathF.PI / 360f);
         float sine = MathF.Sin(half);
         return new Quaternion(axis.X * sine, axis.Y * sine, axis.Z * sine, MathF.Cos(half)).Normalized();
     }
@@ -42,7 +42,7 @@ public struct Quaternion : IEquatable<Quaternion>
     public static Quaternion Euler(Vector3 degrees)
     {
         if (!float.IsFinite(degrees.X) || !float.IsFinite(degrees.Y) || !float.IsFinite(degrees.Z)) return Identity;
-        float x = degrees.X * (MathF.PI / 360f), y = degrees.Y * (MathF.PI / 360f), z = degrees.Z * (MathF.PI / 360f);
+        float x = (degrees.X % 720f) * (MathF.PI / 360f), y = (degrees.Y % 720f) * (MathF.PI / 360f), z = (degrees.Z % 720f) * (MathF.PI / 360f);
         float cx = MathF.Cos(x), cy = MathF.Cos(y), cz = MathF.Cos(z);
         float sx = MathF.Sin(x), sy = MathF.Sin(y), sz = MathF.Sin(z);
         return new Quaternion(sx * cy * cz - cx * sy * sz, cx * sy * cz + sx * cy * sz,

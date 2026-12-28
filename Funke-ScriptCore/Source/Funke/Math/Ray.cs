@@ -26,10 +26,12 @@ public readonly struct Ray
         if (x * x + y * y + z * z <= radiusSquared) return true;
         double along = x * unit.X + y * unit.Y + z * unit.Z;
         if (along < 0) return false;
-        double dx = x - along * unit.X, dy = y - along * unit.Y, dz = z - along * unit.Z;
-        double chordSquared = radiusSquared - (dx * dx + dy * dy + dz * dz);
-        if (chordSquared < 0) return false;
-        double hit = Math.Max(0, along - Math.Sqrt(chordSquared));
+        // The rounded direction need not have unit length. Compare before dividing at tangency.
+        double lengthSquared = (double)unit.X * unit.X + (double)unit.Y * unit.Y + (double)unit.Z * unit.Z;
+        double dx = y * unit.Z - z * unit.Y, dy = z * unit.X - x * unit.Z, dz = x * unit.Y - y * unit.X;
+        double discriminant = radiusSquared * lengthSquared - (dx * dx + dy * dy + dz * dz);
+        if (discriminant < 0) return false;
+        double hit = Math.Max(0, (along - Math.Sqrt(discriminant)) / Math.Sqrt(lengthSquared));
         if (hit > float.MaxValue) return false;
         distance = (float)hit;
         return true;

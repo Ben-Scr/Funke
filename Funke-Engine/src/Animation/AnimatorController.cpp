@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Animation/AnimatorController.hpp"
 
 #include "Animation/JsonAssetCache.hpp"
@@ -40,12 +41,7 @@ namespace Funke {
 		}
 
 		uint64_t ReadGuid(const Json::Value* v) {
-			if (!v) return 0;
-			if (v->IsNumber()) return v->AsUInt64Or(0);
-			const std::string text = v->AsStringOr();
-			uint64_t guid = 0;
-			std::from_chars(text.data(), text.data() + text.size(), guid);
-			return guid;
+			return v ? Json::ReadId(*v).value_or(0) : 0;
 		}
 
 		Json::Value Vec2ToJson(const glm::vec2& value) {

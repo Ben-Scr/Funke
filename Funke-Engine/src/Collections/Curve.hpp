@@ -44,6 +44,7 @@ namespace Funke {
 			if (t01 >= Keys.back().Pos.x) return Keys.back().Pos.y;
 			for (std::size_t i = 1; i < Keys.size(); ++i) {
 				if (t01 <= Keys[i].Pos.x) {
+					if (t01 == Keys[i].Pos.x) return Keys[i].Pos.y;
 					const Key& a = Keys[i - 1];
 					const Key& b = Keys[i];
 					const Vec2 p0 = a.Pos;

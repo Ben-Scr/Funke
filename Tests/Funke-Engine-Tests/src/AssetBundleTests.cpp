@@ -353,6 +353,8 @@ TEST_CASE("Bundle packing keeps sorted output across batches and cleans up after
 	const auto first = fixture.Root / "first.fbundle";
 	const auto second = fixture.Root / "second.fbundle";
 	std::string error;
+	const auto sibling = Path::ToUtf8(fixture.Root / "second.fbundle.tmp");
+	REQUIRE(File::WriteAllText(sibling, "unrelated"));
 	REQUIRE(AssetBundle::Write(root, first, names, AssetBundleCompression::Zstd, error));
 	std::reverse(names.begin(), names.end());
 	REQUIRE(AssetBundle::Write(root, second, names, AssetBundleCompression::Zstd, error));
@@ -370,6 +372,6 @@ TEST_CASE("Bundle packing keeps sorted output across batches and cleans up after
 	names.emplace_back("Z-missing.bin");
 	CHECK_FALSE(AssetBundle::Write(root, second, names, AssetBundleCompression::Zstd, error));
 	CHECK_FALSE(error.empty());
-	CHECK_FALSE(std::filesystem::exists(fixture.Root / "second.fbundle.tmp"));
+	CHECK(File::ReadAllText(sibling) == "unrelated");
 	CHECK(File::ReadAllBytes(Path::ToUtf8(second)) == expected);
 }

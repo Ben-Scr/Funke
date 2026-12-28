@@ -312,7 +312,12 @@ def main() -> int:
     parser.add_argument("root", type=Path)
     parser.add_argument("bin_dir", type=Path)
     parser.add_argument("--binary-only", action="store_true", help="Omit optional native headers and link libraries")
+    parser.add_argument("--release-variant", action="append", default=[],
+                        help="Include a freshly built Dist module variant (repeatable)")
     args = parser.parse_args()
+    for variant in args.release_variant:
+        if not sdk_manifest.is_runtime_variant(variant) or "-nocsharp" in variant:
+            parser.error(f"Expected a managed runtime variant, got {variant!r}")
     _staged_files.clear()
     _staged_dirs.clear()
     sdk, root, bin_dir = args.sdk.absolute(), args.root.resolve(), args.bin_dir.resolve()
@@ -327,7 +332,8 @@ def main() -> int:
     # Validate every destination before any mirror/delete follows an existing junction.
     refuse_links(sdk)
     # Trees this script owns end up holding exactly what this run stages; they are pruned at the end.
-    owned = ["Funke-Engine", "Funke-ScriptCore", "bin", "Runtime-Development", "Runtime-Dist", "Runtime-Debug"]
+    owned = ["Funke-Engine", "Funke-ScriptCore", "bin", "Runtime-Development", "Runtime-Dist", "Runtime-Debug",
+             "Runtime-Variants"]
     if args.binary_only:
         owned.append("External")
     for relative in owned:
@@ -427,10 +433,18 @@ def main() -> int:
     if cfg_plat.startswith("Debug-"):
         stage_runtime(bin_dir / "Funke-Runtime", bin_dir / "Funke-ScriptCore", licenses_dir, sdk / "Runtime-Debug")
         runtimes["Debug"] = "Runtime-Debug"
+    # Only include explicitly requested builds. Other variants in bin/ can be from older engine revisions.
+    variants = {}
+    for variant in args.release_variant:
+        source = root / "bin" / f"{dist_plat}-{variant}" / "Funke-Runtime"
+        relative = f"Runtime-Variants/{variant}/Dist"
+        if not stage_runtime(source, dist_bin / "Funke-ScriptCore", licenses_dir, sdk / relative):
+            raise SdkError(f"Missing requested runtime variant at {source}")
+        variants[variant] = {"Release": relative}
     for relative in owned:
         prune(sdk / relative)
     metadata = json.loads((launcher_dir / "BuildMetadata.json").read_text(encoding="utf-8-sig"))
-    sdk_manifest.write_manifest(sdk, metadata["version"], platform_name, architecture, not args.binary_only, runtimes)
+    sdk_manifest.write_manifest(sdk, metadata["version"], platform_name, architecture, not args.binary_only, runtimes, variants)
     return 0
 
 

@@ -140,6 +140,8 @@ namespace Funke {
 		static void Invalidate(uint64_t guid);
 		// Re-reads cached materials whose file changed outside the engine; returns how many were reloaded.
 		static size_t ReloadChangedFromDisk();
+		static size_t ReloadChangedFromDisk(std::vector<uint64_t>* changed);
+		static void CollectMaterialReferences(const Scene& scene, const std::function<void(uint64_t)>& emit, bool enabledOnly = false);
 		// enabledOnly skips meshes, sprites and images on disabled entities: what the next frame can draw.
 		static void CollectTextureReferences(const Scene& scene, const std::function<void(uint64_t)>& emit, bool enabledOnly = false);
 		static void Clear();

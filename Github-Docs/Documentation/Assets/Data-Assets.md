@@ -64,7 +64,7 @@ public class ItemData : DataAsset
 
 A few things to notice:
 
-- **`[CreateDataAsset("Gameplay/Item Data")]`** puts an entry in the editor's *Create → Data Asset* menu. The path is slash-separated for submenus. Without this attribute the class still works, but it won't appear in the create menu.
+- **`[CreateDataAsset("Gameplay/Item Data")]`** puts an entry in the editor's *Create → Data Assets* menu. The path is slash-separated for submenus. Without this attribute the class still works, but it won't appear in the create menu.
 - **Fields** use the same rules and [attributes](../Scripting/Scripting.md#exposing-fields-to-the-inspector) as script fields — `[ClampValue]`, `[ShowInEditor]`, `[Header]`, `[ToolTip]`, and so on. Public fields are editable by default.
 - **`OnValidate()`** runs after the fields are edited in the editor or loaded from disk. Override it to clamp or recompute values — it's the analogue of Unity's `OnValidate`.
 
@@ -84,12 +84,12 @@ The same set as script fields:
 
 Once your class exists and the project is built:
 
-1. In the **Asset Browser**, right-click → **Create → Data Assets → Gameplay/Item Data** (your menu path).
+1. In the **Project** panel, right-click empty space → **Create → Data Assets → Gameplay/Item Data** (your menu path).
 2. A new `.dataasset` file appears. Name it (e.g. `Sword`).
 3. Select it — its fields show in the **Inspector**, starting from the class's default values.
 4. Edit the values. They're saved to the `.dataasset` file.
 
-Each file is an independent instance with its own values, but all share the class you wrote. See [Assets › The Asset Browser](Assets.md#the-asset-browser-editor).
+Each file is an independent instance with its own values, but all share the class you wrote. See [Assets › The Project panel](Assets.md#the-project-panel-editor).
 
 To generate the class first, choose **Create → C# Scripting → DataAsset**. Creating an instance preserves its canonical type identity (for example `type:Gameplay.ItemData`) inside the asset, but omits the internal `type:` prefix from the suggested filename so it is valid on Windows. Renaming the file leaves its type identity unchanged.
 
@@ -154,9 +154,13 @@ Like scenes and prefabs, it's written as text (JSON) or in a compact binary form
 
 Data Assets play nicely with C# [hot reload](../Scripting/Scripting.md#hot-reload). When you rebuild your scripts, the live managed instances are swapped out and then **re-created from disk**. The engine creates every instance first and *then* replays their field values, so cross-references between Data Assets resolve correctly even when assets point at each other.
 
-In practice this means you can tweak a Data Asset class, reload, and keep working — your `.dataasset` files and their values are preserved.
+In a `.dataasset` document, `fields` is an object whose values are strings in the scripting wire format. For example, use `{"armor":"5"}` for an integer field. An invalid container or a non-string value prevents loading. An external edit with either error leaves the existing instance unchanged and blocks saving over the damaged file. Repair the document and reload it before saving. Removing a field from a valid object restores its constructor default on reload.
 
-Editing a `.dataasset` file outside the editor (a text editor, a `git pull`, an AI agent) also applies live: the editor re-reads the changed file and writes its values onto the existing instance, so scripts holding a reference see the new values without a recompile — in edit mode and during Play.
+If a constructor fails during reload, the engine leaves that asset unloaded and skips restoring its fields. Once you fix the cause, loading the asset again reads the original values from disk. If the engine cannot create the instance or read its fields, saving fails and leaves the `.dataasset` file untouched. A live asset with no serializable fields can still save an empty field map.
+
+When you edit a `.dataasset` file on disk without changing its type, the editor updates the existing instance. Script references stay valid during editing and Play. Removing a field from the file restores its class initializer. Undoing the first saved change to a field works the same way.
+
+If a file lock prevents a save, the Inspector names the asset and restores the last saved value, including list contents. Release the lock and repeat the edit to save it.
 
 ---
 
@@ -180,10 +184,10 @@ Rule of thumb: if several objects should read the **same** data and you want to 
 - Write a `class X : DataAsset`; add `[CreateDataAsset("Menu/Path")]` to get a create-menu entry.
 - Each instance is a `.dataasset` file with a permanent **GUID**; the engine keeps **one shared live instance** per file.
 - Fields follow the script-field rules (primitives, strings, enums, vectors/colors, `Texture`/`Audio`, and other Data Assets); `OnValidate()` runs after edits.
-- Create and edit them in the **Asset Browser/Inspector**; reference them from scripts by declaring a field, or load them with `AssetManager.Load<T>` / `FindAll<T>`.
+- Create and edit them in the **Project** panel and the **Inspector**; reference them from scripts by declaring a field, or load them with `AssetManager.Load<T>` / `FindAll<T>`.
 
 ## Related pages
 
-- [Assets](Assets.md) — the wider asset system Data Assets are part of (GUIDs, the Asset Browser, loading).
+- [Assets](Assets.md) — the wider asset system Data Assets are part of (GUIDs, the Project panel, loading).
 - [Scripting](../Scripting/Scripting.md) — the C# layer, field attributes, and hot reload.
 - [Scenes](../Engine-Core/Scenes.md) — prefabs, the entity-shaped alternative.

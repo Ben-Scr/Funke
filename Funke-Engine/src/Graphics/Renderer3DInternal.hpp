@@ -319,6 +319,10 @@ namespace Funke {
 			void Draw(const BundleDraw& value) const { wgpuRenderBundleEncoderDrawIndexed(Handle, value.IndexCount, value.InstanceCount, value.FirstIndex, 0, value.FirstInstance); }
 		};
 
+#if defined(__EMSCRIPTEN__) && !defined(__wasm64__)
+		static void EncodeBundleDraws(const DirectDrawEncoder& encoder, const BundlePassKey& key, const std::vector<BundleDraw>& draws);
+#endif
+
 		template<class Encoder>
 		static void EncodeBundleDraws(const Encoder& encoder, const BundlePassKey& key, const std::vector<BundleDraw>& draws) {
 			WGPURenderPipeline pipeline = nullptr;
@@ -1153,6 +1157,24 @@ namespace Funke {
 
 		std::vector<Renderer3DDetail::MeshInstance> Instances;
 		std::vector<Renderer3DDetail::DrawItem> DrawItems;
+		// Input order is independent of DrawItems' batch order. Keep culled entities too:
+		// a transform change can bring them back into the camera frustum.
+		struct PrimitiveList {
+			struct Input {
+				EntityHandle Entity;
+				uint32_t WorldVersion;
+				uint32_t Instance;
+				PrimitiveMeshType Mesh;
+				bool Lit;
+				glm::vec4 Tint;
+			};
+			std::vector<Input> Inputs;
+			glm::mat4 ViewProjection{ 1.0f };
+			glm::vec3 Origin{};
+			uint64_t SceneId = 0;
+			uint64_t Generation = 0;
+			bool Valid = false;
+		} Primitives;
 		// Set for good once such a mesh shader was drawn (ShaderDescription::ReadsSunShadow).
 		bool MeshesReadSunShadow = false;
 		struct ItemGroup {

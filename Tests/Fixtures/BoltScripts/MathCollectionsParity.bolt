@@ -32,7 +32,94 @@ struct RankedValue { public int Priority; }
 
 public static class MathCollectionsParity {
 public:
+    static int VerifyNumericBounds() {
+        for (int i = 1; i <= 10000; i *= 100) {
+            Ray diagonal = Ray(Vector3.Zero, Vector3(i, i, 0));
+            float hit;
+            if (!diagonal.TryIntersectSphere(Vector3.One, 1, hit) || Mathf.Abs(hit - 1.41421356f) > 0.00001f) return 58;
+            if (diagonal.TryIntersectSphere(Vector3.One, 0.99999f, hit) || !diagonal.TryIntersectSphere(Vector3.One, 1.00001f, hit)) return 59;
+        }
+        if (Vector2Int(50000,0).Length() != 50000 || Vector3Int(0,0,50000).Length() != 50000 || Vector4Int(0,0,0,50000).Length() != 50000) return 60;
+        if (Vector2Int.Distance(Vector2Int(-2000000000,0), Vector2Int(2000000000,0)) != 4e9f) return 61;
+        if (Vector3Int.Distance(Vector3Int(0,0,-2000000000), Vector3Int(0,0,2000000000)) != 4e9f) return 62;
+        Vector2 big = Vector2(1e20f,0);
+        Vector3 large = Vector3(0,1e20f,0);
+        if (big.Length() != 1e20f || big.Normalized().X != 1 || large.Normalized().Y != 1) return 63;
+        big.Normalize();
+        large.Normalize();
+        if (big.X != 1 || large.Y != 1 || Vector4(0,0,0,1e20f).Normalized().W != 1) return 64;
+        if (Mathf.Abs(Vector2.Angle(Vector2(0.0001f,0), Vector2(0,0.0001f)) - 90) > 0.001f || Vector2.Angle(Vector2.Zero, big) != 0) return 65;
+        if (TransformUtility.DeltaAngleDegrees(0,1e11f) != 32 || TransformUtility.LerpAngleDegrees(1e11f,0,0.5f) != 16) return 82;
+        if (Mathf.Abs(TransformUtility.DeltaAngleRadians(0,1e11f) - 2.206995f) > 0.00001f) return 83;
+        Vector2 bounce2 = Vector2.Reflect(Vector2(0,2e38f),Vector2.Up);
+        Vector3 bounce3 = Vector3.Reflect(Vector3(0,2e38f,0),Vector3(0,1,0));
+        if (bounce2.X != 0 || bounce2.Y != -2e38f || bounce3.Y != -2e38f) return 84;
+        Vector2 diagonal2 = Vector2(0.6f,0.8f);
+        Vector2 restored2 = Vector2.Reflect(Vector2.Reflect(Vector2(0,2e38f),diagonal2),diagonal2);
+        Vector3 tilted = Vector3(0.6f,0.8f,0);
+        Vector3 restored3 = Vector3.Reflect(Vector3.Reflect(Vector3(0,2e38f,0),tilted),tilted);
+        if (Mathf.Abs(restored2.X / 2e38f) > 0.00001f || Mathf.Abs(restored2.Y / 2e38f - 1) > 0.00001f) return 85;
+        if (Mathf.Abs(restored3.X / 2e38f) > 0.00001f || Mathf.Abs(restored3.Y / 2e38f - 1) > 0.00001f) return 86;
+        if (TransformUtility.DeltaAngleDegrees(1e11f,0) != -32 || Mathf.Abs(TransformUtility.DeltaAngleRadians(0,-1e11f) + 2.206995f) > 0.00001f) return 87;
+        if (Vector2.MoveTowards(Vector2.Zero,Vector2(1e-7f,0),0).X != 0) return 88;
+        if (Vector2.MoveTowards(Vector2(-2e38f,0),Vector2(2e38f,0),1e38f).X != -1e38f) return 89;
+        if (Vector2.Lerp(Vector2(-2e38f,0),Vector2(2e38f,0),0.5f).X != 0) return 90;
+        if (Vector3.Lerp(Vector3(2e38f,0,0),Vector3(-2e38f,0,0),0.5f).X != 0) return 91;
+        if (Quaternion.Angle(Quaternion.AngleAxis(1e11f,Vector3.Back),Quaternion.Euler(0,0,32)) > 0.001f) return 92;
+        if (Quaternion.Angle(Quaternion.Euler(0,0,-1e11f),Quaternion.Euler(0,0,-32)) > 0.001f) return 93;
+        Funke.Random draws = Funke.Random(12345ul);
+        Funke.Random replay = Funke.Random(12345ul);
+        int low = 0;
+        for (int i = 0; i < 10000; ++i) {
+            byte sample = draws.NextByte((byte)170);
+            if (sample >= 170 || replay.NextByte((byte)10, (byte)180) != sample + 10) return 78;
+            if (sample < 86) ++low;
+        }
+        if (low < 4800 || low > 5400) return 79;
+        Funke.Jobs.JobRandom wide = Funke.Jobs.JobRandom.ForCurrentWorker(7u,0);
+        for (int i = 0; i < 100; ++i) {
+            int value = wide.NextInt(-2000000000,2000000000);
+            if (value < -2000000000 || value >= 2000000000) return 80;
+        }
+        if (wide.NextInt(4,4) != 4) return 81;
+        Funke.Random roll = Funke.Random(42ul);
+        try { roll.NextFloat(8,2); return 66; } catch (System.ArgumentOutOfRangeException& error) {}
+        try { roll.NextDouble(2,2); return 67; } catch (System.ArgumentOutOfRangeException& error) {}
+        try { roll.Next<float>(Mathf.Infinity); return 68; } catch (System.ArgumentOutOfRangeException& error) {}
+        Funke.Random reference = Funke.Random(42ul);
+        if (roll.NextDouble() != reference.NextDouble()) return 69;
+        for (int i = 0; i < 128; i++) {
+            if (roll.Next<float>(1.0f,1.00000011920928955078125f) != 1.0f) return 70;
+            if (roll.Next<double>(1.0,1.0000000000000002) != 1.0) return 71;
+            if (roll.NextFloat(-1.00000011920928955078125f,-1.0f) != -1.00000011920928955078125f) return 72;
+            float f = roll.NextFloat(-3.402823466e38f,3.402823466e38f);
+            double d = roll.NextDouble(-double.MaxValue,double.MaxValue);
+            if (!(f >= -3.402823466e38f && f < 3.402823466e38f && d >= -double.MaxValue && d < double.MaxValue)) return 73;
+        }
+        if (Funke.Jobs.JobRandom.FkFrameSalt(0) != 0u || Funke.Jobs.JobRandom.FkFrameSalt(1) != 2654435761u ||
+            Funke.Jobs.JobRandom.FkFrameSalt(2) != 1013904226u || Funke.Jobs.JobRandom.FkFrameSalt(2147483647) != 3788015183u) return 76;
+        Funke.Jobs.JobRandom late = Funke.Jobs.JobRandom.ForCurrentWorker(42u,2147483647);
+        if (late.NextUInt() == 0u) return 77;
+        Funke.Jobs.JobRandom job = Funke.Jobs.JobRandom.ForCurrentWorker(42u,0);
+        try { job.NextFloat(1,1); return 74; } catch (System.ArgumentOutOfRangeException& error) {}
+        for (int i = 0; i < 16; i++)
+            if (job.NextFloat(1.0f,1.00000011920928955078125f) != 1.0f) return 75;
+        return 0;
+    }
+
     static int Verify() {
+        int numeric = VerifyNumericBounds();
+        if (numeric != 0) return numeric;
+        Graph curve = Graph();
+        curve.Keys.Clear();
+        curve.Keys.Add(CurveKey(Vector2.Zero, Vector2.Zero, Vector2(0.5f,0)));
+        curve.Keys.Add(CurveKey(Vector2(0.5f,0), Vector2(0,1), Vector2(0,1)));
+        curve.Keys.Add(CurveKey(Vector2(1,0), Vector2.Zero, Vector2.Zero));
+        if (curve.Evaluate(0.5f) != 0) return 76;
+        if (curve.Evaluate(Reinterpret<float>(Reinterpret<uint>(0.5f) - 1u)) <= 0 ||
+            curve.Evaluate(Reinterpret<float>(Reinterpret<uint>(0.5f) + 1u)) <= 0) return 77;
+        curve.Keys[1] = CurveKey(Vector2(0.5f,3), Vector2(0,1), Vector2.Zero);
+        if (curve.Evaluate(0.5f) != 3) return 78;
         Quaternion rotation = Quaternion.AngleAxis(90,Vector3.Up);
         if (Vector3.Distance(rotation * Vector3.Forward,Vector3.Left) > 0.001f) return 1;
         Quaternion target = Quaternion.LookRotation(Vector3.Right,Vector3.Up);

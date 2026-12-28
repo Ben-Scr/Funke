@@ -2,6 +2,7 @@
 #include "Components/Physics/Rigidbody2DComponent.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Physics/Box2DWorld.hpp"
+#include "Physics/CompoundMass2D.hpp"
 #include "Physics/PhysicsSystem2D.hpp"
 #include "Physics/CollisionDispatcher.hpp"
 
@@ -105,6 +106,7 @@ namespace Funke {
 	void Rigidbody2DComponent::ApplyMassFromState() {
 		if (!m_MassOverridden) return; // auto mass: leave Box2D's density*area result in place
 		FNK_RB_GUARD();
+		if (DeferCompoundMassOverride2D(m_BodyId)) return;
 		auto massData = b2Body_GetMassData(m_BodyId);
 		const float previousMass = massData.mass;
 		const float newMass = m_Mass > 0.0f ? m_Mass : 0.0f;

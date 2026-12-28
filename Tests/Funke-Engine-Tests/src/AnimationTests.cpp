@@ -5,6 +5,7 @@
 #include "Animation/AnimatorController.hpp"
 #include "Animation/AnimatorRuntime.hpp"
 #include "Animation/AnimatorStateMachine.hpp"
+#include "Collections/Curve.hpp"
 #include "Components/General/AnimatorComponent.hpp"
 #include "Components/General/NameComponent.hpp"
 #include "Components/General/RectTransform2DComponent.hpp"
@@ -268,6 +269,20 @@ TEST_CASE("Animator script tracks bind once the script instance exists") {
 	}
 
 	AnimationClipLibrary::Invalidate(k_ClipGuid);
+}
+
+TEST_CASE("Editable curve returns the exact interior key even with a vertical tangent") {
+	Curve curve;
+	curve.Keys = {
+		{ { 0, 0 }, {}, { 0.5f, 0 } },
+		{ { 0.5f, 0 }, { 0, 1 }, {} },
+		{ { 1, 0 }, {}, {} },
+	};
+	CHECK(curve.Evaluate(0.5f) == 0.0f);
+	CHECK(curve.Evaluate(std::nextafter(0.5f, 0.0f)) > 0.0f);
+	CHECK(curve.Evaluate(std::nextafter(0.5f, 1.0f)) == 0.0f);
+	curve.Keys[1].Pos.y = -2.5f;
+	CHECK(curve.Evaluate(0.5f) == -2.5f);
 }
 
 TEST_CASE("Animation curves interpolate linear, step and bezier segments and clamp outside the keys") {
@@ -644,6 +659,28 @@ TEST_CASE("Animation events fire once per crossing, on every loop, and at time 0
 	fired.clear();
 	AnimatorStateMachine::ForEachEventInWindow(clip, false, { 0, 0.6f, 3.0f, false }, collect);
 	CHECK(fired.empty());
+}
+
+TEST_CASE("Animation events share the rounded end and start of fractional loops") {
+	AnimationClip clip;
+	clip.Length = 0.1f;
+	clip.Events = { { 0.0f, "Start" }, { clip.Length, "End" } };
+	std::vector<std::string> fired;
+	auto collect = [&](const AnimationEvent& event) { fired.push_back(event.Function); };
+	for (int i = 0; i < 50; ++i) {
+		CAPTURE(i);
+		const float from = i * clip.Length + 0.075f, to = i * clip.Length + 0.125f;
+		const float edge = (i + 1) * clip.Length;
+		fired.clear();
+		AnimatorStateMachine::ForEachEventInWindow(clip, true, { 0, from, to, false }, collect);
+		CHECK(fired == std::vector<std::string>{ "End", "Start" });
+		fired.clear();
+		AnimatorStateMachine::ForEachEventInWindow(clip, true, { 0, from, edge, false }, collect);
+		CHECK(fired == std::vector<std::string>{ "End", "Start" });
+		fired.clear();
+		AnimatorStateMachine::ForEachEventInWindow(clip, true, { 0, edge, to, false }, collect);
+		CHECK(fired.empty());
+	}
 }
 
 TEST_CASE("Animation property paths split off vector channels") {

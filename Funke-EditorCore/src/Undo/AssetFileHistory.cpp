@@ -82,19 +82,6 @@ namespace Funke {
 			}
 			return exists;
 		}
-		void RenameExclusive(const fs::path& from, const fs::path& to) {
-			ExistsWithoutLinks(from);
-			ExistsWithoutLinks(to.parent_path());
-#ifdef FNK_PLATFORM_WINDOWS
-			if (!MoveFileW(IoPath(from).c_str(), IoPath(to).c_str())) throw fs::filesystem_error("Move asset without replacing files", from, to, std::error_code(GetLastError(), std::system_category()));
-#elif defined(FNK_PLATFORM_LINUX)
-			if (syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), 1) != 0) throw fs::filesystem_error("Move asset without replacing files", from, to, std::error_code(errno, std::generic_category()));
-#elif defined(FNK_PLATFORM_MACOS)
-			if (renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) != 0) throw fs::filesystem_error("Move asset without replacing files", from, to, std::error_code(errno, std::generic_category()));
-#else
-			throw std::runtime_error("Exclusive asset moves are unavailable on this platform");
-#endif
-		}
 		// Runs work(i) for every index on a few threads and rethrows the first failure.
 		void ForEachFile(size_t count, const std::function<void(size_t)>& work) {
 			const size_t threads = std::min<size_t>(count, std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u));
@@ -220,7 +207,7 @@ namespace Funke {
 			return text;
 		}
 		std::string Key(const fs::path& path) {
-			auto key = path.generic_string();
+			auto key = Path::ToGenericUtf8(path);
 #ifdef FNK_PLATFORM_WINDOWS
 			std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 #endif
@@ -263,6 +250,20 @@ namespace Funke {
 	bool AssetFileHistory::DestinationAvailable(const std::filesystem::path& path) {
 		auto metadata = path; metadata += ".meta";
 		return !Exists(path) && !Exists(metadata);
+	}
+
+	void AssetFileHistory::RenameExclusive(const fs::path& from, const fs::path& to) {
+		ExistsWithoutLinks(from);
+		ExistsWithoutLinks(to.parent_path());
+#ifdef FNK_PLATFORM_WINDOWS
+		if (!MoveFileW(IoPath(from).c_str(), IoPath(to).c_str())) throw fs::filesystem_error("Move asset without replacing files", from, to, std::error_code(GetLastError(), std::system_category()));
+#elif defined(FNK_PLATFORM_LINUX)
+		if (syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), 1) != 0) throw fs::filesystem_error("Move asset without replacing files", from, to, std::error_code(errno, std::generic_category()));
+#elif defined(FNK_PLATFORM_MACOS)
+		if (renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) != 0) throw fs::filesystem_error("Move asset without replacing files", from, to, std::error_code(errno, std::generic_category()));
+#else
+		throw std::runtime_error("Exclusive asset moves are unavailable on this platform");
+#endif
 	}
 
 	bool AssetFileHistory::MoveAsset(const std::filesystem::path& from, const std::filesystem::path& to) {

@@ -141,9 +141,10 @@ namespace Funke::UI::Kit {
 
 	int NodeGraph::NodeAt(float x, float y) const {
 		// Chosen nodes draw in front, so they are hit first.
+		const auto selected = SelectionFlags(Nodes.size(), m_SelectedNodes);
 		for (int pass = 0; pass < 2; ++pass)
 			for (int i = std::min(int(Nodes.size()), k_MaxNodes) - 1; i >= 0; --i) {
-				if ((pass == 0) != IsNodeSelected(i)) continue;
+				if ((pass == 0) != selected.Contains(i)) continue;
 				const GraphNode& n = Nodes[size_t(i)];
 				const float hw = WidthOf(n) * .5f * Zoom, hh = HeightOf(n) * .5f * Zoom;
 				const float cx = ToScreenX(n.X), cy = ToScreenY(n.Y);
@@ -346,10 +347,11 @@ namespace Funke::UI::Kit {
 		const float textZoom = std::max(z, .8f);
 		// The node under the pointer can be gone since it last moved.
 		const int target = m_Wire >= 0 && m_Hover < nodes ? m_Hover : -1;
+		const auto selected = SelectionFlags(nodes, m_SelectedNodes);
 		for (int i = 0; i < nodes; ++i) {
 			const GraphNode& n = Nodes[size_t(i)];
 			const float w = WidthOf(n) * z, h = HeightOf(n) * z, radius = std::min(8 * z * m_Round, h * .5f);
-			const bool chosen = IsNodeSelected(i);
+			const bool chosen = selected.Contains(i);
 			const Funke::UI::Key key = NodeKey(i);
 			Widget frame = Make(key, Kind::Stack, canvasKey);
 			frame.X = ToScreenX(n.X) - w * .5f;
@@ -661,11 +663,12 @@ namespace Funke::UI::Kit {
 			m_Started = true;
 			const float x0 = std::min(m_DownX, x), x1 = std::max(m_DownX, x), y0 = std::min(m_DownY, y), y1 = std::max(m_DownY, y);
 			std::vector<int> chosen = m_BoxBase;
+			const auto selected = SelectionFlags(Nodes.size(), m_BoxBase);
 			for (int i = 0; i < int(Nodes.size()); ++i) {
 				const GraphNode& n = Nodes[size_t(i)];
 				const float hw = WidthOf(n) * .5f * Zoom, hh = HeightOf(n) * .5f * Zoom, cx = ToScreenX(n.X), cy = ToScreenY(n.Y);
 				const bool touches = cx + hw >= x0 && cx - hw <= x1 && cy + hh >= y0 && cy - hh <= y1;
-				if (touches && std::find(chosen.begin(), chosen.end(), i) == chosen.end()) chosen.push_back(i);
+				if (touches && !selected.Contains(i)) chosen.push_back(i);
 			}
 			if (!MultiSelect && chosen.size() > 1) chosen.resize(1);
 			if (chosen != m_SelectedNodes || m_SelectedEdge >= 0) {

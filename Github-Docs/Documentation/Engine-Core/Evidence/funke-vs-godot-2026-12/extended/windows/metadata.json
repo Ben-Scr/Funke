@@ -1,0 +1,23 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "driver": "d3d12",
+  "warmup": 40,
+  "frames": 180,
+  "repeats": 5,
+  "sha256": {
+    "Funke-Runtime.exe": "a9cba1025486c05bca28f3280864eb3d451b65a5b1326f7b624e36ee0b0080f0",
+    "Funke-Engine.dll": "d43e04c73b3170e072ff973db804a119a4495434ab96f4757327981d2bef0f53",
+    "Funke-ScriptCore.Analyzers.dll": "f1bde6f84b4a27de47fd6e6b97cf0bd94c2e703916e74b03fa0390eaa1c2ed08",
+    "Funke-ScriptCore.dll": "fc8ef23b426c72aa252ba84c7beaedc856aaa2bbff84450155f2dec294845a92",
+    "nethost.dll": "0ce05a0b0491b658893d7089accd6eaa2bfa960dab248ceaa7a461087177044d",
+    "SDL3.dll": "89266cee616f89eec59dc71a29c29f633a488a219a540d1b32973aab0de761e6",
+    "Tracy.dll": "24b84a4b01e05eb24718afe08c7aa8b4145dea15fd4fe3c5d7aee08efd6363d6",
+    "godot.exe": "582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb",
+    "godot.pck": "d5ecd001f1a63151cd8cdf03f4b12c01f8a6402f68f13a9c11f321d62635d742",
+    "project.json": "0532a70765c45f7432c09c968026898d63b8c2fd8655508a07633135aaf89877",
+    "stack-512.json": "f1eb4bffbbad053f4035b4bf5157059994b2fbcee55261444952094f7a2d242c",
+    "animation-1000.json": "dd3bb2128924dc0864dc3cd26bc92c1b6e53d04438dd98fdf866aaeac1c4a866",
+    "lighting-1000.json": "3299f8359130d81275e1f89aff47bf76b8b254e48294dab8a15dcb5086be1d49",
+    "city-11520.json": "46a5c595e512565c393618826d38ccb18209781c0148f08f605ae6f8b6433d8a"
+  }
+}

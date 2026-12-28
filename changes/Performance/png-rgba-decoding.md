@@ -1,0 +1,1 @@
+- Decoding a 2048 × 2048 RGBA PNG without a row filter took 3.56 → 1.64 ms in WebAssembly under Node on a Ryzen 9 7900X. The unflipped decoder now uses one full-size pixel buffer.

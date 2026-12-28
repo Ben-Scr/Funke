@@ -304,14 +304,8 @@ namespace Funke {
 			}
 
 			for (const auto& [sourceIdText, overrides] : entityOverrides->GetObject()) {
-				uint64_t sourceId = 0;
-				try {
-					sourceId = static_cast<uint64_t>(std::stoull(sourceIdText));
-				}
-				catch (...) {
-					// Swallowed silently before — a corrupt prefab would lose its
-					// override for that entity with no log line. Surface it so the
-					// user knows something didn't apply.
+				const uint64_t sourceId = Json::ParseDecimalId(sourceIdText).value_or(0);
+				if (!sourceId) {
 					FNK_CORE_WARN_TAG("SceneSerializer", "Skipping entity override with invalid source-id key: '{}'", sourceIdText);
 					continue;
 				}

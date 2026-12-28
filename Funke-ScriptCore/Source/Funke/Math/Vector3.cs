@@ -26,19 +26,20 @@ public struct Vector3 : IEquatable<Vector3>, ISpanFormattable
     public Vector3(float x, float y, float z) { X = x; Y = y; Z = z; }
     public Vector3(Vector2 v, float z = 0.0f) { X = v.X; Y = v.Y; Z = z; }
 
-    public float Length() => Mathf.Sqrt(X * X + Y * Y + Z * Z);
+    private double LengthDouble() => Math.Sqrt((double)X * X + (double)Y * Y + (double)Z * Z);
+    public float Length() => (float)LengthDouble();
     public float LengthSquared() => X * X + Y * Y + Z * Z;
 
     public Vector3 Normalized()
     {
-        float len = Length();
-        return len > Mathf.Epsilon ? new Vector3(X / len, Y / len, Z / len) : Zero;
+        double length = LengthDouble();
+        return length > Mathf.Epsilon ? new Vector3((float)(X / length), (float)(Y / length), (float)(Z / length)) : Zero;
     }
 
     public void Normalize()
     {
-        float len = Length();
-        if (len > Mathf.Epsilon) { X /= len; Y /= len; Z /= len; }
+        double length = LengthDouble();
+        if (length > Mathf.Epsilon) this = new Vector3((float)(X / length), (float)(Y / length), (float)(Z / length));
     }
 
     public static float Dot(Vector3 a, Vector3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
@@ -65,11 +66,11 @@ public struct Vector3 : IEquatable<Vector3>, ISpanFormattable
         return new((float)(start.X + t * x), (float)(start.Y + t * y), (float)(start.Z + t * z));
     }
     public static Vector3 LerpUnclamped(Vector3 a, Vector3 b, float t) =>
-        new(float.Lerp(a.X, b.X, t), float.Lerp(a.Y, b.Y, t), float.Lerp(a.Z, b.Z, t));
+        new(Mathf.LerpUnclamped(a.X, b.X, t), Mathf.LerpUnclamped(a.Y, b.Y, t), Mathf.LerpUnclamped(a.Z, b.Z, t));
 
     public static bool TryNormalize(Vector3 input, out Vector3 result)
     {
-        double length = Math.Sqrt((double)input.X * input.X + (double)input.Y * input.Y + (double)input.Z * input.Z);
+        double length = input.LengthDouble();
         if (length > 0 && double.IsFinite(length))
         {
             result = new((float)(input.X / length), (float)(input.Y / length), (float)(input.Z / length));
@@ -89,7 +90,15 @@ public struct Vector3 : IEquatable<Vector3>, ISpanFormattable
     }
 
     public static Vector3 ProjectOnPlane(Vector3 vector, Vector3 normal) => vector - Project(vector, normal);
-    public static Vector3 Reflect(Vector3 vector, Vector3 normal) => vector - 2 * Project(vector, normal);
+    public static Vector3 Reflect(Vector3 vector, Vector3 normal)
+    {
+        ValidateFinite(vector, nameof(vector));
+        ValidateFinite(normal, nameof(normal));
+        if (!TryNormalize(normal, out normal)) return vector;
+        double twice = 2.0 * ((double)vector.X * normal.X + (double)vector.Y * normal.Y + (double)vector.Z * normal.Z);
+        return new Vector3((float)(vector.X - twice * normal.X), (float)(vector.Y - twice * normal.Y),
+            (float)(vector.Z - twice * normal.Z));
+    }
 
     public static float Angle(Vector3 from, Vector3 to)
     {
@@ -176,11 +185,8 @@ public struct Vector3 : IEquatable<Vector3>, ISpanFormattable
         if (!IsFinite(value)) throw new ArgumentOutOfRangeException(name);
     }
 
-    public static Vector3 Lerp(Vector3 a, Vector3 b, float t)
-    {
-        t = Mathf.Clamp01(t);
-        return new Vector3(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z + (b.Z - a.Z) * t);
-    }
+    public static Vector3 Lerp(Vector3 a, Vector3 b, float t) =>
+        LerpUnclamped(a, b, Mathf.Clamp01(t));
 
     public Vector2 XY => new(X, Y);
 

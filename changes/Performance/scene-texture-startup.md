@@ -1,0 +1,2 @@
+- With 500 different 16 × 16 sprites, the first scene frame took 426 ms instead of 658 ms in the Player and 522 ms instead of 714 ms in the Editor on Windows x64 Release with Direct3D 12, a Ryzen 9 7900X and a Radeon RX 7800 XT.
+- With 1,000 different PNGs from 8 × 8 to 96 × 96, Player startup fell from 1,029 ms to 663 ms on Windows x64 Release with Direct3D 12, a Ryzen 9 7900X and a Radeon RX 7800 XT.

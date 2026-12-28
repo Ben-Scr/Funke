@@ -83,7 +83,7 @@ Operations are `entity.create`, `entity.rename`, `entity.delete` (subtree), `ent
 
 | Operation | Does |
 |---|---|
-| `prefab.instantiate` | `localId`, `prefab` (GUID or project path such as `Assets/Prefabs/Crate.prefab`), optional `name`. Places an instance at the scene root, like dropping the prefab into the Hierarchy. Later operations in the batch can parent it, rename it and set properties of the prefab root's components through its `localId` |
+| `prefab.instantiate` | `localId`, `prefab` (GUID or project path such as `Assets/Prefabs/Crate.prefab`), optional `name`. Places an instance at the scene root, like dropping the prefab into the Entities panel. Later operations in the batch can parent it, rename it and set properties of the prefab root's components through its `localId` |
 | `prefab.revert` | `entity` (any entity of the instance). Without `path` it reverts the whole instance, like **Revert All**. With `path`, one of the entity's `overrides`, it reverts that field only. The reverted entities are rebuilt with the same persistent ID; later operations on that instance need a new batch |
 | `prefab.unpack` | `entity` (any entity of the instance). Turns the whole instance into scene entities, like **Unpack Prefab**. Entities keep their persistent IDs; nested instances of other prefabs stay instances |
 
@@ -106,12 +106,12 @@ The entity can be any entity of the instance. Like **Apply All**, it writes ever
 
 | Command | Does |
 |---|---|
-| `prefab open <prefab> [--save \| --discard]` | Enters Prefab Mode for the prefab (GUID or project path such as `Assets/Prefabs/Tower.prefab`), like double-clicking it in the Asset Browser. Edit mode only. If another prefab is open with unsaved changes, `--save` or `--discard` says what to do with them |
+| `prefab open <prefab> [--save \| --discard]` | Enters Prefab Mode for the prefab (GUID or project path such as `Assets/Prefabs/Tower.prefab`), like double-clicking it in the Project panel. Edit mode only. If another prefab is open with unsaved changes, `--save` or `--discard` says what to do with them |
 | `prefab status` | Whether Prefab Mode is open (`prefabMode`) and, if so, the prefab's `sceneId`, `sceneInstanceId`, `revision`, `prefab` path, `guid`, `rootId`, `dirty`, `autoSave` and `entitiesOutsideRoot` |
 | `prefab save` | Writes Prefab Mode to its `.prefab` and refreshes every loaded instance, like Ctrl+S |
 | `prefab close [--save \| --discard]` | Leaves Prefab Mode. Unsaved changes are refused (`unsaved_changes`) unless `--save` or `--discard` is given. Closing ends the prefab's undo history |
-| `prefab create --scene-id <id> --entity-id <id> [--path <Assets/....prefab>]` | Saves the entity and its children as a new prefab and turns them into its instance, like dragging the entity from the Hierarchy onto the Asset Browser. Child prefab instances stay nested. Without `--path` the file is `Assets/Prefabs/<entity name>.prefab`, numbered when taken; an explicit path must lie in the project and be free. The entity gets a new persistent ID, returned as `entityId`. Edit mode only |
-| `prefab variant <prefab> [--path <Assets/....prefab>]` | Creates a variant of the prefab with no overrides yet, like **Create Variant** in the Asset Browser. Default path: `<base> Variant.prefab` next to the base. Open it with `prefab open` to edit it; saving stores only the differences to the base |
+| `prefab create --scene-id <id> --entity-id <id> [--path <Assets/....prefab>]` | Saves the entity and its children as a new prefab and turns them into its instance, like dragging the entity from the Entities panel onto the Project panel. Child prefab instances stay nested. Without `--path` the file is `Assets/Prefabs/<entity name>.prefab`, numbered when taken; an explicit path must lie in the project and be free. The entity gets a new persistent ID, returned as `entityId`. Edit mode only |
+| `prefab variant <prefab> [--path <Assets/....prefab>]` | Creates a variant of the prefab with no overrides yet, like **Create Variant** in the Project panel. Default path: `<base> Variant.prefab` next to the base. Open it with `prefab open` to edit it; saving stores only the differences to the base |
 
 While Prefab Mode is open, `scenes` lists it as a scene with `"kind": "prefab"`, the prefab's `name` and `prefab` path, and `rootId` (other scenes have `"kind": "scene"`). `entities`, `inspect`, `schema`, `apply` and `prefab create` take its `sceneId` like any other scene, so batches edit the prefab's contents with one undo step each. Parent new entities under `rootId`: only the root's subtree is saved, so `prefab save` and `prefab close --save` refuse with `entities_outside_root` while other top-level entities exist. A `prefab.instantiate` parented under the root nests another prefab; an instance of the open prefab itself fails with `prefab_cycle`.
 
@@ -183,7 +183,7 @@ Run the commands in the project folder, or pass `--project <dir>`. With one edit
 | `surface <WxH>`, `surface --clear` | Sets or clears the fixed game surface (also `play --size`) |
 | `open-scene <name \| path.scene> [--save \| --discard]`, `save-scene` | Edit mode only |
 | `quit [--save \| --discard] [--no-wait]` | Closes the editor (Edit mode only) and waits until the process has ended. Unsaved scenes or prefabs are refused and listed, without the editor's dialog, unless `--save` or `--discard` says what to do with them |
-| `select <entity name \| id>`, `select --clear` | Selects the first entity with that name (or persistent id) in the open scene, like a click in the Hierarchy, so the Inspector and selection gizmos show it |
+| `select <entity name \| id>`, `select --clear` | Selects the first entity with that name (or persistent id) in the open scene, like a click in the Entities panel, so the Inspector and selection gizmos show it |
 | `prefab-apply --scene-id <id> --entity-id <id>` | Writes a prefab instance's overrides into its `.prefab` (Edit mode only, not undoable); see [Prefab instances](#prefab-instances) |
 | `prefab open\|save\|close\|status\|apply\|create\|variant ...` | Prefab Mode, Apply, Create Prefab and Create Variant; see [Prefab instances](#prefab-instances) |
 | `logs [--since <n>] [--level warning] [--tail <n>] [--contains <text>] [--follow]` | Editor and game log lines. Each answer ends with the number to pass to `--since` next time |

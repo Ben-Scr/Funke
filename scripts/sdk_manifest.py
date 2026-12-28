@@ -192,10 +192,13 @@ def validate_sdk(sdk: Path, *, require_runtimes: bool = True, require_binary: bo
     return manifest
 
 
-def write_manifest(sdk: Path, version: str, platform: str, architecture: str, native: bool, runtimes: dict) -> dict:
+def write_manifest(sdk: Path, version: str, platform: str, architecture: str, native: bool, runtimes: dict,
+                   variants: dict | None = None) -> dict:
     manifest = {"schemaVersion": 1, "engineVersion": version, "platform": platform, "architecture": architecture,
                 "capabilities": {"managedProjects": True, "nativeDevelopment": native, "sourceBuild": False},
                 "runtimes": runtimes}
+    if variants:
+        manifest["runtimeVariants"] = variants
     (sdk / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
@@ -251,7 +254,7 @@ def archive_bundle(bundle: Path, archive: Path, *, prefix: str = "", include_nat
             relative = path.relative_to(bundle)
             if not include_native and len(relative.parts) > 1 and relative.parts[0] == "EngineSDK" and relative.parts[1] in NATIVE_ROOTS:
                 continue
-            if path.name in ("imgui.ini", "funke-project.json") or path.suffix.lower() in (".log", ".pdb"):
+            if path.name in ("imgui.ini", "funke-project.json") or path.suffix.lower() in (".log", ".pdb", ".debug"):
                 continue
             if path.is_file():
                 yield path, relative.as_posix()

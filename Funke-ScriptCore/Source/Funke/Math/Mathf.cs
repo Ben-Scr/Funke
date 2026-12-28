@@ -86,16 +86,23 @@ public static class Mathf
 
     public static float Clamp01(float value) => Clamp(value, 0.0f, 1.0f);
 
-    public static float Lerp(float a, float b, float t) => a + (b - a) * Clamp01(t);
+    public static float Lerp(float a, float b, float t) => LerpUnclamped(a, b, Clamp01(t));
 
-    public static float LerpUnclamped(float a, float b, float t) => a + (b - a) * t;
+    public static float LerpUnclamped(float a, float b, float t)
+    {
+        if (t == 0) return a;
+        if (t == 1) return b;
+        // Widen before subtracting opposite extremes. Preserve extrapolation outside [0, 1].
+        return (float)(a + ((double)b - a) * t);
+    }
 
     public static float InverseLerp(float a, float b, float value)
     {
-        if (Abs(b - a) < Epsilon) return 0.0f;
-        return Clamp01((value - a) / (b - a));
+        if (a == b) return 0.0f;
+        return Clamp01((float)(((double)value - a) / ((double)b - a)));
     }
 
+    /// <summary>Moves a value toward the target by at most maxDelta. A negative maxDelta moves away from it.</summary>
     public static float MoveTowards(float current, float target, float maxDelta)
     {
         if (Abs(target - current) <= maxDelta) return target;
@@ -106,7 +113,7 @@ public static class Mathf
     {
         t = Clamp01(t);
         t = t * t * (3.0f - 2.0f * t);
-        return a + (b - a) * t;
+        return LerpUnclamped(a, b, t);
     }
 
     public static bool Approximately(float a, float b) => Abs(a - b) < Epsilon;

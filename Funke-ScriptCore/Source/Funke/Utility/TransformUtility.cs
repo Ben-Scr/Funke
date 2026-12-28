@@ -327,7 +327,10 @@ public static class TransformUtility
     /// </summary>
     public static float LerpAngleDegrees(float current, float target, float lerp)
     {
-        return current + DeltaAngleDegrees(current, target) * Mathf.Clamp01(lerp);
+        float amount = Mathf.Clamp01(lerp);
+        if (amount == 0) return current;
+        float start = MathF.Abs(current) > 65536f * 360f ? current % 360f : current;
+        return start + DeltaAngleDegrees(current, target) * amount;
     }
 
     /// <summary>
@@ -335,7 +338,10 @@ public static class TransformUtility
     /// </summary>
     public static float LerpAngleRadians(float current, float target, float lerp)
     {
-        return current + DeltaAngleRadians(current, target) * Mathf.Clamp01(lerp);
+        float amount = Mathf.Clamp01(lerp);
+        if (amount == 0) return current;
+        float start = MathF.Abs(current) > 65536f * Mathf.TwoPI ? current % Mathf.TwoPI : current;
+        return start + DeltaAngleRadians(current, target) * amount;
     }
 
     /// <summary>
@@ -343,9 +349,7 @@ public static class TransformUtility
     /// </summary>
     public static float DeltaAngleDegrees(float current, float target)
     {
-        float delta = Repeat(target - current, 360f);
-        if (delta > 180f) delta -= 360f;
-        return delta;
+        return ShortestDelta(current, target, 360f);
     }
 
     /// <summary>
@@ -353,9 +357,7 @@ public static class TransformUtility
     /// </summary>
     public static float DeltaAngleRadians(float current, float target)
     {
-        float delta = Repeat(target - current, Mathf.TwoPI);
-        if (delta > Mathf.PI) delta -= Mathf.TwoPI;
-        return delta;
+        return ShortestDelta(current, target, Mathf.TwoPI);
     }
 
     // Origin's Up axis (-sin θ, cos θ) faces (dx, dy) when sin θ = -dx/|d|, cos θ = dy/|d|
@@ -387,8 +389,12 @@ public static class TransformUtility
         return true;
     }
 
-    private static float Repeat(float value, float length)
+    private static float ShortestDelta(float current, float target, double period)
     {
-        return value - Mathf.Floor(value / length) * length;
+        // Reduce both endpoints first so their difference cannot overflow or lose the smaller angle.
+        double delta = (target % period - current % period) % period;
+        if (delta <= -period / 2) delta += period;
+        if (delta > period / 2) delta -= period;
+        return (float)delta;
     }
 }

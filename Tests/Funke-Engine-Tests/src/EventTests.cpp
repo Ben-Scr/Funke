@@ -4,6 +4,10 @@
 #include "Events/EventBus.hpp"
 #include "Events/ScenePostStartEvent.hpp"
 
+#include <chrono>
+#include <future>
+#include <memory>
+#include <thread>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -182,6 +186,43 @@ TEST_CASE("HasListeners reflects the current subscription state") {
 
 	event.Remove(id);
 	CHECK_FALSE(event.HasListeners());
+}
+
+TEST_CASE("HasListeners inside nested dispatch does not relock behind a waiting writer") {
+	using namespace std::chrono_literals;
+	// Shared lifetime allows the timeout to fail the test without joining a deadlocked worker.
+	struct State {
+		Event<int> First, Other;
+		std::promise<void> Entered, Removing;
+		std::promise<bool> Invoked, Removed;
+	};
+	auto state = std::make_shared<State>();
+	auto id = state->First.Add([s = state.get()](int depth) {
+		if (!depth) {
+			s->Entered.set_value();
+			s->Removing.get_future().wait();
+			std::this_thread::sleep_for(10ms);
+			s->First.Invoke(1);
+		}
+		if (!s->First.HasListeners() || s->Other.HasListeners()) throw std::runtime_error("incorrect listener state");
+	});
+	auto invoked = state->Invoked.get_future(), removed = state->Removed.get_future();
+	std::thread([state] {
+		try {
+			state->First.Invoke(0);
+			state->Invoked.set_value(true);
+		} catch (...) { state->Invoked.set_value(false); }
+	}).detach();
+	std::thread([state, id] {
+		state->Entered.get_future().wait();
+		state->Removing.set_value();
+		state->Removed.set_value(state->First.Remove(id));
+	}).detach();
+	REQUIRE(invoked.wait_for(3s) == std::future_status::ready);
+	REQUIRE(removed.wait_for(3s) == std::future_status::ready);
+	CHECK(invoked.get());
+	CHECK(removed.get());
+	CHECK_FALSE(state->First.HasListeners());
 }
 
 TEST_CASE("Handlers fire in subscription order") {

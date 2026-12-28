@@ -1,0 +1,1 @@
+- With Jolt's body pool full and 4,096 bodies waiting, a physics sync fell from 35.26 to 0.09 ms on a Ryzen 9 7900X running Windows Release.

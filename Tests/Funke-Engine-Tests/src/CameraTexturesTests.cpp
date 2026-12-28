@@ -16,6 +16,7 @@
 #include "Graphics/RenderApi.hpp"
 #include "Graphics/Renderer2D.hpp"
 #include "Graphics/TextureManager.hpp"
+#include "Graphics/SceneTextureBatch.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
 
@@ -207,6 +208,40 @@ namespace {
 				GpuTestEvidence::Rectangle(plain, 32, 14, 6, 18, 10, { 0, 255, 0, 255 });
 				CHECK(GpuTestEvidence::Compare("camera-texture-without-ui", 32, 16, pixels, plain));
 			}
+
+			// Small scene textures can share a D3D12 allocation. Draw after the
+			// import ends, replace one layer, then release it and check its neighbor.
+			std::array<TextureHandle, 13> handles{};
+			{
+				SceneTextureBatch batch;
+				for (size_t i = 0; i < handles.size(); ++i) {
+					const auto value = static_cast<uint8_t>(i % 2 ? 255 : 0);
+					ImageData image(16, 16, GpuTestEvidence::Solid(16, 16, { value, value, uint8_t(255 - value), 255 }));
+					handles[i] = TextureManager::LoadTextureFromImage("scene-layer-" + std::to_string(i), image, Filter::Trilinear);
+					REQUIRE(TextureManager::IsValid(handles[i]));
+				}
+			}
+			sprite.Color = Color(1, 1, 1, 1);
+			auto checkLayer = [&](size_t index, std::array<uint8_t, 4> color) {
+				sprite.TextureHandle = handles[index];
+				CameraTextures::Render(&sprites, nullptr, &scenes);
+				const auto* output = CameraTextures::GetFramebuffer(*scene, camera.GetHandle());
+				REQUIRE((output && output->ReadPixelsRGBA8(pixels)));
+				REQUIRE(pixels.size() == 32 * 16 * 4);
+				CHECK(std::equal(color.begin(), color.end(), pixels.begin() + (8 * 32 + 16) * 4));
+			};
+			checkLayer(3, { 255, 255, 0, 255 });
+			checkLayer(4, { 0, 0, 255, 255 });
+			checkLayer(12, { 0, 0, 255, 255 });
+			const auto green = GpuTestEvidence::Solid(16, 16, { 0, 255, 0, 255 });
+			auto* changed = TextureManager::GetTexture(handles[4]);
+			REQUIRE(changed);
+			REQUIRE(changed->UploadPixels(green.data(), green.size()));
+			checkLayer(4, { 0, 255, 0, 255 });
+			TextureManager::UnloadTexture(handles[4]);
+			checkLayer(3, { 255, 255, 0, 255 });
+			sprite.TextureHandle = TextureManager::LoadTextureByUUID(square);
+			for (auto handle : handles) if (TextureManager::IsValid(handle)) TextureManager::UnloadTexture(handle);
 
 			CameraTextures::Release(*scene, camera.GetHandle(), false);
 			CHECK_FALSE(TextureManager::IsRuntimeTextureUUID(texture));

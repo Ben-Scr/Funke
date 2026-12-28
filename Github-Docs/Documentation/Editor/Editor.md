@@ -28,6 +28,10 @@ You create and open projects from the **Launcher**:
 
 New projects use the optional **Default company** from **Launcher > Settings > Projects**, including projects created from a custom template. Leave the default blank to create projects without a company. You can set or change the company for an individual project in the editor’s **Project Settings**.
 
+The Launcher checks that `project.json` is a regular file and `Assets` is a directory. Its project list lives in `Funke/Launcher/launcher.json` under the user data root. A missing list can be created. If the file cannot be read or contains invalid entries, restore or repair it before saving. Neither the Launcher nor the CLI overwrites it after a failed load.
+
+Writers lock a sibling file and compare the current list with the version they loaded. If another process saved changes first, reload the list and retry the operation. This protects additions, renames and removals from stale writes.
+
 ### Project templates
 
 | Template | Contents |
@@ -270,7 +274,7 @@ Each loaded scene keeps its own undo and redo branches when you switch scenes or
 
 Moving entities between loaded scenes records a linked undo step in both histories. Undo newer edits in either scene first; the move can be undone only while both histories retain the matching step.
 
-The **Project** panel has its own history for recorded file actions such as creating, importing, renaming, moving, duplicating and deleting assets, including companion metadata. Click in Project to route Undo/Redo to that history. It lasts while the project is open and refuses to overwrite files that changed externally since the recorded operation. Arbitrary edits in external programs are not recorded.
+The **Project** panel has its own history for recorded file actions such as creating, importing, renaming, moving, duplicating and deleting assets, including companion metadata. Click in Project to route Undo/Redo to that history. It lasts while the project is open and refuses to overwrite files that changed externally since the recorded operation. History tracks Unicode project and asset paths in UTF-8, keeping each asset paired with its own `.meta` file through undo and redo. Arbitrary edits in external programs are not recorded.
 
 After an import, paste or duplicate the editor copies the new files for Undo in the background. The status bar shows **Saving undo copy** with the progress; keep working meanwhile, or click it to cancel. The files stay either way, but after a cancel, or when a file changes during the copy, that step cannot be undone and a message says so. Undo in Project waits until the copy is complete.
 

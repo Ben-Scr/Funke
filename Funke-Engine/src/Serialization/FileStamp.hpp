@@ -25,6 +25,7 @@ namespace Funke {
 		KnownFileStamps() = delete;
 
 		static void Record(const std::string& path);
+		static void RecordSnapshot(const std::string& path, const FileStamp& stamp);
 		static void Forget(const std::string& path);
 		// False for paths never recorded: nothing loaded from them can be stale.
 		static bool HasChangedOnDisk(const std::string& path);

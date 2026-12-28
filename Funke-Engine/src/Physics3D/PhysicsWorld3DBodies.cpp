@@ -349,10 +349,7 @@ namespace Funke {
 		JPH::BodyInterface& bodies = System.GetBodyInterface();
 		const JPH::BodyID id = bodies.CreateAndAddBody(settings,
 			motion == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
-		if (id.IsInvalid()) {
-			FNK_CORE_WARN_TAG("Physics3D", "Body limit reached; entity {} gets no physics body", static_cast<uint32_t>(entt::to_integral(owner)));
-			return false;
-		}
+		if (id.IsInvalid()) return false;
 		record.Id = id;
 		record.Motion = motion;
 		record.Desc = desc;
@@ -701,7 +698,15 @@ namespace Funke {
 		BodyLinksValid = false;
 
 		size_t created = 0;
+		// Other scenes share the simulation. Recheck capacity on the next sync,
+		// and when replacing an existing body frees a slot during this sync.
+		bool full = BodyLimitReported && System.GetNumBodies() >= System.GetMaxBodies();
+		size_t deferred = 0;
 		for (BodyLink& link : BodyLinks) {
+			if (full && !link.Record) {
+				++deferred;
+				continue;
+			}
 			const EntityHandle owner = link.Owner;
 			const BodyDesc& desc = *link.Desc;
 			const glm::mat4& world = registry.get<Transform3DComponent>(owner).WorldMatrix;
@@ -712,10 +717,13 @@ namespace Funke {
 				if (link.Record) {
 					bodies.GetLinearAndAngularVelocity(link.Record->Id, linear, angular);
 					DestroyBody(*link.Record, false);
+					full = false;
 					hadBody = true;
 				}
 				BodyRecord record;
 				if (!CreateBody(owner, desc, DecomposePose(world), record)) {
+					full = System.GetNumBodies() >= System.GetMaxBodies();
+					if (full) ++deferred;
 					if (link.Record) Bodies.erase(owner);
 					link.Record = nullptr;
 					continue;
@@ -752,6 +760,11 @@ namespace Funke {
 			record.LastWorld = world;
 			record.ResetInterpolation(pose.Position, pose.Rotation);
 		}
+
+		if (deferred && !BodyLimitReported) {
+			FNK_CORE_WARN_TAG("Physics3D", "Body limit reached, deferred creation for {} entities", deferred);
+		}
+		BodyLimitReported = deferred != 0;
 
 		const auto& layerSettings = GetPhysicsLayerSettings();
 		const bool matrixChanged = LayerSettings.CollisionMasks != layerSettings.CollisionMasks;

@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import glob
 import hashlib
+import html
 import json
 import os
 import platform
@@ -24,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +57,8 @@ def _bootstrap_sdk_path(engine_root: Path | None) -> None:
 
 
 _bootstrap_sdk_path(_engine_root_from_argv())
+sys.path.insert(0, str(PACKAGE_ROOT / "Builder"))
+from web_assets import compress_downloads, publish_assets, stage_assets
 
 from funke_platform_sdk.bolt_aot import prepare_bolt
 from funke_platform_sdk import (  # noqa: E402
@@ -197,6 +201,10 @@ def describe() -> dict:
                     "dotnetSdk": "path to a .NET 11+ SDK with wasm-tools, for C# games (defaults to <engine>/vendor/dotnet11)",
                     "debugSymbols": "true keeps DWARF debug info for browser debugging (makes the .wasm about 10x larger)",
                     "trimDotnet": "false ships the whole .NET library instead of only the parts the game's assemblies use (C# games)",
+                    "onDemandAssets": "false includes later scenes' assets in the initial download (always eager with threads)",
+                    "deferAssetPatterns": "semicolon-separated globs relative to Assets for additional script-only resources",
+                    "gzipDownloads": "true serves compressed WebAssembly and assemblies from static hosts (C# games)",
+                    "assetPackCacheMiB": "soft limit for downloaded Web packs in MiB (64 by default, 0 retains all packs)",
                     "precompileScripts": "true compiles C# to WebAssembly instead of interpreting it: faster scripts, a larger .wasm and "
                                          "a longer export (C# games, needs trimDotnet)",
                     "threads": "true also builds a player with worker threads for jobs and asset decoding (games without C#); "
@@ -290,6 +298,25 @@ def _build_emdawnwebgpu(engine_root: Path, toolchain: CMakeToolchain) -> Path:
 
 
 def build(request: BuildRequest) -> Path:
+    # Threaded players can also read files on workers without access to the page's MEMFS hooks.
+    if not _flag(request, "onDemandAssets", True) or _flag(request, "threads", False):
+        return _build_player(request)
+    with tempfile.TemporaryDirectory(prefix="funke-web-") as directory:
+        work = Path(directory)
+        deferred = tuple(p.strip() for p in request.option("deferAssetPatterns").split(";") if p.strip())
+        plan = stage_assets(request.project_root, request.content_dir, work, deferred)
+        if not plan:
+            return _build_player(request)
+        limit = request.option("assetPackCacheMiB", "64")
+        if not limit.isdecimal() or len(limit) > 10 or int(limit) * 1024 * 1024 >= 2**53:
+            raise BuilderError("assetPackCacheMiB must be a non-negative whole number of MiB representable in JavaScript")
+        emit_log(f"Web assets: {len(plan)} on-demand packs")
+        page = _build_player(dataclasses.replace(request, content_dir=work / "content"))
+        publish_assets(page.parent, work, plan, PACKAGE_ROOT / "Template/web-assets.js", int(limit) * 1024 * 1024)
+        return page
+
+
+def _build_player(request: BuildRequest) -> Path:
     request.output_dir.mkdir(parents=True, exist_ok=True)
     work = platform_cache("Web", "work", hashlib.sha256(str(request.project_root.resolve()).encode()).hexdigest()[:10])
     set_log_file(work / "build.log")
@@ -371,7 +398,7 @@ def build(request: BuildRequest) -> Path:
 
     shell = work / "shell.html"
     shell.write_text((PACKAGE_ROOT / "Template" / "shell.html").read_text(encoding="utf-8")
-                     .replace("@APP_NAME@", request.app_name.replace("<", "&lt;")), encoding="utf-8")
+                     .replace("@APP_NAME@", html.escape(request.app_name, quote=False)), encoding="utf-8")
     args += [f"-DFUNKE_CONTENT_DIR={request.content_dir.as_posix()}", f"-DFUNKE_SHELL_FILE={shell.as_posix()}"]
 
     def build_player(tools: CMakeToolchain, folder: Path, extra: list[str], label: str) -> None:
@@ -446,12 +473,14 @@ def _build_managed(request: BuildRequest, toolchain: CMakeToolchain, cmake: Path
         strip=not _wants_debug_symbols(request),
         trim=_flag(request, "trimDotnet", True),
         precompile=_flag(request, "precompileScripts", False),
-        precompress=_flag(request, "precompress", False))
+        precompress=_flag(request, "precompress", False) and not _flag(request, "gzipDownloads", False))
 
     emit_progress(0.95, "Packaging")
     out = request.output_dir / re.sub(r"[^A-Za-z0-9._-]", "_", request.app_name)
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(site, out)
+    if _flag(request, "gzipDownloads", False):
+        compress_downloads(out)
     emit_log(f"Web build: {out / 'index.html'} (serve the folder over http; file:// cannot load WebAssembly)")
     return out / "index.html"
 

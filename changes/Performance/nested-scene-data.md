@@ -1,0 +1,3 @@
+- On a Ryzen 9 7900X running Windows x64 Release without loader threads, the median longest preload call for one entity with 25,000 script records fell from 32.58 to 2.41 ms for JSON and from 14.32 to 2.17 ms for binary.
+- On the same system, the longest call for a cached JSON prefab fell from 6.88 to 2.14 ms. For a malformed JSON scene, reading and cleanup in batches reduced the longest call from 39.02 to 2.45 ms.
+- In a Chrome Wasm test on the Ryzen 9 7900X, the longest gap between animation callbacks fell from 32.70 to 7.00 ms. At one call per frame, parsing and reference collection took 119.18 ms overall, up from 41.97 ms.

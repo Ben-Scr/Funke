@@ -13,13 +13,14 @@
 #endif
 #include "Packages/StaticPackages.hpp"
 #include "Serialization/Path.hpp"
+#include "Serialization/StagedFile.hpp"
+#include "Payload.hpp"
 
 #include <android/log.h>
 
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -50,45 +51,23 @@ namespace {
 		return true;
 	}
 
-	bool ExtractPayload(const std::filesystem::path& payloadDir) {
-		std::string manifest;
-		if (!ReadAsset("funke-payload.txt", manifest)) {
-			LogError(std::string("funke-payload.txt missing from the APK: ") + SDL_GetError());
+	bool InstallAsset(const std::string& name, const std::filesystem::path& target, std::span<char> buffer) {
+		std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)> input(SDL_IOFromFile(name.c_str(), "rb"), SDL_CloseIO);
+		if (!input) return false;
+		const Sint64 size = SDL_GetIOSize(input.get());
+		if (size < 0) return false;
+		try {
+			Funke::StagedFile file(target);
+			if (!Funke::Android::CopyPayloadBytes(static_cast<uint64_t>(size), buffer,
+				[&](char* bytes, size_t count) { return SDL_ReadIO(input.get(), bytes, count); },
+				[&](const char* bytes, size_t count) { file.Write(bytes, count); })) return false;
+			if (!SDL_CloseIO(input.release())) return false;
+			file.Publish(target);
+			return true;
+		} catch (const std::system_error& error) {
+			LogError(error.what());
 			return false;
 		}
-		std::istringstream lines(manifest);
-		std::string hash;
-		std::getline(lines, hash);
-
-		const std::filesystem::path hashFile = payloadDir / ".payload-hash";
-		std::string installedHash;
-		if (std::ifstream in(hashFile); in) std::getline(in, installedHash);
-		if (!hash.empty() && hash == installedHash) return true;
-
-		std::error_code ec;
-		std::filesystem::remove_all(payloadDir, ec);
-		std::filesystem::create_directories(payloadDir, ec);
-
-		std::string relative;
-		std::string bytes;
-		while (std::getline(lines, relative)) {
-			if (!relative.empty() && relative.back() == '\r') relative.pop_back();
-			if (relative.empty()) continue;
-			if (!ReadAsset("payload/" + relative, bytes)) {
-				LogError("Missing payload asset: " + relative);
-				return false;
-			}
-			const std::filesystem::path target = payloadDir / relative;
-			std::filesystem::create_directories(target.parent_path(), ec);
-			std::ofstream out(target, std::ios::binary | std::ios::trunc);
-			out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-			if (!out) {
-				LogError("Could not write " + target.string());
-				return false;
-			}
-		}
-		std::ofstream(hashFile) << hash;
-		return true;
 	}
 }
 
@@ -99,8 +78,15 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	const std::filesystem::path payloadDir = std::filesystem::path(internal) / "funke-payload";
-	if (!ExtractPayload(payloadDir)) return 1;
+	std::string payloadError;
+	const auto result = Funke::Android::ExtractPayload(payloadDir, ReadAsset, InstallAsset, payloadError);
+	if (result == Funke::Android::PayloadResult::Failed) {
+		LogError(payloadError);
+		return 1;
+	}
 
+	__android_log_write(ANDROID_LOG_INFO, k_Tag, result == Funke::Android::PayloadResult::Installed
+		? "Installed game payload" : "Game payload is current");
 	Funke::Path::SetExecutableDirOverride((payloadDir / "game").string());
 	// .NET has no LocalApplicationData folder on Android; Application.PersistentDataPath falls back to
 	// $HOME, which must be the app's private storage rather than the unwritable default.

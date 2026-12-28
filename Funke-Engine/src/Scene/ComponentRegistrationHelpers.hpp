@@ -42,7 +42,7 @@ namespace Funke::Codegen {
     // `prefixSize` is offsetof(T, firstNonMirrorMember) so a future field
     // added past the mirror can't be clobbered.
     // bakePrefix = false when authored data lives past the prefix (MeshRenderer's Color, material
-    // overrides): a prefix-only bake would drop it, so such prefabs stay on the regular spawn path.
+    // overrides). PrefabTemplateCache stores those renderers as owned component values.
     template <typename T>
     void RegisterPrefixByteEmplacer(ComponentRegistry& registry, std::size_t prefixSize, bool bakePrefix) {
         const std::type_index targetId(typeid(T));

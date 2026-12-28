@@ -144,9 +144,7 @@ namespace Funke::GameBuilder {
 				out->insert(out->end(), static_cast<std::uint8_t*>(data), static_cast<std::uint8_t*>(data) + length);
 			};
 			if (!stbi_write_png_to_func(append, &bytes, image.Width, image.Height, 4, image.Pixels, image.Width * 4)) return false;
-			std::ofstream out(path, std::ios::binary | std::ios::trunc);
-			out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-			return static_cast<bool>(out);
+			return File::WriteAllBytes(Path::ToUtf8(path), bytes);
 		}
 
 		// Dawn's license tree alone nests past MAX_PATH under ordinary project folders; the \\?\ form lifts the 260-char limit.
@@ -200,12 +198,12 @@ namespace Funke::GameBuilder {
 				for (auto& entry : std::filesystem::recursive_directory_iterator(srcDir)) {
 					const auto status = entry.symlink_status();
 					if (std::filesystem::is_symlink(status)) {
-						result.Error = "symbolic links are not supported in build inputs: " + entry.path().string();
+						result.Error = "symbolic links are not supported in build inputs: " + Path::ToUtf8(entry.path());
 						return result;
 					}
 					auto rel = entry.path().lexically_relative(srcDir);
 					if (!BuildOutputSafety::IsSafeRelativePath(rel)) {
-						result.Error = "unsafe relative build-input path: " + entry.path().string();
+						result.Error = "unsafe relative build-input path: " + Path::ToUtf8(entry.path());
 						return result;
 					}
 					auto dest = destDir / rel;
@@ -217,7 +215,7 @@ namespace Funke::GameBuilder {
 						result.Copied++;
 					}
 					else if (!std::filesystem::is_regular_file(status)) {
-						result.Error = "unsupported build-input entry: " + entry.path().string();
+						result.Error = "unsupported build-input entry: " + Path::ToUtf8(entry.path());
 						return result;
 					}
 				}
@@ -251,12 +249,12 @@ namespace Funke::GameBuilder {
 				{
 					const auto status = it->symlink_status();
 					if (std::filesystem::is_symlink(status)) {
-						result.Error = "symbolic links are not supported in build inputs: " + it->path().string();
+						result.Error = "symbolic links are not supported in build inputs: " + Path::ToUtf8(it->path());
 						return result;
 					}
 					auto rel = it->path().lexically_relative(srcDir);
 					if (!BuildOutputSafety::IsSafeRelativePath(rel)) {
-						result.Error = "unsafe relative build-input path: " + it->path().string();
+						result.Error = "unsafe relative build-input path: " + Path::ToUtf8(it->path());
 						return result;
 					}
 					if (std::filesystem::is_directory(status)) continue;
@@ -278,7 +276,7 @@ namespace Funke::GameBuilder {
 						result.Copied++;
 					}
 					else if (!std::filesystem::is_regular_file(status)) {
-						result.Error = "unsupported build-input entry: " + it->path().string();
+						result.Error = "unsupported build-input entry: " + Path::ToUtf8(it->path());
 						return result;
 					}
 				}
@@ -315,10 +313,8 @@ namespace Funke::GameBuilder {
 					errorMessage = error.message();
 					return false;
 				}
-				std::ofstream marker(m_StagingPath /
-					std::string(BuildOutputSafety::OwnershipMarkerFilename), std::ios::trunc);
-				marker << "Funke build output\n";
-				if (!marker) {
+				const auto marker = m_StagingPath / std::string(BuildOutputSafety::OwnershipMarkerFilename);
+				if (!File::WriteAllText(Path::ToUtf8(marker), "Funke build output\n")) {
 					errorMessage = "failed to create the build ownership marker";
 					return false;
 				}
@@ -359,7 +355,7 @@ namespace Funke::GameBuilder {
 						std::error_code restoreError;
 						std::filesystem::rename(backupPath, m_FinalPath, restoreError);
 						if (restoreError) {
-							errorMessage += "; previous output remains at " + backupPath.string();
+							errorMessage += "; previous output remains at " + Path::ToUtf8(backupPath);
 						}
 					}
 					return false;
@@ -370,7 +366,7 @@ namespace Funke::GameBuilder {
 					std::filesystem::remove_all(ToExtendedLengthPath(backupPath), error);
 					if (error) {
 						FNK_WARN_TAG("Build", "Could not remove previous build backup '{}': {}",
-							backupPath.string(), error.message());
+							Path::ToUtf8(backupPath), error.message());
 					}
 				}
 				return true;
@@ -381,11 +377,11 @@ namespace Funke::GameBuilder {
 		private:
 			std::filesystem::path MakeUniqueSibling(std::string_view role) const {
 				const auto token = std::chrono::steady_clock::now().time_since_epoch().count();
-				const std::string prefix = "." + m_FinalPath.filename().string() + "." + std::string(role)
+				const std::string prefix = "." + Path::ToUtf8(m_FinalPath.filename()) + "." + std::string(role)
 					+ "-" + std::to_string(token);
-				std::filesystem::path candidate = m_FinalPath.parent_path() / prefix;
+				std::filesystem::path candidate = m_FinalPath.parent_path() / Path::FromUtf8(prefix);
 				for (int suffix = 1; std::filesystem::exists(candidate); ++suffix) {
-					candidate = m_FinalPath.parent_path() / (prefix + "-" + std::to_string(suffix));
+					candidate = m_FinalPath.parent_path() / Path::FromUtf8(prefix + "-" + std::to_string(suffix));
 				}
 				return candidate;
 			}
@@ -473,7 +469,7 @@ namespace Funke::GameBuilder {
 			std::error_code ec;
 			for (std::filesystem::recursive_directory_iterator it(assetsDirectory, ec), end; !ec && it != end; it.increment(ec)) {
 				if (!it->is_regular_file(ec)) continue;
-				const std::string extension = it->path().extension().string();
+				const std::string extension = Path::ToUtf8(it->path().extension());
 				if (extension != ".scene" && extension != ".prefab") continue;
 
 				Json::Value root;
@@ -551,8 +547,14 @@ namespace Funke::GameBuilder {
 				std::error_code ec;
 				std::ifstream in(stampFile, std::ios::binary);
 				const std::string previous = ReadStreamText(in);
-				if (!previous.empty() && previous == stamp
-					&& std::filesystem::exists(workspace / "Funke-Runtime" / "Funke-Runtime.vcxproj", ec)) return true;
+				if (!previous.empty() && previous == stamp) {
+#if defined(FNK_PLATFORM_WINDOWS)
+					if (std::filesystem::is_regular_file(workspace / "Funke-Runtime" / "Funke-Runtime.vcxproj", ec)) return true;
+#else
+					if (std::filesystem::is_regular_file(workspace / "Makefile", ec)
+						&& std::filesystem::is_regular_file(workspace / "Funke-Runtime" / "Makefile", ec)) return true;
+#endif
+				}
 			}
 			const std::string premakePath = ProjectTooling::GetPremakePath();
 			if (premakePath.empty()) {
@@ -566,14 +568,13 @@ namespace Funke::GameBuilder {
 #else
 			command.push_back("gmake");
 #endif
-			const Process::Result generation = Process::Run(command, engineRoot.string(), std::chrono::minutes(2));
+			const Process::Result generation = Process::Run(command, engineRoot, std::chrono::minutes(2));
 			if (!generation.Succeeded()) {
 				FNK_WARN_TAG("Build", "Generating the '{}' runtime variant failed (exit code {}): {}",
 					variant.Id, generation.ExitCode, generation.Output);
 				return false;
 			}
-			std::ofstream(stampFile, std::ios::binary | std::ios::trunc) << stamp;
-			return true;
+			return File::WriteAllText(Path::ToUtf8(stampFile), stamp);
 		}
 
 #if !defined(FNK_PLATFORM_WINDOWS)
@@ -801,8 +802,11 @@ namespace Funke::GameBuilder {
 		// script languages had variants; that still counts as exact.
 		const std::string worldVariant = WorldVariantId(preferredVariant);
 		if (!preferredVariant.empty() && !findVariant(preferredVariant)) {
+			// A 2D SDK player with both languages still fits a C#-only game without text shaping.
+			if (preferredVariant.ends_with("-notextshaping") && !worldVariant.empty())
+				findVariant(worldVariant + "-notextshaping");
 			preferredVariant = worldVariant;
-			if (!preferredVariant.empty()) findVariant(preferredVariant);
+			if (result.Directory.empty() && !preferredVariant.empty()) findVariant(preferredVariant);
 		}
 		if (result.Directory.empty()) {
 			if (requireExactModules && !preferredVariant.empty()) {
@@ -858,7 +862,7 @@ namespace Funke::GameBuilder {
 		std::error_code ec;
 		for (const auto& entry : std::filesystem::directory_iterator(Path::FromUtf8(project.GetBuildProfilesDirectory()),
 				 std::filesystem::directory_options::skip_permission_denied, ec)) {
-			if (!entry.is_regular_file(ec) || ec || entry.path().extension().string() != extension) {
+			if (!entry.is_regular_file(ec) || ec || Path::ToUtf8(entry.path().extension()) != extension) {
 				ec.clear();
 				continue;
 			}
@@ -1039,20 +1043,8 @@ namespace Funke::GameBuilder {
 			}
 			if (from == to) continue;
 			text.replace(hashBegin, hashEnd - hashBegin, to);
-			// Temp + rename: a half-written sidecar would turn into a refused package.
-			std::filesystem::path temp = entry.path();
-			temp += ".tmp";
-			{
-				std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-				out.write(text.data(), static_cast<std::streamsize>(text.size()));
-				if (!out) {
-					outError = "cannot write " + Path::ToUtf8(temp);
-					return -1;
-				}
-			}
-			std::filesystem::rename(temp, entry.path(), ec);
-			if (ec) {
-				outError = "cannot replace " + Path::ToUtf8(entry.path()) + ": " + ec.message();
+			if (!File::WriteAllText(Path::ToUtf8(entry.path()), text)) {
+				outError = "cannot replace " + Path::ToUtf8(entry.path());
 				return -1;
 			}
 			++restamped;
@@ -1120,7 +1112,7 @@ namespace Funke::GameBuilder {
 				const auto destination = contentDirectory / (std::string(folder) + ".fbundle");
 				if (!AssetBundle::Write(root, destination, files, compression, error)) return false;
 				for (const auto& file : files) std::filesystem::remove(root / file);
-				FNK_INFO_TAG("Build", "{}: bundled {} files ({:.1f} MB, compression {})", destination.filename().string(),
+				FNK_INFO_TAG("Build", "{}: bundled {} files ({:.1f} MB, compression {})", Path::ToUtf8(destination.filename()),
 					files.size(), static_cast<double>(std::filesystem::file_size(destination)) / (1024.0 * 1024.0), AssetBundle::CompressionName(compression));
 			}
 			return true;
@@ -1212,7 +1204,7 @@ namespace Funke::GameBuilder {
 			std::filesystem::path NativeScriptArtifact;
 			bool WindowsAot = false;
 			std::filesystem::path ReleaseLlvm;
-			std::string RuntimeExecutableFilename;
+			std::filesystem::path OutputExecutable;
 			std::string OutputExecutableStem;
 			std::filesystem::path ScriptCoreDir;
 
@@ -1256,8 +1248,8 @@ namespace Funke::GameBuilder {
 			{
 				try {
 					if (!std::filesystem::exists(src)) {
-						if (required) FNK_ERROR_TAG("Build", "Required {} not found at {}", name, src.string());
-						else FNK_WARN_TAG("Build", "{} not found at {}", name, src.string());
+						if (required) FNK_ERROR_TAG("Build", "Required {} not found at {}", name, Path::ToUtf8(src));
+						else FNK_WARN_TAG("Build", "{} not found at {}", name, Path::ToUtf8(src));
 						return false;
 					}
 					auto canonical = std::filesystem::canonical(src);
@@ -1293,7 +1285,7 @@ namespace Funke::GameBuilder {
 
 			const BuildOutputSafety::OutputPathValidation outputValidation =
 				BuildOutputSafety::ValidateOutputPath(
-					c.Project->RootDirectory, c.Project->AssetsDirectory, c.Outcome.OutputDirectory);
+					Path::FromUtf8(c.Project->RootDirectory), Path::FromUtf8(c.Project->AssetsDirectory), Path::FromUtf8(c.Outcome.OutputDirectory));
 			if (!outputValidation.IsValid()) {
 				FNK_ERROR_TAG("Build", "Unsafe output directory '{}': {}",
 					c.Outcome.OutputDirectory, BuildOutputSafety::GetErrorMessage(outputValidation.Error));
@@ -1302,7 +1294,7 @@ namespace Funke::GameBuilder {
 			}
 
 			c.FinalOutDir = outputValidation.CanonicalOutput;
-			c.Outcome.OutputDirectory = c.FinalOutDir.string();
+			c.Outcome.OutputDirectory = Path::ToUtf8(c.FinalOutDir);
 			c.Staging.emplace(c.FinalOutDir);
 			std::string stagingError;
 			if (!c.Staging->Prepare(stagingError)) {
@@ -1324,7 +1316,7 @@ namespace Funke::GameBuilder {
 		}
 
 		bool CheckPrerequisites(BuildContext& c) {
-			if (!std::filesystem::exists(c.Project->AssetsDirectory)) {
+			if (!std::filesystem::exists(Path::FromUtf8(c.Project->AssetsDirectory))) {
 				FNK_ERROR_TAG("Build", "Project Assets directory not found at {}", c.Project->AssetsDirectory);
 				c.Fail("Project Assets missing");
 				return false;
@@ -1382,7 +1374,7 @@ namespace Funke::GameBuilder {
 				c.Project->EnsureNativeScriptProjectFiles();
 			}
 			c.AssetInputFingerprint =
-				BuildOutputSafety::CaptureDirectoryFingerprint(c.Project->AssetsDirectory);
+				BuildOutputSafety::CaptureDirectoryFingerprint(Path::FromUtf8(c.Project->AssetsDirectory));
 			if (!c.AssetInputFingerprint.Succeeded()) {
 				FNK_ERROR_TAG("Build", "Failed to snapshot project Assets: {}", c.AssetInputFingerprint.Error);
 				c.Fail("Project asset snapshot failed");
@@ -1393,7 +1385,7 @@ namespace Funke::GameBuilder {
 
 		bool SnapshotProjectFile(BuildContext& c) {
 			try {
-				std::filesystem::copy_file(c.Project->ProjectFilePath, c.ContentDir / "project.json",
+				std::filesystem::copy_file(Path::FromUtf8(c.Project->ProjectFilePath), c.ContentDir / "project.json",
 					std::filesystem::copy_options::overwrite_existing);
 			}
 			catch (const std::exception& error) {
@@ -1438,7 +1430,7 @@ namespace Funke::GameBuilder {
 					usesDefaultIcon = !resolved.empty();
 				}
 				if (!resolved.empty()) {
-					c.AppIconSource = std::filesystem::path(resolved);
+					c.AppIconSource = Path::FromUtf8(resolved);
 					c.AppIcon = ImageProcessing::LoadFile(c.AppIconSource);
 					if (!c.AppIcon) FNK_WARN_TAG("Build", "App icon could not be decoded: {}", resolved);
 				}
@@ -1467,8 +1459,8 @@ namespace Funke::GameBuilder {
 			c.FunkeAssetsSource = Path::ResolveFunkeAssets("");
 			{
 				std::error_code funkeAssetsError;
-				const bool hasProjectCopy = std::filesystem::exists(c.Project->FunkeAssetsDirectory)
-					&& !std::filesystem::is_empty(c.Project->FunkeAssetsDirectory, funkeAssetsError);
+				const bool hasProjectCopy = std::filesystem::exists(Path::FromUtf8(c.Project->FunkeAssetsDirectory))
+					&& !std::filesystem::is_empty(Path::FromUtf8(c.Project->FunkeAssetsDirectory), funkeAssetsError);
 				if (c.FunkeAssetsSource.empty()) {
 					if (hasProjectCopy) c.FunkeAssetsSource = c.Project->FunkeAssetsDirectory;
 				}
@@ -1490,11 +1482,11 @@ namespace Funke::GameBuilder {
 				FNK_WARN_TAG("Build", "Unused-asset stripping disabled, shipping all assets: {}", c.AssetPlan.Error);
 			}
 			c.InitialAssetsCopy = CopyDirIncrementalFiltered(
-				c.Project->AssetsDirectory, c.ContentDir / "Assets",
+				Path::FromUtf8(c.Project->AssetsDirectory), c.ContentDir / "Assets",
 				[&](const std::filesystem::path& rel) {
 					if (BuildOutputSafety::IsNativeScriptInput(rel) || BuildOutputSafety::IsManagedScriptSource(rel)) return false;
 					if (c.AssetPlan.Valid && !c.AssetPlan.KeepsProjectFile(rel)) return false;
-					if (ScriptTypeEqualsIgnoreCase(rel.extension().string(), ".bolt"))
+					if (ScriptTypeEqualsIgnoreCase(Path::ToUtf8(rel.extension()), ".bolt"))
 						c.BoltSources.push_back(Path::ToUtf8(c.ContentDir / "Assets" / rel));
 					return true;
 				});
@@ -1528,7 +1520,7 @@ namespace Funke::GameBuilder {
 				return false;
 			}
 			const BuildOutputSafety::DirectoryFingerprint postCopyFingerprint =
-				BuildOutputSafety::CaptureDirectoryFingerprint(c.Project->AssetsDirectory);
+				BuildOutputSafety::CaptureDirectoryFingerprint(Path::FromUtf8(c.Project->AssetsDirectory));
 			if (!(c.AssetInputFingerprint == postCopyFingerprint)) {
 				const std::string changes = BuildOutputSafety::DescribeDirectoryChanges(c.AssetInputFingerprint, postCopyFingerprint);
 				FNK_ERROR_TAG("Build", "Project Assets changed while the build snapshot was being captured: {}", changes);
@@ -1542,10 +1534,10 @@ namespace Funke::GameBuilder {
 			FNK_INFO_TAG("Build", "Starting build for '{}'...", c.Project->Name);
 			c.Report(0.05f, "Preparing build");
 
-			c.ExeDir = Path::ExecutableDir();
+			c.ExeDir = Path::FromUtf8(Path::ExecutableDir());
 			c.Configuration = FunkeProject::GetBuildConfigurationFor(c.Project->ActiveBuildProfile);
 			c.RuntimeOutputFolder = GetRuntimeOutputFolderName(c.Configuration);
-			c.EngineRoot = FunkeProject::GetEngineRootDir();
+			c.EngineRoot = Path::FromUtf8(FunkeProject::GetEngineRootDir());
 			c.PackageManifests.Reset(FunkePackageInstaller::EnumerateAll(c.Project->RootDirectory));
 			// Off: nothing of the C# runtime is compiled, staged or bundled.
 			c.ManagedScripting = c.Project->HasModule(EngineModules::k_IdCSharp);
@@ -1602,7 +1594,7 @@ namespace Funke::GameBuilder {
 					&& std::filesystem::is_directory(scriptCoreSources)) {
 					c.Report(0.08f, "Building scripting runtime");
 					std::vector<std::string> scriptCoreCommand{
-						"dotnet", "build", scriptCoreProject.string(),
+						"dotnet", "build", Path::ToUtf8(scriptCoreProject),
 						"-c", c.Configuration,
 						"--nologo", "-v", "q", "-nodeReuse:false",
 						"-p:UseSharedCompilation=false"
@@ -1618,7 +1610,7 @@ namespace Funke::GameBuilder {
 					scriptCoreCommand.push_back("-p:PlatformTarget=AnyCPU");
 #endif
 #endif
-					const Process::Result scriptCoreBuild = Process::Run(scriptCoreCommand, c.EngineRoot.string(), std::chrono::minutes(5));
+					const Process::Result scriptCoreBuild = Process::Run(scriptCoreCommand, c.EngineRoot, std::chrono::minutes(5));
 					if (!scriptCoreBuild.Succeeded()) {
 						FNK_ERROR_TAG("Build", "Funke-ScriptCore build failed (exit code {}).",
 							scriptCoreBuild.ExitCode);
@@ -1663,19 +1655,19 @@ namespace Funke::GameBuilder {
 
 					const std::string targetName = "Pkg." + manifest->Name;
 					const std::filesystem::path sourceDirectory =
-						FunkeProject::GetProjectPackageOutputDirectory(
-							c.Project->RootDirectory, targetName, c.Configuration);
+						Path::FromUtf8(FunkeProject::GetProjectPackageOutputDirectory(
+							c.Project->RootDirectory, targetName, c.Configuration));
 					const std::filesystem::path assemblyPath = sourceDirectory / (targetName + ".dll");
 					std::error_code assemblyError;
 					if (!std::filesystem::is_regular_file(assemblyPath, assemblyError) || assemblyError) {
 						FNK_ERROR_TAG("Build", "Managed project package artifact is missing: {}",
-							assemblyPath.string());
+							Path::ToUtf8(assemblyPath));
 						c.Fail("Project package artifact missing");
 						return false;
 					}
 
 					const std::filesystem::path destinationDirectory =
-						std::filesystem::path(manifest->PackageDir) / "Bin" / GetPackageBinaryFolderName();
+						Path::FromUtf8(manifest->PackageDir) / "Bin" / GetPackageBinaryFolderName();
 					// The folder is shared by all configurations, so a newer file there may come from another one.
 					const DirectoryCopyResult packageCopy =
 						CopyDirIncremental(sourceDirectory, destinationDirectory, true);
@@ -1686,13 +1678,16 @@ namespace Funke::GameBuilder {
 						return false;
 					}
 				}
-				FunkePackageInstaller::RegeneratePackageReferences(*c.Project);
+				if (!FunkePackageInstaller::RegeneratePackageReferences(*c.Project)) {
+					c.Fail("Could not update package references");
+					return false;
+				}
 			}
 			return true;
 		}
 
 		bool CompileCSharpScripts(BuildContext& c) {
-			c.HasManagedProject = c.ManagedScripting && std::filesystem::exists(c.Project->CsprojPath);
+			c.HasManagedProject = c.ManagedScripting && std::filesystem::exists(Path::FromUtf8(c.Project->CsprojPath));
 			if (c.ManagedScripting && !c.HasManagedPackages && !c.Project->HasScriptSources(".cs")) {
 				FNK_WARN_TAG("Build", "{} is enabled, but the project has no C# scripts and no package with a C# layer. "
 					"Disable it (Package Manager > Engine Modules) to leave the .NET runtime out of the export.", EngineModules::k_IdCSharp);
@@ -1873,7 +1868,7 @@ namespace Funke::GameBuilder {
 					}
 					c.RuntimeOutputDirectory = developmentRuntimeDirectory;
 					FNK_INFO_TAG("Build", "Runtime ({}) ready; staging from {}", c.Configuration,
-						c.RuntimeOutputDirectory.string());
+						Path::ToUtf8(c.RuntimeOutputDirectory));
 				}
 #else
 				const std::filesystem::path runtimeWorkspace = c.Variant
@@ -1892,7 +1887,7 @@ namespace Funke::GameBuilder {
 					}
 					c.RuntimeOutputDirectory = developmentRuntimeDirectory;
 					FNK_INFO_TAG("Build", "Runtime ({}) ready; staging from {}", c.Configuration,
-						c.RuntimeOutputDirectory.string());
+						Path::ToUtf8(c.RuntimeOutputDirectory));
 				}
 #endif
 				if (c.RuntimeOutputDirectory.empty()) {
@@ -1931,7 +1926,7 @@ namespace Funke::GameBuilder {
 						return false;
 					}
 					FNK_INFO_TAG("Build", "Using prebuilt runtime artifacts from {}",
-						c.RuntimeOutputDirectory.string());
+						Path::ToUtf8(c.RuntimeOutputDirectory));
 				}
 			}
 			return true;
@@ -2036,7 +2031,6 @@ namespace Funke::GameBuilder {
 #endif
 			}
 
-			c.RuntimeExecutableFilename = GetRuntimeExecutableFilename();
 			c.OutputExecutableStem = c.Project->ExecutableName.empty()
 				? c.Project->Name : c.Project->ExecutableName;
 			if (!BuildOutputSafety::IsSafePathSegment(c.OutputExecutableStem)) {
@@ -2045,15 +2039,15 @@ namespace Funke::GameBuilder {
 				return false;
 			}
 			if (!c.PlatformPackageBuild) {
-			c.Outcome.ExecutablePath = (c.FinalOutDir /
-				(c.OutputExecutableStem + std::filesystem::path(c.RuntimeExecutableFilename).extension().string())).string();
-			if (!c.CopyRequired(c.RuntimeOutputDirectory / c.RuntimeExecutableFilename,
-				c.OutDir / (c.OutputExecutableStem + std::filesystem::path(c.RuntimeExecutableFilename).extension().string()),
-				"runtime executable")) return false;
+			const auto runtime = Path::FromUtf8(GetRuntimeExecutableFilename());
+			c.OutputExecutable = Path::FromUtf8(c.OutputExecutableStem);
+			c.OutputExecutable += runtime.extension();
+			c.Outcome.ExecutablePath = Path::ToUtf8(c.FinalOutDir / c.OutputExecutable);
+			if (!c.CopyRequired(c.RuntimeOutputDirectory / runtime, c.OutDir / c.OutputExecutable, "runtime executable")) return false;
 #if !defined(FNK_PLATFORM_WINDOWS)
 			{
 				std::error_code permissionError;
-				std::filesystem::permissions(c.OutDir / c.OutputExecutableStem,
+				std::filesystem::permissions(c.OutDir / c.OutputExecutable,
 					std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec,
 					std::filesystem::perm_options::add, permissionError);
 			}
@@ -2222,16 +2216,16 @@ namespace Funke::GameBuilder {
 			// calls from this build worker thread; a stale/absent manifest self-heals on first launch.
 			{
 				const std::filesystem::path manifestSrc =
-					std::filesystem::path(c.Project->AssetsDirectory).parent_path() / ".funke" / "asset-registry.cache";
+					Path::FromUtf8(c.Project->AssetsDirectory).parent_path() / ".funke" / "asset-registry.cache";
 				if (std::filesystem::exists(manifestSrc)) {
 					try {
 						const std::filesystem::path manifestDest = c.ContentDir / ".funke" / "asset-registry.cache";
 						std::filesystem::create_directories(manifestDest.parent_path());
 						std::ifstream manifestIn(manifestSrc, std::ios::binary);
 						const std::string manifest = ReadStreamText(manifestIn);
-						std::ofstream manifestOut(manifestDest, std::ios::binary | std::ios::trunc);
-						manifestOut << BuildAssetPruning::FilterRegistryManifest(manifest, c.AssetPlan);
-						if (!manifestIn.is_open() || !manifestOut) throw std::runtime_error("could not copy the manifest");
+						if (!manifestIn.is_open() || manifestIn.bad() ||
+							!File::WriteAllText(Path::ToUtf8(manifestDest), BuildAssetPruning::FilterRegistryManifest(manifest, c.AssetPlan)))
+							throw std::runtime_error("could not copy the manifest");
 						FNK_INFO_TAG("Build", "Shipped asset-registry manifest");
 					}
 					catch (const std::exception& e) {
@@ -2239,7 +2233,7 @@ namespace Funke::GameBuilder {
 					}
 				}
 				else {
-					FNK_WARN_TAG("Build", "Asset-registry manifest not found at {}; runtime cold-scans on first launch", manifestSrc.string());
+					FNK_WARN_TAG("Build", "Asset-registry manifest not found at {}; runtime cold-scans on first launch", Path::ToUtf8(manifestSrc));
 				}
 			}
 			return true;
@@ -2247,11 +2241,11 @@ namespace Funke::GameBuilder {
 
 		bool StageFunkeAssets(BuildContext& c) {
 			{
-				if (!c.FunkeAssetsSource.empty() && std::filesystem::exists(c.FunkeAssetsSource)) {
+				if (!c.FunkeAssetsSource.empty() && std::filesystem::exists(Path::FromUtf8(c.FunkeAssetsSource))) {
 					const auto shipsBuiltIn = [&](const std::filesystem::path& rel) {
 						return c.AssetPlan.KeepsBuiltInFile(rel);
 					};
-					const FilteredCopyResult funkeAssetsCopy = CopyDirIncrementalFiltered(c.FunkeAssetsSource, c.ContentDir / "FunkeAssets", shipsBuiltIn);
+					const FilteredCopyResult funkeAssetsCopy = CopyDirIncrementalFiltered(Path::FromUtf8(c.FunkeAssetsSource), c.ContentDir / "FunkeAssets", shipsBuiltIn);
 					if (!funkeAssetsCopy.Succeeded()) {
 						FNK_ERROR_TAG("Build", "Failed to copy FunkeAssets: {}", funkeAssetsCopy.Error);
 						c.Fail("FunkeAssets staging failed");
@@ -2263,7 +2257,7 @@ namespace Funke::GameBuilder {
 					// A project file replaces the engine's only when it is newer (edited). Compared with the engine's own file:
 					// outside Windows the staged copy carries the time of this build and would always win.
 					if (!c.FunkeAssetsOverrides.empty()) {
-						const FilteredCopyResult overrideCopy = CopyDirIncrementalFiltered(c.FunkeAssetsOverrides, c.ContentDir / "FunkeAssets",
+						const FilteredCopyResult overrideCopy = CopyDirIncrementalFiltered(Path::FromUtf8(c.FunkeAssetsOverrides), c.ContentDir / "FunkeAssets",
 							[&](const std::filesystem::path& rel) {
 								return shipsBuiltIn(rel) && NeedsCopy(Path::FromUtf8(c.FunkeAssetsOverrides) / rel, Path::FromUtf8(c.FunkeAssetsSource) / rel);
 							}, true);
@@ -2286,12 +2280,10 @@ namespace Funke::GameBuilder {
 
 		bool StageUserAssemblies(BuildContext& c) {
 			if (c.HasManagedProject) {
-				auto userBinDir = std::filesystem::path(
-					c.Project->GetUserAssemblyOutputPath(c.Configuration)).parent_path();
-				const std::filesystem::path userAssemblyPath =
-					c.Project->GetUserAssemblyOutputPath(c.Configuration);
+				const auto userAssemblyPath = Path::FromUtf8(c.Project->GetUserAssemblyOutputPath(c.Configuration));
+				const auto userBinDir = userAssemblyPath.parent_path();
 				if (!std::filesystem::exists(userAssemblyPath)) {
-					FNK_ERROR_TAG("Build", "Compiled user assembly not found at {}", userAssemblyPath.string());
+					FNK_ERROR_TAG("Build", "Compiled user assembly not found at {}", Path::ToUtf8(userAssemblyPath));
 					c.Fail("User assembly missing");
 					return false;
 				}
@@ -2302,7 +2294,7 @@ namespace Funke::GameBuilder {
 						if (!entry.is_regular_file()) continue;
 						if (BuildOutputSafety::ShouldStageUserAssemblyArtifact(entry.path(), c.Configuration == "Debug")) {
 							if (!c.CopyRequired(entry.path(), destBinDir / entry.path().filename(),
-								entry.path().filename().string())) return false;
+								Path::ToUtf8(entry.path().filename()))) return false;
 							copied++;
 						}
 					}
@@ -2349,17 +2341,28 @@ namespace Funke::GameBuilder {
 		// Runs after the game and package assemblies are staged: they are what the framework is trimmed for.
 		bool TrimBundledDotNetRuntime(BuildContext& c) {
 			if (!c.ManagedScripting || c.PlatformPackageBuild || !c.Input.BundleDotNetRuntime || !c.Input.TrimDotNetRuntime) return true;
-			if (!std::filesystem::is_directory(c.ContentDir / "dotnet")) return true;
 			c.Report(0.85f, "Trimming .NET runtime");
 			DotNetRuntimeBundle::TrimOptions options;
 			options.KeepDiagnostics = c.Configuration == "Debug";
 			DotNetRuntimeBundle::TrimResult trim;
 			std::string error;
 			const std::filesystem::path workDirectory = Path::FromUtf8(c.Project->RootDirectory) / ".funke" / "build" / "dotnet-trim";
-			if (!DotNetRuntimeBundle::TrimFramework(c.ContentDir, c.ContentDir / "dotnet", workDirectory, options, trim, error)) {
+			const bool trimmed = DotNetRuntimeBundle::TrimFramework(c.ContentDir, c.ContentDir / "dotnet", workDirectory, options, trim, error);
+			c.Outcome.FrameworkBytesBefore = trim.BytesBefore;
+			c.Outcome.FrameworkBytesAfter = trim.BytesAfter;
+			if (!trimmed) {
+				c.Outcome.DotNetTrimError = error;
+				if (c.Configuration == "Dist") {
+					c.Outcome.DotNetTrimStatus = "failed";
+					FNK_ERROR_TAG("Build", "Release requires the requested .NET trim: {}", error);
+					c.Fail(".NET trimming failed. Check the SDK and runtime pack or disable Trim .NET Runtime in the build profile. " + error);
+					return false;
+				}
+				c.Outcome.DotNetTrimStatus = "fullFallback";
 				FNK_WARN_TAG("Build", "Shipping the full .NET runtime; trimming it failed: {}", error);
 				return true;
 			}
+			c.Outcome.DotNetTrimStatus = "trimmed";
 			FNK_INFO_TAG("Build", "Trimmed the .NET runtime for {} assemblies{}: {:.1f} MB -> {:.1f} MB", trim.RootAssemblies,
 				trim.FromCache ? " (cached)" : "", trim.BytesBefore / 1048576.0, trim.BytesAfter / 1048576.0);
 			return true;
@@ -2400,7 +2403,7 @@ namespace Funke::GameBuilder {
 							c.RuntimeOutputDirectory.parent_path() / nativeFolderName);
 					}
 					candidateDirectories.emplace_back(
-						std::filesystem::path(manifest->PackageDir) / "Bin" / GetPackageBinaryFolderName());
+						Path::FromUtf8(manifest->PackageDir) / "Bin" / GetPackageBinaryFolderName());
 					const std::filesystem::path sourceDirectory =
 						BuildOutputSafety::FindFirstCompleteArtifactDirectory(
 							candidateDirectories, { nativeFileName, nativeAbiFileName });
@@ -2424,7 +2427,7 @@ namespace Funke::GameBuilder {
 #if defined(FNK_PLATFORM_WINDOWS)
 					const std::filesystem::path pdbSrc = sourceDirectory / (nativeFolderName + ".pdb");
 					if (std::filesystem::exists(pdbSrc)) {
-						c.Copy(pdbSrc, dst.parent_path() / pdbSrc.filename(), pdbSrc.filename().string(), false);
+						c.Copy(pdbSrc, dst.parent_path() / pdbSrc.filename(), Path::ToUtf8(pdbSrc.filename()), false);
 					}
 #endif
 				}
@@ -2438,14 +2441,13 @@ namespace Funke::GameBuilder {
 		bool EmbedWindowsIcon([[maybe_unused]] BuildContext& c) {
 #ifdef FNK_PLATFORM_WINDOWS
 			if (!c.PlatformPackageBuild && c.AppIcon) {
-				std::string iconExtLower = c.AppIconSource.extension().string();
+				std::string iconExtLower = Path::ToUtf8(c.AppIconSource.extension());
 				std::transform(iconExtLower.begin(), iconExtLower.end(),
 					iconExtLower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-				const std::filesystem::path embedTargetExe = c.OutDir
-					/ (c.OutputExecutableStem + std::filesystem::path(c.RuntimeExecutableFilename).extension().string());
+				const std::filesystem::path embedTargetExe = c.OutDir / c.OutputExecutable;
 				if (!std::filesystem::exists(embedTargetExe)) {
 					FNK_WARN_TAG("Build", "Cannot embed icon — built executable not found at {}",
-						embedTargetExe.string());
+						Path::ToUtf8(embedTargetExe));
 				}
 				else {
 					std::vector<std::uint8_t> icoBytes;
@@ -2459,13 +2461,13 @@ namespace Funke::GameBuilder {
 					}
 					if (!buildErr.empty()) {
 						FNK_WARN_TAG("Build", "Failed to prepare icon ({}): {}",
-							c.AppIconSource.filename().string(), buildErr);
+							Path::ToUtf8(c.AppIconSource.filename()), buildErr);
 					}
 					else {
 						const std::string err = WindowsExecutableIcon::EmbedIconIntoExecutable(
-							embedTargetExe.string(), icoBytes);
+							Path::ToUtf8(embedTargetExe), icoBytes);
 						if (err.empty()) {
-							FNK_INFO_TAG("Build", "Embedded icon: {}", c.AppIconSource.filename().string());
+							FNK_INFO_TAG("Build", "Embedded icon: {}", Path::ToUtf8(c.AppIconSource.filename()));
 						}
 						else {
 							FNK_WARN_TAG("Build", "Failed to embed icon: {}", err);
@@ -2504,7 +2506,7 @@ namespace Funke::GameBuilder {
 #endif
 
 			const BuildOutputSafety::DirectoryFingerprint finalAssetFingerprint =
-				BuildOutputSafety::CaptureDirectoryFingerprint(c.Project->AssetsDirectory);
+				BuildOutputSafety::CaptureDirectoryFingerprint(Path::FromUtf8(c.Project->AssetsDirectory));
 			if (!(c.AssetInputFingerprint == finalAssetFingerprint)) {
 				const std::string changes = BuildOutputSafety::DescribeDirectoryChanges(c.AssetInputFingerprint, finalAssetFingerprint);
 				FNK_ERROR_TAG("Build", "Project Assets changed during the build; discarding mixed-version output: {}", changes);

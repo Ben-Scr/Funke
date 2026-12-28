@@ -181,6 +181,14 @@ workspace "Funke"
         -- already sets it locally; this is harmless there).
         pic "On"
 
+    -- Run before package ABI hashes and runtime copies. Debug builds keep their symbols inline.
+    filter { "system:linux", "configurations:Release or Dist", "kind:SharedLib or ConsoleApp or WindowedApp" }
+        linkoptions { "-Wl,--build-id=sha1" }
+        postbuildcommands {
+            FunkePython() .. ' "' .. path.join(ROOT_DIR, "scripts/split_linux_symbols.py") ..
+                '" "%{cfg.buildtarget.abspath}" "' .. path.join(ROOT_DIR, "bin/PrivateSymbols/Linux") .. '"'
+        }
+
     filter {}
 
 newoption

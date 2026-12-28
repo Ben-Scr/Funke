@@ -230,6 +230,13 @@ namespace {
 			ValidatePublishedAssets();
 			for (uint64_t request : m_Requests) AssetLoader::Release(request);
 			m_Bindings.Asset_CancelLoads(m_TypedRequests.data(), static_cast<int>(m_TypedRequests.size()), 1);
+			const auto texture = TextureManager::GetTextureHandle(m_Files.TexturePath, Filter::Point, Wrap::Mirror, Wrap::Repeat);
+			AssetLoader::RetainAsset(m_Files.Ids[0]);
+			TextureManager::PurgeUnreferenced();
+			CHECK(TextureManager::IsValid(texture));
+			AssetLoader::ReleaseAsset(m_Files.Ids[0]);
+			TextureManager::PurgeUnreferenced();
+			CHECK_FALSE(TextureManager::IsValid(texture));
 			Application::Quit();
 		}
 

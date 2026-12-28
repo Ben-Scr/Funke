@@ -45,6 +45,20 @@ public class FieldCheckTests
     }
 
     [Theory]
+    [InlineData("0,0,0,0,0,1e99;1,1,0,0,0,0", 0)]
+    [InlineData("1,1,0,0,0,0;0,0,0,0,0,0", 1)]
+    [InlineData("0,0,0,0,0,0;0,1,0,0,0,0", 1)]
+    [InlineData("0,0,0,0,0,0;1,NaN,0,0,0,0", 1)]
+    public void InvalidGraphFallsBackAsAWhole(string text, int key)
+    {
+        Assert.Contains(Check("Curve", text), issue => issue.Kind == "error" && issue.Text.Contains($"key {key}"));
+        Assert.Equal(new Graph().Evaluate(0.5f), Graph.Deserialize(text).Evaluate(0.5f));
+        const string good = "0,3,0,0,0,0;1,3,0,0,0,0";
+        Assert.Empty(Check("Curve", good));
+        Assert.Equal(3f, Graph.Deserialize(good).Evaluate(0.5f));
+    }
+
+    [Theory]
     [InlineData("Step", "np.float64(1.999558)")]
     [InlineData("Step", "1,25")]
     [InlineData("Step", "abc")]

@@ -59,13 +59,25 @@ namespace Funke {
 			Show(assets / path.filename(), "Save " + m_TypeName + " inside the Assets folder");
 			return std::nullopt;
 		}
+		std::error_code ec;
+		auto meta = path;
+		meta += ".meta";
+		if (!fs::exists(path, ec) && fs::exists(meta, ec)) {
+			Show(path, "Choose another name. Asset metadata already exists.");
+			return std::nullopt;
+		}
 		return path;
 	}
 
 	fs::path AssetSaveDialog::UniquePath(const fs::path& folder, const std::string& stem, const std::string& extension) {
 		std::error_code ec;
 		fs::path path = folder / Path::FromUtf8(stem + extension);
-		for (int i = 1; fs::exists(path, ec); ++i) path = folder / Path::FromUtf8(stem + " " + std::to_string(i) + extension);
+		for (int i = 1; ; ++i) {
+			auto meta = path;
+			meta += ".meta";
+			if (!fs::exists(path, ec) && !fs::is_regular_file(meta, ec)) break;
+			path = folder / Path::FromUtf8(stem + " " + std::to_string(i) + extension);
+		}
 		return path;
 	}
 

@@ -311,7 +311,7 @@ class MacInstallerTests(unittest.TestCase):
                                      ("v2026.1.0-beta.1", [], False),
                                      ("v2026.1.0-beta.1", ["--require-signing"], True)):
             with self.subTest(tag=tag, extra=extra):
-                with patch.dict(os.environ, {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": tag}), \
+                with patch("os.environ", {**os.environ, "GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": tag}), \
                         patch.object(mac.sys, "argv", ["BuildMacInstaller.py", "--bundle", str(self.bundle), *extra]), \
                         patch.object(mac, "build", return_value=self.root / "Funke.dmg") as build, \
                         patch("sys.stdout", new_callable=io.StringIO):
@@ -321,7 +321,7 @@ class MacInstallerTests(unittest.TestCase):
     def test_preview_tag_still_requires_clean_identity(self):
         args = argparse.Namespace(require_signing=False, signing_identity=None, notary_keychain_profile=None,
                                   bundle=self.bundle, output_dir=self.root / "output")
-        with patch.dict(os.environ, {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v2026.1.0-beta.1"}), \
+        with patch("os.environ", {**os.environ, "GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v2026.1.0-beta.1"}), \
                 patch.object(mac.platform, "system", return_value="Darwin"), \
                 patch.object(mac, "read_identity", side_effect=ValueError("dirty preview")) as identity:
             with self.assertRaisesRegex(ValueError, "dirty preview"):
@@ -350,7 +350,7 @@ class MacInstallerTests(unittest.TestCase):
         self.assertNotIn("SECRET_VALUE", str(raised.exception))
 
     def test_partial_signing_configuration_is_fatal(self):
-        with patch.dict(os.environ, {"MACOS_SIGNING_IDENTITY": "Developer ID Application: Example"}, clear=True):
+        with patch("os.environ", {"MACOS_SIGNING_IDENTITY": "Developer ID Application: Example"}):
             with self.assertRaisesRegex(ValueError, "requires all"):
                 signing.prepare(False)
 
@@ -360,16 +360,16 @@ class MacInstallerTests(unittest.TestCase):
                   "APPLE_API_KEY_P8_BASE64": "cDg=", "APPLE_API_KEY_ID": "KEY", "APPLE_API_ISSUER_ID": "ISSUER",
                   "GITHUB_ENV": str(self.root / "github-env")}
         values.update(overrides)
-        return patch.dict(os.environ, {name: value for name, value in values.items() if value is not None}, clear=True)
+        return patch("os.environ", {name: value for name, value in values.items() if value is not None})
 
     def test_required_signing_without_any_secret_is_blocked(self):
-        with patch.dict(os.environ, {}, clear=True), patch.object(signing, "run") as run, \
+        with patch("os.environ", {}), patch.object(signing, "run") as run, \
                 self.assertRaisesRegex(ValueError, "requires all"):
             signing.prepare(True)
         run.assert_not_called()
 
     def test_unrequired_signing_without_secrets_is_a_labelled_test_build(self):
-        with patch.dict(os.environ, {}, clear=True), patch.object(signing, "run") as run, \
+        with patch("os.environ", {}), patch.object(signing, "run") as run, \
                 patch("sys.stdout", new_callable=io.StringIO) as output:
             signing.prepare(False)
         run.assert_not_called()
@@ -461,7 +461,7 @@ class MacInstallerTests(unittest.TestCase):
         inherited = {"HOME": "/previous/home", "FUNKE_ENGINE_ROOT": "/checkout", "FUNKE_USER_DATA_ROOT": "/old/data",
                      "DOTNET_ROOT": "/wrong/sdk", "NUGET_PLUGIN_PATHS": "/old/plugins", "MSBuildSDKsPath": "/old/sdks",
                      "DYLD_LIBRARY_PATH": "/checkout/bin", "LD_PRELOAD": "/inject", "PATH": "/checkout/tools"}
-        with patch.dict(os.environ, inherited, clear=True), patch.object(smoke.shutil, "which", return_value=str(dotnet)):
+        with patch("os.environ", inherited), patch.object(smoke.shutil, "which", return_value=str(dotnet)):
             environment = smoke.isolated_environment(self.root)
         self.assertEqual(environment["DOTNET_ROOT"], str(dotnet.parent))
         self.assertTrue(Path(environment["HOME"]).is_relative_to(self.root))

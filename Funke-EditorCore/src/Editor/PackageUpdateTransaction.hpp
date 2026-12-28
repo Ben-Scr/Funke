@@ -24,7 +24,7 @@ namespace Funke {
 		PackageUpdateTransaction& operator=(const PackageUpdateTransaction&) = delete;
 
 		// Records the bytes (or absence) of a file so Rollback can put it back exactly.
-		void CaptureFile(const std::filesystem::path& path);
+		bool CaptureFile(const std::filesystem::path& path);
 		// MSBuild may copy cached and reference assemblies back into bin after a rollback.
 		bool CaptureBuildOutput(const std::filesystem::path& output, std::uintmax_t maxBytesPerDirectory);
 		// Records every file under a build output folder; Rollback deletes files that appeared and restores changed ones.

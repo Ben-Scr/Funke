@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <algorithm>
+#include <type_traits>
 
 namespace Funke {
     template<typename T>
@@ -50,6 +51,7 @@ namespace Funke {
 
     template<typename T>
     inline T Lerp(T a, T b, T t) {
+        if constexpr (std::is_floating_point_v<T>) return std::lerp(a, b, t);
         return a + t * (b - a);
     }
 

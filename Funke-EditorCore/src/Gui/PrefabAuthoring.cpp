@@ -1,4 +1,5 @@
 #include <pch.hpp>
+#include "Serialization/JsonId.hpp"
 #include "Gui/PrefabInspector.hpp"
 #include "Bridge/EditorSceneEdit.hpp"
 #include "Gui/PrefabVariantState.hpp"
@@ -48,9 +49,9 @@ namespace Funke {
 		uint64_t VariantBaseGuid(const Json::Value& source) {
 			const auto* reference = source.FindMember("PrefabRef");
 			if (!reference) return 0;
-			if (!reference->IsString()) return reference->AsUInt64Or(0);
+			if (auto id = Json::ReadId(*reference)) return *id;
 			const std::string value = reference->AsStringOr();
-			try { size_t used = 0; const auto guid = std::stoull(value, &used); if (used == value.size()) return guid; } catch (...) {}
+			if (value.find_first_not_of("0123456789") == std::string::npos) return 0;
 			return AssetRegistry::GetOrCreateAssetUUID(value);
 		}
 

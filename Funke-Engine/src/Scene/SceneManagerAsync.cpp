@@ -24,6 +24,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+#endif
 
 namespace Funke {
 	using SceneManagerDetail::ScopeExit;
@@ -31,36 +34,125 @@ namespace Funke {
 	namespace {
 		uint64_t g_NextSceneLoadId = 1;
 
-		// File and prefab preparation: a worker where threads exist; otherwise deferred to the next pump on the
-		// main thread (browser builds), so loading stays cooperative instead of failing.
-		constexpr std::launch k_PreparationLaunch = FNK_PLATFORM_HAS_THREADS ? std::launch::async : std::launch::deferred;
+		constexpr bool k_UsePreparationWorker = FNK_PLATFORM_HAS_THREADS;
 
-		void CollectSceneAssetReferences(const Json::Value& value, std::vector<uint64_t>& references, bool assetField = false) {
-			if (value.IsObject()) {
-				for (const auto& [key, child] : value.GetObject()) {
-					if (key == "uuid" || key == "sceneId" || key == "parentUuid" || key == "RuntimeID"
-						|| key == "SceneGUID" || key == "SourceEntityId") continue;
-					const bool reference = key.find("Asset") != std::string::npos || key.find("asset") != std::string::npos
-						|| key.find("Guid") != std::string::npos || key.find("GUID") != std::string::npos
-						|| key == "customMesh" || key == "farMesh" || key == "particleMesh"
-						|| key == "customEffects" || key == "material" || key == "texture" || key == "shader" || key == "clip";
-					CollectSceneAssetReferences(child, references, reference);
+		// Dropping the whole tree can take several frames' worth of time. Only
+		// discard source data before staging, when no entity uses it for rollback.
+		bool DiscardSceneBatch(Json::Value& root, size_t& remaining) {
+			if (root.IsArray()) {
+				auto& items = root.GetArray();
+				while (!items.empty()) {
+					if (!DiscardSceneBatch(items.back(), remaining) || !remaining) return false;
+					items.pop_back();
+					--remaining;
 				}
 			}
-			else if (value.IsArray()) {
-				for (const auto& child : value.GetArray()) CollectSceneAssetReferences(child, references, assetField);
+			else if (root.IsObject()) {
+				auto& members = root.GetObject();
+				while (!members.empty()) {
+					if (!DiscardSceneBatch(members.back().second, remaining) || !remaining) return false;
+					members.pop_back();
+					--remaining;
+				}
+			}
+			return true;
+		}
+
+		bool DiscardSceneBatch(Json::Value& root) {
+			size_t remaining = 4096;
+			return DiscardSceneBatch(root, remaining);
+		}
+
+		bool IsIdentityField(const std::string& key) {
+			return key == "uuid" || key == "sceneId" || key == "parentUuid" || key == "RuntimeID"
+				|| key == "SceneGUID" || key == "SourceEntityId";
+		}
+
+		bool IsAssetField(const std::string& key) {
+			return key.find("Asset") != std::string::npos || key.find("asset") != std::string::npos
+				|| key.find("Guid") != std::string::npos || key.find("GUID") != std::string::npos
+				|| key == "customMesh" || key == "farMesh" || key == "particleMesh"
+				|| key == "customEffects" || key == "material" || key == "texture" || key == "shader" || key == "clip";
+		}
+
+		struct ReferenceBatch {
+			std::vector<size_t>& Path;
+			size_t Remaining = 4096;
+		};
+
+		bool CollectSceneAssetReferences(const Json::Value& value, std::vector<uint64_t>& references,
+			bool assetField = false, ReferenceBatch* batch = nullptr) {
+			if (value.IsObject() || value.IsArray()) {
+				// Save indices while unwinding so the root index is on top at resume.
+				size_t index = 0;
+				if (batch && !batch->Path.empty()) {
+					index = batch->Path.back();
+					batch->Path.pop_back();
+				}
+				const auto* members = value.IsObject() ? &value.GetObject() : nullptr;
+				const auto* items = value.IsArray() ? &value.GetArray() : nullptr;
+				const auto count = members ? members->size() : items->size();
+				for (; index < count; ++index) {
+					if (batch) {
+						if (!batch->Remaining) break;
+						--batch->Remaining;
+					}
+					if (members) {
+						const auto& [key, child] = (*members)[index];
+						if (!IsIdentityField(key) && !CollectSceneAssetReferences(child, references, IsAssetField(key), batch)) break;
+					}
+					else if (!CollectSceneAssetReferences((*items)[index], references, assetField, batch)) break;
+				}
+				if (batch && index < count) {
+					batch->Path.push_back(index);
+					return false;
+				}
 			}
 			else if (assetField) {
 				uint64_t id = 0;
 				if (value.IsString()) {
 					const std::string text = value.AsStringOr();
 					const auto result = std::from_chars(text.data(), text.data() + text.size(), id);
-					if (result.ec != std::errc{} || result.ptr != text.data() + text.size()) return;
+					if (result.ec != std::errc{} || result.ptr != text.data() + text.size()) return true;
 				}
 				else if (value.IsNumber() && value.GetNumberKind() != Json::Value::NumberKind::Double) id = value.AsUInt64Or(0);
 				if (id != 0) references.push_back(id);
 			}
+			return true;
 		}
+	}
+
+	Json::IncrementalObjectReader::Result SceneManager::AsyncSceneLoad::FilePreparation::Advance(
+		const std::string& path, PreparedFiles& files) {
+		using Result = Json::IncrementalObjectReader::Result;
+		if (!Parsed) {
+			const auto result = PrefabId ? Source.ReadPrefabBatch(PrefabId, path, PrefabRoot, files.Error)
+				: Source.ReadBatch(path, files.Error);
+			if (PrefabId && result == Result::Failed) {
+				if (!files.Error.empty()) FNK_CORE_WARN_TAG("SceneSerializer", "Failed to parse prefab {}: {}", path, files.Error);
+				files.Error = "Failed to prepare prefab: " + path;
+			}
+			if (result != Result::Complete) return result;
+			Parsed = true;
+			// A later JSON key may replace an earlier array. Discover references
+			// only after the root is final and the schema has been checked.
+			return Result::Pending;
+		}
+
+		const auto& root = PrefabRoot ? *PrefabRoot : Source.Reader->Root;
+		ReferenceBatch batch{ ReferencePath };
+		return CollectSceneAssetReferences(root, files.References, false, &batch) ? Result::Complete : Result::Pending;
+	}
+
+	bool SceneManager::AsyncSceneLoad::DiscardBatch() {
+		if (CurrentFile) {
+			auto& reader = CurrentFile->Source.Reader;
+			if (reader && (!DiscardSceneBatch(reader->PendingMember()) || !DiscardSceneBatch(reader->Root))) return false;
+			CurrentFile.reset();
+		}
+		auto& roots = Prepared.Roots;
+		if (!roots.empty() && DiscardSceneBatch(roots.back())) roots.pop_back();
+		return roots.empty();
 	}
 
 	uint64_t SceneManager::LoadSceneAsync(const std::string& name, bool additive, SceneLoadCompletion completion) {
@@ -154,6 +246,16 @@ namespace Funke {
 	}
 
 	void SceneManager::PumpAsyncSceneLoads() {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+		if (!m_ShuttingDown && !m_LoadInProgress && !m_ReleaseDepth && AssetLoader::BeginWebPackTrim()) {
+			const auto keep = [](const std::string& name) {
+				EM_ASM({ Module['funkeKeepScene'](UTF8ToString($0)); }, name.c_str());
+			};
+			for (const auto& scene : m_LoadedScenes) keep(scene->GetName());
+			for (const auto& operation : m_AsyncSceneLoads) keep(operation->Name);
+			EM_ASM({ Module['funkeEndPackTrim'](); });
+		}
+#endif
 		if (m_StartupQueueReady && !m_ShuttingDown && !m_LoadInProgress && m_ReleaseDepth == 0) {
 			m_StartupQueueReady = false;
 			const std::string retry = std::exchange(m_StartupRetryName, {});
@@ -186,18 +288,65 @@ namespace Funke {
 			}
 		};
 		// Keep an in-flight future alive until ready; its destructor would otherwise block this frame.
-		// Without threads the work is deferred: it runs on this thread at Worker.get() below, one step per pump.
 		if (operation->Worker.valid()) {
 			const auto state = operation->Worker.wait_for(std::chrono::seconds(0));
-			if (state != std::future_status::ready && (FNK_PLATFORM_HAS_THREADS || state != std::future_status::deferred)) return;
+			if (state != std::future_status::ready) return;
 		}
+		const auto deadline = std::chrono::steady_clock::now()
+			+ std::chrono::duration<double, std::milli>(m_AsyncSceneLoadBudgetMs);
+		const auto discardPreparation = [&] {
+			if constexpr (!k_UsePreparationWorker) {
+				if (operation->StagedScene) return true;
+				while (!operation->DiscardBatch()) {
+					if (std::chrono::steady_clock::now() >= deadline) return false;
+				}
+			}
+			return true;
+		};
 		if (operation->Cancelled) {
-			complete({ SceneLoadStatus::Cancelled, {}, "Scene loading was cancelled" });
+			if (discardPreparation()) complete({ SceneLoadStatus::Cancelled, {}, "Scene loading was cancelled" });
 			return;
 		}
-		if (!operation->Started && operation->Prepared.Error.empty()) {
+		const auto failPreparation = [&] {
+			// A late syntax error can leave almost the entire document to release.
+			// Keep the error until disposal finishes, and complete exactly once.
+			if (!discardPreparation()) return;
+			FNK_CORE_ERROR_TAG("SceneManager", "Failed to prepare scene '{}': {}", operation->Name, operation->Prepared.Error);
+			complete({ SceneLoadStatus::LoadCallbackFailed, {}, operation->Prepared.Error });
+		};
+		if (!operation->Prepared.Error.empty()) return failPreparation();
+#if defined(__EMSCRIPTEN__)
+		// Material textures are first read synchronously by the renderer. Fetch their packs
+		// alongside scene preparation and wait for them before exposing a ready scene.
+		const int scenePacks = EM_ASM_INT({
+			return Module['funkeRequestScene'] ? Module['funkeRequestScene'](UTF8ToString($0)) : 1;
+		}, operation->Name.c_str());
+		if (scenePacks < 0) {
+			operation->Prepared.Error = "Web asset download failed for scene: " + operation->Name;
+			return failPreparation();
+		}
+#endif
+		const auto prepareFile = [](AsyncSceneLoad::PreparedFiles& files, const std::string& path) {
+			auto& root = files.Roots.emplace_back();
+			if (path.empty()) return true; // Keep callback slots aligned with load steps.
+			if (!SceneSerializer::PrepareFile(path, root, &files.Error)) return false;
+			CollectSceneAssetReferences(root, files.References);
+			return true;
+		};
+		const auto preparePrefab = [](AsyncSceneLoad::PreparedFiles& files, uint64_t id, const std::string& path) {
+			std::shared_ptr<const Json::Value> root;
+			if (!SceneSerializer::PreparePrefab(id, path, root)) {
+				files.Error = "Failed to prepare prefab: " + path;
+				return false;
+			}
+			CollectSceneAssetReferences(*root, files.References);
+			files.Prefabs.push_back(std::move(root));
+			return true;
+		};
+		if (!operation->Started) {
 			operation->Started = true;
 			operation->Progress.Phase = SceneLoadPhase::ReadingFiles;
+			if constexpr (!k_UsePreparationWorker) return;
 			std::vector<std::string> paths;
 			for (const auto& step : operation->Steps) paths.push_back(step.Callback ? std::string{} : step.FilePath);
 			const bool hasFile = std::any_of(operation->Steps.begin(), operation->Steps.end(),
@@ -207,14 +356,11 @@ namespace Funke {
 				return;
 			}
 			try {
-				operation->Worker = std::async(k_PreparationLaunch, [paths = std::move(paths)] {
+				operation->Worker = std::async(std::launch::async, [paths = std::move(paths), prepareFile] {
 					LoadingScope preparationTiming("Scene.PrepareWorker");
-						AsyncSceneLoad::PreparedFiles prepared;
-					prepared.Roots.resize(paths.size());
-					for (size_t i = 0; i < paths.size(); ++i) {
-						if (!paths[i].empty() && !SceneSerializer::PrepareFile(paths[i], prepared.Roots[i], &prepared.Error)) break;
-						CollectSceneAssetReferences(prepared.Roots[i], prepared.References);
-					}
+					AsyncSceneLoad::PreparedFiles prepared;
+					prepared.Roots.reserve(paths.size());
+					for (const auto& path : paths) if (!prepareFile(prepared, path)) break;
 					return prepared;
 				});
 			}
@@ -239,46 +385,85 @@ namespace Funke {
 			catch (const std::exception& e) { operation->Prepared.Error = e.what(); }
 			catch (...) { operation->Prepared.Error = "Scene file preparation failed"; }
 		}
-		if (!operation->Prepared.Error.empty()) {
-			FNK_CORE_ERROR_TAG("SceneManager", "Failed to prepare scene '{}': {}", operation->Name, operation->Prepared.Error);
-			complete({ SceneLoadStatus::LoadCallbackFailed, {}, operation->Prepared.Error });
-			return;
-		}
+		if (!operation->Prepared.Error.empty()) return failPreparation();
 		const bool activationReady = operation->Progress.Phase == SceneLoadPhase::Activating;
 		try {
 			if (!operation->Ready) {
+				if constexpr (!k_UsePreparationWorker) {
+					// File reads, parsing and reference discovery share one deadline.
+					auto& files = operation->Prepared;
+					files.Roots.reserve(operation->Steps.size());
+					while (files.Roots.size() < operation->Steps.size()) {
+						const auto& step = operation->Steps[files.Roots.size()];
+						if (step.Callback) files.Roots.emplace_back();
+						else {
+							if (!operation->CurrentFile) operation->CurrentFile = std::make_unique<AsyncSceneLoad::FilePreparation>();
+							auto& file = *operation->CurrentFile;
+							using Result = Json::IncrementalObjectReader::Result;
+							for (;;) {
+								const auto result = file.Advance(step.FilePath, files);
+								if (result == Result::Failed) return failPreparation();
+								if (result == Result::Complete) break;
+								if (std::chrono::steady_clock::now() >= deadline) return;
+							}
+							files.Roots.push_back(std::move(file.Source.Reader->Root));
+							operation->CurrentFile.reset();
+						}
+						const auto* entities = files.Roots.back().FindMember("entities");
+						if (entities && entities->IsArray()) operation->Progress.TotalEntities += entities->GetArray().size();
+						if (std::chrono::steady_clock::now() >= deadline) return;
+					}
+				}
 				operation->Progress.Phase = SceneLoadPhase::LoadingAssets;
 				operation->Progress.Progress = 0.2f;
-				const auto deadline = std::chrono::steady_clock::now()
-					+ std::chrono::duration<double, std::milli>(m_AsyncSceneLoadBudgetMs);
-				size_t scanned = 0;
-				while (operation->NextReference < operation->Prepared.References.size()) {
+				size_t uniqueReferences = 0;
+				while (operation->CurrentFile || operation->NextReference < operation->Prepared.References.size()) {
+					// Finish the current prefab before visiting any references it appended.
+					if (operation->CurrentFile) {
+						auto& file = *operation->CurrentFile;
+						using Result = Json::IncrementalObjectReader::Result;
+						const auto result = file.Advance(file.PrefabPath, operation->Prepared);
+						if (result == Result::Failed) return failPreparation();
+						if (result == Result::Complete) {
+							operation->Prepared.Prefabs.push_back(std::move(file.PrefabRoot));
+							operation->CurrentFile.reset();
+						}
+						if (std::chrono::steady_clock::now() >= deadline) return;
+						continue;
+					}
 					const uint64_t id = operation->Prepared.References[operation->NextReference++];
 					if (operation->SeenReferences.insert(id).second) {
+						++uniqueReferences;
 						// Peek: references are guessed from key names, and an unknown number would force a full
 						// Assets/ rescan; a real missing asset still recovers when deserialization loads it.
 						const auto kind = AssetRegistry::PeekKind(id);
-						if (kind == AssetKind::Prefab) operation->PendingPrefabs.emplace_back(id, AssetRegistry::ResolvePath(id));
+						if (kind == AssetKind::Prefab) {
+							auto path = AssetRegistry::ResolvePath(id);
+							if constexpr (k_UsePreparationWorker) {
+								operation->PendingPrefabs.emplace_back(id, std::move(path));
+							}
+							else {
+								operation->CurrentFile = std::make_unique<AsyncSceneLoad::FilePreparation>();
+								operation->CurrentFile->PrefabId = id;
+								operation->CurrentFile->PrefabPath = std::move(path);
+							}
+						}
 						else if (kind == AssetKind::Texture || kind == AssetKind::Audio || kind == AssetKind::Font || kind == AssetKind::Mesh)
 						{
 							operation->Assets.push_back(id);
 							AssetLoader::RetainAsset(id);
 						}
 					}
-					if (++scanned >= 1024 || std::chrono::steady_clock::now() >= deadline) return;
+					// Thousands of sprites can share one texture. Limit actual registry
+					// lookups while still checking the clock for duplicate IDs.
+					if (uniqueReferences >= 1024 || std::chrono::steady_clock::now() >= deadline) return;
 				}
-				if (!operation->PendingPrefabs.empty()) {
-					operation->Worker = std::async(k_PreparationLaunch, [prefabs = std::move(operation->PendingPrefabs)] {
+				if (k_UsePreparationWorker && !operation->PendingPrefabs.empty()) {
+					operation->Worker = std::async(std::launch::async, [prefabs = std::move(operation->PendingPrefabs), preparePrefab] {
 						LoadingScope preparationTiming("Scene.PrepareWorker");
 						AsyncSceneLoad::PreparedFiles prepared;
 						for (const auto& [id, path] : prefabs) {
-							std::shared_ptr<const Json::Value> root;
-							if (!SceneSerializer::PreparePrefab(id, path, root)) {
-								prepared.Error = "Failed to prepare prefab: " + path;
-								break;
-							}
-							CollectSceneAssetReferences(*root, prepared.References);
-							prepared.Prefabs.push_back(std::move(root));
+							if (!preparePrefab(prepared, id, path)) break;
 						}
 						return prepared;
 					});
@@ -308,6 +493,9 @@ namespace Funke {
 				operation->Progress.Progress = 0.2f + 0.3f * static_cast<float>(operation->Progress.CompletedAssets)
 					/ static_cast<float>(std::max(size_t{1}, operation->Assets.size()));
 				if (operation->NextAsset != operation->Assets.size() || !operation->AssetRequests.empty()) return;
+#if defined(__EMSCRIPTEN__)
+				if (scenePacks == 0) return;
+#endif
 				operation->Ready = true;
 				if (operation->Preload) {
 					operation->Progress.Phase = SceneLoadPhase::Ready;

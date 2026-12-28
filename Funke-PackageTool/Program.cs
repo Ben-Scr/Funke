@@ -398,6 +398,28 @@ int Zip(string[] args)
     string? outDir = Path.GetDirectoryName(outZip);
     if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
 
+    // PNG and Ogg usually contain compressed data. Check a block away from
+    // the headers so lightly compressed exports still benefit from Deflate.
+    const int sampleSize = 32 * 1024;
+    byte[]? sample = null;
+    CompressionLevel ZipLevel(FileInfo file, FileStream input)
+    {
+        if ((!file.Extension.Equals(".png", StringComparison.OrdinalIgnoreCase)
+             && !file.Extension.Equals(".ogg", StringComparison.OrdinalIgnoreCase))
+            || input.Length < 8 * sampleSize)
+            return CompressionLevel.Optimal;
+
+        sample ??= new byte[sampleSize];
+        input.Position = (input.Length - sampleSize) / 2;
+        input.ReadExactly(sample);
+        input.Position = 0;
+        using var compressed = new MemoryStream(sampleSize + 1024);
+        using (var probe = new DeflateStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+            probe.Write(sample);
+        return compressed.Length * 100 < sampleSize * 98
+            ? CompressionLevel.Optimal : CompressionLevel.NoCompression;
+    }
+
     int fileCount = 0;
     using (var zip = ZipFile.Open(outZip, ZipArchiveMode.Create))
     {
@@ -418,8 +440,8 @@ int Zip(string[] args)
 
                 string rel = Path.GetRelativePath(rootInfo.FullName, file.FullName)
                     .Replace('\\', '/');
-                var entry = zip.CreateEntry(rel, CompressionLevel.Optimal);
                 using var src = file.OpenRead();
+                var entry = zip.CreateEntry(rel, ZipLevel(file, src));
                 using var dst = entry.Open();
                 src.CopyTo(dst);
                 fileCount++;
@@ -503,11 +525,20 @@ async Task<int> RegistryFetch(string[] args)
     {
         string json = await http.GetStringAsync(url);
 
-        string tempPath = outputPath + ".tmp";
-        await File.WriteAllTextAsync(tempPath, json);
-
-        if (File.Exists(outputPath)) File.Delete(outputPath);
-        File.Move(tempPath, outputPath);
+        string tempPath = Path.Combine(dir ?? "", $".registry-{Guid.NewGuid():N}.tmp");
+        var output = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            await using (output)
+            await using (var writer = new StreamWriter(output))
+                await writer.WriteAsync(json);
+            File.Move(tempPath, outputPath, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(tempPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
 
         Console.WriteLine(JsonSerializer.Serialize(new
         {

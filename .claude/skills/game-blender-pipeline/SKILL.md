@@ -97,7 +97,7 @@ Depth flicker cannot be ruled out from static geometry checks alone. Without Ble
 
 ## In Funke
 
-- Import: glTF 2.0 (`.gltf`, `.glb`) and Wavefront `.obj`. Drop the file into `Assets/` and pick it as **Custom Mesh** on a `MeshRenderer`, or use `SkinnedMeshRenderer` for rigged models. A glTF with a whole scene: Asset Browser → **Import Scene as Prefab** keeps the hierarchy and material assignments. Guide: `Github-Docs/Documentation/Engine-Core/3D.md`.
+- Import: glTF 2.0 (`.gltf`, `.glb`) and Wavefront `.obj`. Drop the file into `Assets/` and pick it as **Custom Mesh** on a `MeshRenderer`, or use `SkinnedMeshRenderer` for rigged models. A glTF with a whole scene: Project panel → right-click → **Import Scene as Prefab** keeps the hierarchy and material assignments. Guide: `Github-Docs/Documentation/Engine-Core/3D.md`.
 - Conventions: metres, +Y up, −Z forward. The built-in primitives are 1 unit in size. A custom mesh is seen from outside; back faces are culled unless the material is Double Sided.
 - LOD: one **Far Mesh** per `MeshRenderer` with the same pivot, scale and orientation, switched at **LOD Distance** (default 30 units) with hysteresis. Identical mesh and material pairs are instanced.
 - **Parts become entities.** Export a multi-part model (separate moving, swappable and reused parts, sockets as empties) as one `.glb` and use **Import Scene as Prefab**: the node hierarchy, pivots and local transforms become child entities, and repeated meshes share one asset. Rigged or animated models don't import as a scene; use a `SkinnedMeshRenderer` for those. Then add the engine side on the children: colliders, joints for moving parts (`funke-component-joints`), particles, lights and sound on the socket entities (`funke-game-structure`).

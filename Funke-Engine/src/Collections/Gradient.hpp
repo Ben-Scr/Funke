@@ -2,6 +2,7 @@
 #include "Collections/Color.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -46,8 +47,8 @@ namespace Funke {
 					const ColorKey& a = ColorKeys[i - 1];
 					const ColorKey& b = ColorKeys[i];
 					const float span = b.Position - a.Position;
-					const float f = span > 1e-6f ? (t - a.Position) / span : 0.0f;
-					return Color(a.R + f * (b.R - a.R), a.G + f * (b.G - a.G), a.B + f * (b.B - a.B));
+					const float f = span > 0.0f ? (t - a.Position) / span : 0.0f;
+					return Color(std::lerp(a.R, b.R, f), std::lerp(a.G, b.G, f), std::lerp(a.B, b.B, f));
 				}
 			}
 			return Color(last.R, last.G, last.B);
@@ -65,8 +66,8 @@ namespace Funke {
 					const AlphaKey& a = AlphaKeys[i - 1];
 					const AlphaKey& b = AlphaKeys[i];
 					const float span = b.Position - a.Position;
-					const float f = span > 1e-6f ? (t - a.Position) / span : 0.0f;
-					return a.Alpha + f * (b.Alpha - a.Alpha);
+					const float f = span > 0.0f ? (t - a.Position) / span : 0.0f;
+					return std::lerp(a.Alpha, b.Alpha, f);
 				}
 			}
 			return last.Alpha;

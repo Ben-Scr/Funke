@@ -1,0 +1,1 @@
+- With a 2 ms budget, the median longest scene preparation call for 256 sibling prefabs fell from 51.49 to 2.24 ms across 9 → 32 calls. A 64-level chain needed 9 calls instead of 66 on the threadless path tested in Windows Release on a Ryzen 9 7900X.

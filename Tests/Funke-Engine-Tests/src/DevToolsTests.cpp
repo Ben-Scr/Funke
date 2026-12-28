@@ -7,10 +7,19 @@
 #include "DevTools/ScreenCapture.hpp"
 #include "Project/FunkeBuildProfile.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Scripting/ScriptBindings.hpp"
+#include "Scripting/ScriptPreferences.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
 
 #include <SDL3/SDL_events.h>
+
+#ifdef FNK_PLATFORM_WINDOWS
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
 
 #include <chrono>
 #include <filesystem>
@@ -409,10 +418,28 @@ TEST_CASE("RunAutomation marks test and agent runs as automated and mutes them u
 		CHECK(RunAutomation::IsMuted());
 	}
 
+	NativeBindings bindings{};
+	ScriptBindings::PopulateNativeBindings(bindings);
+	for (const char* name : { "   ", "\t", "\xc2\xa0", "...", "QA run", "agent" }) {
+		CAPTURE(name);
+		const auto expected = FunkeProject::SanitizePrefsProfileName(name);
+		REQUIRE_FALSE(expected.empty());
+		const auto joined = std::string("--prefs-profile=") + name;
+		configure({ joined.c_str() });
+		CHECK(RunAutomation::GetPrefsProfileOverride() == expected);
+		CHECK(RunAutomation::IsAutomatedRun());
+		char folder[64]{};
+		bindings.Application_GetPrefsProfileBuffer(folder, sizeof(folder));
+		CHECK(expected == folder);
+		configure({ "--prefs-profile", name });
+		CHECK(RunAutomation::GetPrefsProfileOverride() == expected);
+		CHECK(RunAutomation::IsAutomatedRun());
+	}
 	configure({ "--prefs-profile", "agent" });
 	CHECK(RunAutomation::IsAutomatedRun());
 	// An empty profile switches a build's isolated saves off: a player's run.
 	configure({ "--prefs-profile=" });
+	CHECK(RunAutomation::GetPrefsProfileOverride() == "");
 	CHECK_FALSE(RunAutomation::IsAutomatedRun());
 
 	configure({ "--background", "--sound" });
@@ -426,6 +453,67 @@ TEST_CASE("RunAutomation marks test and agent runs as automated and mutes them u
 	RunAutomation::Reset();
 	CHECK_FALSE(RunAutomation::IsAutomatedRun());
 }
+
+TEST_CASE("FunkeProject validates file and directory types independently") {
+	TempDir temp;
+	const auto root = Path::ToUtf8(temp.Root);
+	const auto project = temp.Root / "project.json";
+	const auto assets = temp.Root / "Assets";
+	std::filesystem::create_directory(project);
+	REQUIRE(File::WriteAllText(Path::ToUtf8(assets), "file"));
+	CHECK_FALSE(FunkeProject::Validate(root));
+	std::filesystem::remove(assets);
+	std::filesystem::create_directory(assets);
+	CHECK_FALSE(FunkeProject::Validate(root));
+	std::filesystem::remove(project);
+	REQUIRE(File::WriteAllText(Path::ToUtf8(project), "{}"));
+	CHECK(FunkeProject::Validate(root));
+	std::filesystem::remove(assets);
+	REQUIRE(File::WriteAllText(Path::ToUtf8(assets), "file"));
+	CHECK_FALSE(FunkeProject::Validate(root));
+}
+
+TEST_CASE("PlayerPrefs refuses unknown formats without caching or replacing the file") {
+	TempDir temp;
+	const auto path = Path::ToUtf8(temp.Root / "prefs.json");
+	NativeBindings bindings{};
+	ScriptBindings::PopulateNativeBindings(bindings);
+	auto access = bindings.PlayerPrefs_Access;
+	uint64_t value = 0;
+	for (const auto version : { "99", "null", "1.5", R"("1")" }) {
+		const auto original = std::string(R"({"version":)") + version + R"(,"values":{"coins":{"int":77}}})";
+		REQUIRE(File::WriteAllText(path, original));
+		CHECK(access(path.c_str(), ScriptPreferences::GetInt, "coins", 5, &value, nullptr, 0) == ScriptPreferences::UnsupportedVersion);
+		CHECK(access(path.c_str(), ScriptPreferences::SetInt, "other", 5, &value, nullptr, 0) == ScriptPreferences::UnsupportedVersion);
+		CHECK(access(path.c_str(), ScriptPreferences::Save, nullptr, 0, nullptr, nullptr, 0) == 0);
+		CHECK(File::ReadAllText(path) == original);
+	}
+	REQUIRE(File::WriteAllText(path, R"({"values":{"coins":{"int":77}}})"));
+	CHECK(access(path.c_str(), ScriptPreferences::GetInt, "coins", 5, &value, nullptr, 0) == 0);
+	CHECK(value == 77);
+}
+
+#ifdef FNK_PLATFORM_WINDOWS
+TEST_CASE("PlayerPrefs retries a read lock even when Windows would allow moving the file") {
+	TempDir temp;
+	const auto file = temp.Root / "prefs.json";
+	const auto path = Path::ToUtf8(file);
+	const std::string original = R"({"version":1,"values":{"coins":{"int":77}}})";
+	REQUIRE(File::WriteAllText(path, original));
+	NativeBindings bindings{};
+	ScriptBindings::PopulateNativeBindings(bindings);
+	auto access = bindings.PlayerPrefs_Access;
+	uint64_t value = 0;
+	HANDLE lock = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+	REQUIRE(lock != INVALID_HANDLE_VALUE);
+	CHECK(access(path.c_str(), ScriptPreferences::GetInt, "coins", 5, &value, nullptr, 0) == -2);
+	CHECK(access(path.c_str(), ScriptPreferences::SetInt, "other", 5, &value, nullptr, 0) == -2);
+	CloseHandle(lock);
+	CHECK(File::ReadAllText(path) == original);
+	CHECK(access(path.c_str(), ScriptPreferences::GetInt, "coins", 5, &value, nullptr, 0) == 0);
+	CHECK(value == 77);
+}
+#endif
 
 TEST_CASE("ScreenCapture resolves bare names into its folder and adds .png") {
 	TempDir temp;

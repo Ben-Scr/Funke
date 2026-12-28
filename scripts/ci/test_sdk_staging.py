@@ -126,7 +126,7 @@ class SdkStagingTests(unittest.TestCase):
         self.write(self.dotnet / "LICENSE.txt", "MICROSOFT .NET LIBRARY")
         self.write(self.root / "vendor/licenses/Premake/LICENSE.txt", "pinned Premake")
         self.write(self.root / "scripts/unicode/UNICODE-LICENSE.txt", "Unicode notice")
-        with mock.patch.dict(os.environ, {"DOTNET_ROOT": str(self.dotnet)}):
+        with mock.patch("os.environ", {**os.environ, "DOTNET_ROOT": str(self.dotnet)}):
             self.run_python()
         for licenses in (self.sdk / "Licenses", self.sdk / "Runtime-Development/Licenses"):
             self.assertEqual((licenses / "DotNet/LICENSE.txt").read_text(encoding="utf-8"), "pinned MIT")
@@ -270,6 +270,24 @@ class SdkStagingTests(unittest.TestCase):
         self.assertEqual(manifest["runtimes"], {"Development": "Runtime-Development"})
         self.assertFalse(manifest["capabilities"]["nativeDevelopment"])
         self.assertEqual((self.sdk / "packages/Funke.Physics/Keep.hpp").read_text(), "optional package")
+
+    def test_release_variant_is_explicit_and_pruned_on_restage(self) -> None:
+        self.sources()
+        variant = "v2-2d-physics2d-notextshaping"
+        dist = self.bin_dir.with_name(self.bin_dir.name.replace("Release-", "Dist-"))
+        with self.assertRaisesRegex(sdk_script.SdkError, "Missing requested runtime"):
+            self.run_python("--release-variant", variant)
+        shutil.copytree(self.bin_dir / "Funke-ScriptCore", dist / "Funke-ScriptCore")
+        runtime = dist.with_name(dist.name + "-" + variant) / "Funke-Runtime"
+        shutil.copytree(self.bin_dir / "Funke-Runtime", runtime)
+        self.write(runtime / sdk_script.ENGINE_LIB, "reduced")
+        self.run_python("--release-variant", variant)
+        manifest = json.loads((self.sdk / "FunkeSDK.json").read_text())
+        staged = self.sdk / manifest["runtimeVariants"][variant]["Release"]
+        self.assertEqual((staged / sdk_script.ENGINE_LIB).read_text(), "reduced")
+        self.run_python()
+        self.assertFalse(staged.exists())
+        self.assertNotIn("runtimeVariants", json.loads((self.sdk / "FunkeSDK.json").read_text()))
 
     def test_incomplete_runtime_is_not_advertised_as_ready(self) -> None:
         self.sources()

@@ -1,0 +1,66 @@
+name: Website
+
+# Builds the site in Website/ and publishes it on GitHub Pages.
+# Needs Settings > Pages > Source: GitHub Actions, once per repository.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Let a running deployment finish; of the waiting ones only the newest runs.
+  group: website
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # Also writes Funke-ScriptCore.api.json, which the C# reference is made from.
+      - name: Build ScriptCore
+        run: dotnet build Funke-ScriptCore/Funke-ScriptCore.csproj -c Release --nologo
+
+      - name: Check descriptions and compile the C# examples
+        run: python Website/check.py
+
+      - name: Build the site
+        run: python Website/build.py
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: Website/dist
+
+  deploy:
+    # A manual run on another branch only checks and builds.
+    if: github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

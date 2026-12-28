@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Box2DWorld.hpp"
+#include "Physics/CompoundMass2D.hpp"
 #include "Physics/PhysicsLayers.hpp"
 #include "Scene/Scene.hpp"
 #include <Components/General/Transform2DComponent.hpp>
@@ -178,6 +179,7 @@ namespace Funke {
 		b2ShapeId shapeId = b2_nullShapeId;
 
 		b2ShapeDef shapeDef = b2DefaultShapeDef();
+		shapeDef.updateBodyMass = !DeferCompoundMass2D(bodyId);
 		shapeDef.density = 1.f;
 		shapeDef.material.friction = 0.3f;
 		shapeDef.material.restitution = 0.f;

@@ -125,7 +125,7 @@ Entities can be nested. A child's `Transform2D` is **relative to its parent**, s
 child.SetParent(parent);   // child now follows parent
 ```
 
-In the editor you build hierarchy by dragging entities onto each other in the Scene Hierarchy panel.
+In the editor you build hierarchy by dragging entities onto each other in the **Entities** panel.
 
 > **Scripting note:** writable native transform access marks the scene for transform re-evaluation. Use read-only access when inspecting transforms, and reacquire refs after structural changes. The higher-level `Transform` API handles its own dirty tracking.
 
@@ -312,7 +312,7 @@ $env:FUNKE_ECB_SERIAL_KERNELS = '0'
 scripts/dev/Test.ps1 -Suite Engine -Config Release -Filter '*ECB*' -NoBuild
 ```
 
-Use `-NoBuild` only after the engine and engine-test targets have been built. Core diagnostics go to stdout and the engine log file, not the editor Console. Preflight failures return before path selection; staged completion statistics are emitted only after successful execution.
+Use `-NoBuild` only after the engine and engine-test targets have been built. Core diagnostics go to stdout and the engine log file, and in the editor also to the Log panel. Preflight failures return before path selection; staged completion statistics are emitted only after successful execution.
 
 #### Return values and failures
 

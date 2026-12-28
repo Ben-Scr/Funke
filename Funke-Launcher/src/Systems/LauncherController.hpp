@@ -282,6 +282,7 @@ namespace Funke {
 			LauncherRegistry Registry;
 			bool Pruned = false;
 		};
+		void SaveRegistry();
 		void StartProjectValidation(bool reload = true);
 		std::future<ProjectScan> m_ProjectValidation;
 		bool m_ReloadQueued = false;

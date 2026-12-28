@@ -111,8 +111,12 @@ namespace Funke {
 		const uint64_t guid = AssetRegistry::GetGUID(path);
 		const bool isModel = AssetRegistry::GetKind(guid) == AssetKind::Mesh;
 		const MeshAsset* model = isModel ? MeshLibrary::Get(guid) : nullptr;
+		entry.Model = model ? guid : 0;
+		entry.ModelRevision = model ? model->Revision : 0;
 		const Material* material = isModel ? nullptr : MaterialLibrary::Get(guid);
 		entry.Shader = material ? material->Shader : 0;
+		entry.VisualAssets.clear();
+		if (material) entry.VisualAssets.push_back(guid);
 		entry.Dependencies.clear();
 		Application* app = Application::GetInstance();
 		if ((!material && !model) || !app || !app->GetRenderer3D()) {
@@ -121,6 +125,7 @@ namespace Funke {
 		}
 		auto addDependency = [&](uint64_t asset) {
 			if (asset == 0) return;
+			entry.VisualAssets.push_back(asset);
 			const std::string dependency = AssetRegistry::ResolvePath(asset);
 			if (dependency.empty()) return;
 			entry.Dependencies.emplace_back(dependency, FileStamp::Read(dependency));
@@ -220,6 +225,20 @@ namespace Funke {
 	void AssetPreview3DCache::Invalidate(const std::string& absolutePath) {
 		if (auto it = m_Entries.find(absolutePath); it != m_Entries.end()) it->second.NeedsRender = true;
 		m_ReloadModels = true;
+	}
+
+	void AssetPreview3DCache::MarkReloadedAssetsStale(const ProjectPreviewChanges& changes) {
+		for (auto& [path, entry] : m_Entries) {
+			if (entry.Model) {
+				// MeshLibrary already checked source files, buffers and imported images.
+				const auto* model = MeshLibrary::PeekLoaded(entry.Model);
+				entry.NeedsRender |= !model || model->Revision != entry.ModelRevision;
+			}
+			else {
+				// A missing model or unreadable material has no dependency list.
+				entry.NeedsRender |= changes.Visual || entry.VisualAssets.empty() || changes.Affects(entry.VisualAssets);
+			}
+		}
 	}
 
 	void AssetPreview3DCache::MarkAllStale() {

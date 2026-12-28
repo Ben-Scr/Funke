@@ -93,7 +93,7 @@ namespace Funke {
 		// FunkePackages.props. Does NOT delete the package's files on disk.
 		static InstallResult UninstallFromProject(FunkeProject& project, const std::string& packageName);
 
-		static void RegeneratePackageReferences(const FunkeProject& project);
+		static bool RegeneratePackageReferences(const FunkeProject& project);
 
 		// The project's package list resolved against what is on disk (dependencies, versions, engine range).
 		static PackageResolution ResolveProject(const FunkeProject& project, const std::vector<FunkePackageManifest>& manifests);

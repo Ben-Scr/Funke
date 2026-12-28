@@ -1,0 +1,1 @@
+- On a Ryzen 9 7900X running Windows, the time to prepare Add Component ten times with 2,000 C# scripts fell from 1,404 ms to 159 ms.

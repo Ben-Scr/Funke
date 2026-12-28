@@ -90,6 +90,8 @@ Some of these can be turned off through the application's configuration (for exa
 | MSBuild location | `%LOCALAPPDATA%\Funke\Cache\msbuild.txt` | Asking `vswhere` on every Open and Play; asked again when a Visual Studio installation changes. |
 | Asset registry snapshot | `<project>/.funke/asset-registry.cache` | Reading every `.meta`; a directory walk supplies each `.meta`'s write time and size, so unchanged ones need no further file access. |
 
+On a scan of at least 64 assets with workers available, the registry reads and parses uncached metadata files in parallel. GUID assignment, duplicate repair and publication still follow directory traversal order. Smaller projects and players without workers keep the sequential path. A valid shipped manifest still avoids the initial directory walk. See the [startup measurements](Startup-and-Prefab-Measurements-2026-12.md#startup-scenes).
+
 Profiling builds (Debug/Release) use Tracy with the operating system's clock (`TRACY_DISALLOW_HW_TIMER`), which needs no 200 ms timer calibration when `Tracy.dll` loads.
 
 ---

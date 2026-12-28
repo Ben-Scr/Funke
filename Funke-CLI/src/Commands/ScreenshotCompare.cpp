@@ -6,6 +6,22 @@
 
 namespace Funke::Cli::ScreenshotCompare {
 
+	static std::vector<std::uint8_t> IgnoreMask(int width, int height, std::span<const Rect> ignore) {
+		std::vector<std::uint8_t> ignored(static_cast<size_t>(width) * height, 0);
+		for (const Rect& rect : ignore) {
+			const int x0 = std::clamp(rect.X, 0, width), x1 = std::clamp(rect.X + std::max(rect.Width, 0), 0, width);
+			const int y0 = std::clamp(rect.Y, 0, height), y1 = std::clamp(rect.Y + std::max(rect.Height, 0), 0, height);
+			for (int y = y0; y < y1; ++y) std::fill(ignored.begin() + static_cast<ptrdiff_t>(y) * width + x0, ignored.begin() + static_cast<ptrdiff_t>(y) * width + x1, 1);
+		}
+		return ignored;
+	}
+
+	bool FullyMasked(int width, int height, std::span<const Rect> ignore) {
+		if (width <= 0 || height <= 0 || ignore.empty()) return false;
+		const auto mask = IgnoreMask(width, height, ignore);
+		return std::find(mask.begin(), mask.end(), 0) == mask.end();
+	}
+
 	Result Compare(const Image& actual, const Image& baseline, const Tolerance& tolerance, std::span<const Rect> ignore, bool makeDiff) {
 		Result result;
 		result.SizeMatches = actual.Width == baseline.Width && actual.Height == baseline.Height && actual.Width > 0 && actual.Height > 0
@@ -14,12 +30,7 @@ namespace Funke::Cli::ScreenshotCompare {
 
 		const int width = actual.Width, height = actual.Height;
 		const size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
-		std::vector<std::uint8_t> ignored(pixelCount, 0);
-		for (const Rect& rect : ignore) {
-			const int x0 = std::clamp(rect.X, 0, width), x1 = std::clamp(rect.X + std::max(rect.Width, 0), 0, width);
-			const int y0 = std::clamp(rect.Y, 0, height), y1 = std::clamp(rect.Y + std::max(rect.Height, 0), 0, height);
-			for (int y = y0; y < y1; ++y) std::fill(ignored.begin() + static_cast<ptrdiff_t>(y) * width + x0, ignored.begin() + static_cast<ptrdiff_t>(y) * width + x1, 1);
-		}
+		const auto ignored = IgnoreMask(width, height, ignore);
 		if (makeDiff) result.Diff.resize(pixelCount * 4);
 
 		for (size_t i = 0; i < pixelCount; ++i) {
@@ -48,7 +59,7 @@ namespace Funke::Cli::ScreenshotCompare {
 			}
 		}
 		result.DifferingFraction = result.ComparedPixels ? static_cast<double>(result.DifferingPixels) / static_cast<double>(result.ComparedPixels) : 0.0;
-		result.Passed = result.DifferingFraction <= tolerance.Pixels;
+		result.Passed = result.ComparedPixels != 0 && result.DifferingFraction <= tolerance.Pixels;
 		return result;
 	}
 

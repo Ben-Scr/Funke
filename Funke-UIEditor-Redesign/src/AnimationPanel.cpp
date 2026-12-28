@@ -27,7 +27,7 @@
 #include "Scene/SceneManager.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
 #include "Serialization/Path.hpp"
-#include "Undo/EditCommand.hpp"
+#include "Editor/AnimationAssetEditing.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,7 +36,7 @@
 #include <filesystem>
 #include <limits>
 #include <map>
-#include <optional>
+#include <memory>
 #include <stdexcept>
 
 namespace Funke::UIEditor {
@@ -100,23 +100,6 @@ namespace Funke::UIEditor {
 				: interpolation == Kit::CurveInterpolation::Bezier ? KeyInterpolation::Bezier : KeyInterpolation::Linear;
 		}
 
-		// One undo step of a clip edit: the .anim file before and after it.
-		class ClipEditCommand final : public EditCommand {
-		public:
-			ClipEditCommand(uint64_t guid, AnimationClip before, AnimationClip after, std::string label)
-				: m_Guid(guid), m_Before(std::move(before)), m_After(std::move(after)), m_Label(std::move(label)) {}
-			void Undo(Scene&) override { if (!AnimationClipLibrary::Save(m_Guid, m_Before)) throw std::runtime_error("Could not save " + m_Label); }
-			void Redo(Scene&) override { if (!AnimationClipLibrary::Save(m_Guid, m_After)) throw std::runtime_error("Could not save " + m_Label); }
-			const char* Name() const override { return "Animation Clip"; }
-			bool ChangesScene() const override { return false; }
-			std::string Label() const override { return m_Label; }
-
-		private:
-			uint64_t m_Guid;
-			AnimationClip m_Before, m_After;
-			std::string m_Label;
-		};
-
 		class AnimationPanel final : public Panel {
 		public:
 			explicit AnimationPanel(ShellHost& host)
@@ -145,13 +128,21 @@ namespace Funke::UIEditor {
 				SyncWorkingClip();
 			}
 
-			void FinishEdits() override { CommitEdit(); }
+			void FinishEdits() override {
+				if (m_ClipLoaded && m_Recording) {
+					auto& context = m_Host.Context();
+					context.SettlePreview();
+					ApplyRecordedChanges(context.GetAnimationPreview().TakeRecordedChanges());
+				}
+				CommitEdit();
+			}
 
 			void Update(Document& document, float dt) override {
 				EditorContext& context = m_Host.Context();
 				Scene* scene = context.GetEditedScene();
 				AnimationPreview& preview = context.GetAnimationPreview();
 				const bool shown = m_Host.IsPanelShown("Animation");
+				ApplyRecordedChanges(preview.TakeRecordedChanges());
 				ResolveTarget(scene, context.GetSelection());
 				if (const auto file = m_NewClipDialog.Poll()) {
 					if (m_Root == m_NewClipRoot) CreateClipAt(*file);
@@ -159,7 +150,6 @@ namespace Funke::UIEditor {
 				}
 				SyncWorkingClip();
 				m_Errors = preview.GetClipErrors();
-				ApplyRecordedChanges(preview.TakeRecordedChanges());
 				// A recorded gizmo drag is one undo step: it stays open while the button is held.
 				if (m_RecordOpen && !PanelInput::GetMouse(MouseButton::Left)) CommitEdit();
 
@@ -283,7 +273,7 @@ namespace Funke::UIEditor {
 					return true;
 				}
 				if (command.starts_with("anim.openclip ")) {
-					CommitEdit();
+					FinishEdits();
 					m_Recording = m_Playing = false;
 					m_ClipGuid = m_OpenedClip = std::strtoull(arg("anim.openclip ").c_str(), nullptr, 10);
 					ResolveTarget(m_Host.Context().GetEditedScene(), m_Host.Context().GetSelection());
@@ -372,7 +362,7 @@ namespace Funke::UIEditor {
 
 			// ---- target and clip ----
 
-			bool CanEdit() const { return m_ClipGuid != 0 && m_ClipLoaded; }
+			bool CanEdit() const { return m_ClipLoaded && m_LoadedGuid == m_ClipGuid; }
 			float FrameStep() const { return 1.f / std::max(m_Clip.SampleRate, 1.f); }
 			float SnapTime(float time) const { return m_Sheet.SnapTime(time); }
 
@@ -424,6 +414,7 @@ namespace Funke::UIEditor {
 			}
 
 			void SyncWorkingClip() {
+				if (m_LoadedGuid != m_ClipGuid) FinishEdits();
 				if (m_ClipGuid == 0) {
 					m_ClipLoaded = false;
 					m_LoadedGuid = 0;
@@ -435,7 +426,6 @@ namespace Funke::UIEditor {
 					return;
 				}
 				if (m_LoadedGuid != m_ClipGuid) {
-					if (m_EditBefore) CommitEdit();
 					m_Clip = *clip;
 					m_LoadedPtr = clip;
 					m_LoadedGuid = m_ClipGuid;
@@ -444,7 +434,7 @@ namespace Funke::UIEditor {
 					m_SelectedTracks.clear();
 					m_Time = std::clamp(m_Time, 0.f, std::max(m_Clip.Length, 0.f));
 					m_FrameNext = true;
-				} else if (clip != m_LoadedPtr && !m_EditBefore) {
+				} else if (clip != m_LoadedPtr && !m_Edit) {
 					// Changed outside the panel: undo, redo or the file.
 					m_Clip = *clip;
 					m_LoadedPtr = clip;
@@ -456,28 +446,32 @@ namespace Funke::UIEditor {
 			// ---- edits: one undo step from BeginEdit to CommitEdit; LiveEdit shows a drag in the views without saving ----
 
 			void BeginEdit(std::string label) {
-				if (m_EditBefore) return;
-				m_EditBefore = m_Clip;
-				m_EditLabel = std::move(label);
+				if (m_Edit || !m_ClipLoaded) return;
+				m_Edit = std::make_unique<ClipEditCommand>(m_LoadedGuid, m_Clip, label + " in " + m_ClipName);
 			}
 
 			void LiveEdit() {
-				if (!CanEdit()) return;
-				AnimationClipLibrary::Set(m_ClipGuid, m_Clip);
-				m_LoadedPtr = AnimationClipLibrary::Get(m_ClipGuid);
+				if (!m_Edit) return;
+				m_Edit->Preview(m_Clip);
+				m_LoadedPtr = AnimationClipLibrary::Get(m_LoadedGuid);
 				m_Host.Invalidate();
 			}
 
 			void CommitEdit() {
 				m_RecordOpen = false;
-				if (!m_EditBefore) return;
-				AnimationClip before = std::move(*m_EditBefore);
-				m_EditBefore.reset();
-				if (!CanEdit()) return;
-				if (before == m_Clip) { LiveEdit(); return; }
-				if (!AnimationClipLibrary::Save(m_ClipGuid, m_Clip)) m_Host.ShowStatus("The clip could not be saved: " + AssetRegistry::ResolvePath(m_ClipGuid), StatusTone::Error);
-				m_LoadedPtr = AnimationClipLibrary::Get(m_ClipGuid);
-				m_Host.Context().Record(std::make_unique<ClipEditCommand>(m_ClipGuid, std::move(before), m_Clip, m_EditLabel + " in " + m_ClipName), false);
+				if (m_MovingKeys) {
+					m_MovingKeys = false;
+					if (!m_Events.empty()) SortEvents();
+					m_Keys.SortAndRemap(m_Clip);
+				}
+				if (!m_Edit) return;
+				auto edit = std::move(m_Edit);
+				try {
+					if (edit->Commit(m_Clip)) m_Host.Context().Record(std::move(edit), false);
+				} catch (const std::exception& e) {
+					m_Host.ShowStatus(e.what(), StatusTone::Error);
+				}
+				m_LoadedPtr = AnimationClipLibrary::Get(m_LoadedGuid);
 				m_Host.Invalidate();
 			}
 
@@ -670,7 +664,7 @@ namespace Funke::UIEditor {
 			// Changes made in record mode: the property's track (one a channel) gets a key at the playhead; a property animated
 			// for the first time keeps its old value at the start of the clip.
 			void ApplyRecordedChanges(std::vector<RecordedChange> changes) {
-				if (changes.empty() || !CanEdit()) return;
+				if (changes.empty() || !m_ClipLoaded) return;
 				BeginEdit("Record Keys");
 				const float time = SnapTime(m_Time);
 				for (const RecordedChange& change : changes) {
@@ -833,58 +827,31 @@ namespace Funke::UIEditor {
 			}
 
 			void CreateClipAt(const std::filesystem::path& file) {
-				namespace fs = std::filesystem;
 				EditorContext& context = m_Host.Context();
 				Scene* scene = context.GetEditedScene();
 				if (!scene || !scene->IsValid(m_Root) || context.IsPlaying()) return;
-				const fs::path folder = file.parent_path();
-				std::error_code code;
-				const std::string fileUtf8 = Path::ToUtf8(file);
-				if (!AnimationClipLibrary::SaveToFile(fileUtf8, AnimationClip{})) { m_Host.ShowStatus("Could not write " + fileUtf8, StatusTone::Error); return; }
-				const uint64_t guid = AssetRegistry::ImportAssetPathIncremental(fileUtf8);
-				if (guid == 0) { m_Host.ShowStatus("Could not import " + fileUtf8, StatusTone::Error); return; }
-				AnimationClipLibrary::Invalidate(guid);
+				FinishEdits();
 				const EntityHandle root = m_Root;
-				const std::string rootName = m_RootName;
+				const auto* current = scene->GetRegistry().try_get<AnimatorComponent>(root);
+				const uint64_t previousController = current ? current->Controller : 0;
+				CreatedAnimationClip created;
+				try {
+					created = CreateAnimationClip(file, m_RootName, current ? current->Clip : 0, previousController);
+				} catch (const std::exception& e) {
+					m_Host.ShowStatus(e.what(), StatusTone::Error);
+					return;
+				}
 				// The Animator change is an undo step of the scene; the new file stays.
 				context.RecordStructure("Create Clip " + Path::ToUtf8(file.stem()), { root }, [&] {
-					Entity entity = scene->GetEntity(root);
-					AnimatorComponent& animator = entity.GetOrAddComponent<AnimatorComponent>();
-					auto addState = [&](AnimatorController& controller, uint64_t clip) {
-						AnimatorState state;
-						state.Name = ClipLabel(clip);
-						for (int i = 1; controller.FindState(state.Name) >= 0; ++i) state.Name = ClipLabel(clip) + " " + std::to_string(i);
-						state.Clip = clip;
-						state.Position = { float(controller.States.size()) * 220.f, 0.f };
-						controller.States.push_back(std::move(state));
-					};
-					if (animator.Controller != 0) {
-						auto existing = AnimatorControllerLibrary::Get(animator.Controller);
-						AnimatorController controller = existing ? *existing : AnimatorController{};
-						// Overwriting a clip the controller already plays needs no second state.
-						if (std::none_of(controller.States.begin(), controller.States.end(), [guid](const AnimatorState& state) { return state.Clip == guid; })) {
-							addState(controller, guid);
-							AnimatorControllerLibrary::Save(animator.Controller, controller);
-						}
-					} else if (animator.Clip == 0 || animator.Clip == guid) {
-						animator.Clip = guid;
-					} else {
-						// A second clip needs a state machine to choose between them; it goes next to the new clip.
-						fs::path controllerFile = folder / Path::FromUtf8((rootName.empty() ? std::string("New Controller") : rootName) + k_AnimatorControllerExtension);
-						for (int i = 1; fs::exists(controllerFile, code); ++i)
-							controllerFile = folder / Path::FromUtf8((rootName.empty() ? std::string("New Controller") : rootName) + " " + std::to_string(i) + k_AnimatorControllerExtension);
-						AnimatorController controller;
-						addState(controller, animator.Clip);
-						addState(controller, guid);
-						if (AnimatorControllerLibrary::SaveToFile(Path::ToUtf8(controllerFile), controller)) {
-							animator.Controller = AssetRegistry::ImportAssetPathIncremental(Path::ToUtf8(controllerFile));
-							animator.Clip = 0;
-						}
+					auto& animator = scene->GetEntity(root).GetOrAddComponent<AnimatorComponent>();
+					if (!previousController) {
+						animator.Controller = created.Controller;
+						animator.Clip = created.Controller ? 0 : created.Clip;
 					}
 					animator.Runtime.Reset();
 					return std::vector<EntityHandle>{ root };
 				});
-				m_ClipGuid = guid;
+				m_ClipGuid = created.Clip;
 				m_Host.ShowStatus("Created " + Path::ToUtf8(file.filename()));
 			}
 
@@ -1118,6 +1085,7 @@ namespace Funke::UIEditor {
 				};
 				m_Sheet.MoveBegan = [this] {
 					BeginEdit("Move Keys");
+					m_MovingKeys = true;
 					m_DragOrigins.clear();
 					m_EventOrigins.clear();
 					for (int i : m_Events) m_EventOrigins.push_back(m_Clip.Events[size_t(i)].Time);
@@ -1126,11 +1094,10 @@ namespace Funke::UIEditor {
 						m_DragOrigins.push_back(t.IsDiscrete() ? t.DiscreteKeys[size_t(ref.Key)].Time : t.Curve.Keys[size_t(ref.Key)].Time);
 					}
 				};
-				m_Sheet.KeysMoved = [this](float delta) { MoveDraggedKeys(delta); LiveEdit(); };
+				m_Sheet.KeysMoved = [this](float delta) { if (m_Edit) { MoveDraggedKeys(delta); LiveEdit(); } };
 				m_Sheet.MoveEnded = [this](float delta) {
+					if (!m_Edit) return;
 					MoveDraggedKeys(delta);
-					if (!m_Events.empty()) SortEvents();
-					m_Keys.SortAndRemap(m_Clip);
 					CommitEdit();
 				};
 				m_Sheet.KeyRequested = [this](int row, float time) { if (TrackOfRow(row) == -2) AddEvent(time); else if (const int track = TrackOfRow(row); track >= 0) AddKeysAtTime({ track }, time); };
@@ -1260,8 +1227,9 @@ namespace Funke::UIEditor {
 					return t.Curve.Evaluate(time, t.RotationMode);
 				};
 				m_Curves.EditBegan = [this] { BeginEdit("Edit Curve"); };
-				m_Curves.Edited = [this] { CopyCurvesBack(); LiveEdit(); };
+				m_Curves.Edited = [this] { if (m_Edit) { CopyCurvesBack(); LiveEdit(); } };
 				m_Curves.EditEnded = [this] {
+					if (!m_Edit) return;
 					CopyCurvesBack();
 					CurveSelectionToKeys();
 					CommitEdit();
@@ -1502,14 +1470,14 @@ namespace Funke::UIEditor {
 			std::shared_ptr<const AnimationClip> m_LoadedPtr;
 			std::string m_ClipName;
 			std::vector<std::string> m_Errors;
-			std::optional<AnimationClip> m_EditBefore;
-			std::string m_EditLabel;
+			std::unique_ptr<ClipEditCommand> m_Edit;
 
 			// Dopesheet rows to tracks (-1 for group rows) and curves to tracks.
 			std::vector<int> m_RowTrack, m_CurveTracks;
 			AnimationKeySelection m_Keys;
 			std::vector<int> m_SelectedTracks;
 			std::vector<float> m_DragOrigins;
+			bool m_MovingKeys = false;
 
 			float m_Time = 0;
 			bool m_Playing = false, m_Recording = false, m_RecordOpen = false, m_CurvesMode = false;

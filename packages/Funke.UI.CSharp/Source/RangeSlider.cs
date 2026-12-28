@@ -20,8 +20,7 @@ public sealed class RangeSlider
         if (firstId == 0 || firstId > ulong.MaxValue - 16) throw new ArgumentOutOfRangeException(nameof(firstId));
         first = firstId;
         UiStrings.Track(this, static x => ((RangeSlider)x).Changed?.Invoke());
-        this.low = low;
-        this.high = high;
+        Set(low, high, false);
     }
 
     public event Action? Changed;
@@ -38,11 +37,48 @@ public sealed class RangeSlider
     /// <summary>Fires when a knob is let go or stepped.</summary>
     public event Action<double, double>? RangeCommitted;
 
-    public double Min { get; set; }
-    public double Max { get; set; } = 100;
+    private double min = 0, max = 100;
+    public double Min
+    {
+        get => min;
+        set
+        {
+            if (min == value) return;
+            min = value;
+            if (max < min) max = min;
+            UpdateBounds();
+        }
+    }
+    public double Max
+    {
+        get => max;
+        set
+        {
+            if (max == value) return;
+            max = value;
+            if (min > max) min = max;
+            UpdateBounds();
+        }
+    }
+
+    private void UpdateBounds()
+    {
+        if (!Set(low, high, false)) Changed?.Invoke();
+    }
+
     public double Step { get; set; } = 1;
+    private double minGap;
     /// <summary>The smallest distance between the knobs.</summary>
-    public double MinGap { get; set; }
+    public double MinGap
+    {
+        get => minGap;
+        set
+        {
+            if (minGap == value) return;
+            minGap = value;
+            UpdateBounds();
+        }
+    }
     public double Low { get => low; set => Set(value, high, false, 1); }
     public double High { get => high; set => Set(low, value, false, 0); }
     /// <summary>The screen-reader name, such as "Price".</summary>
@@ -75,8 +111,8 @@ public sealed class RangeSlider
 
     private bool Set(double lo, double hi, bool notify, int moving = -1)
     {
-        lo = Snap(lo);
-        hi = Snap(hi);
+        lo = moving < 0 ? Math.Clamp(lo, Min, Max) : Snap(lo);
+        hi = moving < 0 ? Math.Clamp(hi, Min, Max) : Snap(hi);
         double gap = Math.Max(0, Math.Min(MinGap, Max - Min));
         // The knob being moved stops at the other one; an end set from code wins and pushes the other.
         if (hi - lo < gap)

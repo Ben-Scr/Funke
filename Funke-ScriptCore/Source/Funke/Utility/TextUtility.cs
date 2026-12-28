@@ -165,9 +165,10 @@ public static class TextUtils
     public static string WrapWith(string s, char beginMark, char endMark) => $"{beginMark}{s}{endMark}";
     public static string WrapWith(string s, char mark) => WrapWith(s, mark, mark);
 
-    public static string ToColoredString(string text, string hexColor) 
+    /// <summary>Wraps text in a rich text color tag. <paramref name="hexColor"/> is RRGGBB or RRGGBBAA, with or without a leading #, so <see cref="Color.ToHex"/> fits.</summary>
+    public static string ToColoredString(string text, string hexColor)
     {
-        return $"<color=#{hexColor}>{text}</color>";
+        return $"<color=#{hexColor?.TrimStart('#')}>{text}</color>";
     }
 
     public static int DifferentCharsCount(string s)

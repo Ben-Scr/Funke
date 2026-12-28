@@ -16,13 +16,13 @@ public:
     }
     static Quaternion AngleAxis(float degrees, Vector3 axis) {
         if (!Mathf.FkFinite(degrees) || !Vector3.TryNormalize(axis, axis)) return Identity;
-        float half = degrees * (Mathf.PI / 360.0f);
+        float half = Mathf.FkHalfRadians(degrees);
         float sine = Mathf.Sin(half);
         return Quaternion(axis.X * sine, axis.Y * sine, axis.Z * sine, Mathf.Cos(half)).Normalized();
     }
     static Quaternion Euler(Vector3 degrees) {
         if (!Mathf.FkFinite(degrees.X) || !Mathf.FkFinite(degrees.Y) || !Mathf.FkFinite(degrees.Z)) return Identity;
-        float x = degrees.X * (Mathf.PI / 360.0f), y = degrees.Y * (Mathf.PI / 360.0f), z = degrees.Z * (Mathf.PI / 360.0f);
+        float x = Mathf.FkHalfRadians(degrees.X), y = Mathf.FkHalfRadians(degrees.Y), z = Mathf.FkHalfRadians(degrees.Z);
         float cx = Mathf.Cos(x), cy = Mathf.Cos(y), cz = Mathf.Cos(z);
         float sx = Mathf.Sin(x), sy = Mathf.Sin(y), sz = Mathf.Sin(z);
         return Quaternion(sx * cy * cz - cx * sy * sz, cx * sy * cz + sx * cy * sz,

@@ -46,7 +46,7 @@ namespace Funke {
 		const int action = DialogFooter({ FNK_TR("launcher.rename.cancel"), FNK_TR("launcher.rename.save") }, 1, canCommit);
 		if ((action == 1 || submitted) && canCommit) {
 			if (m_Registry.RenameProject(m_PendingRenameProject->Path, trimmed)) {
-				m_Registry.Save();
+				SaveRegistry();
 			}
 			m_PendingRenameProject.reset();
 			ImGui::CloseCurrentPopup();

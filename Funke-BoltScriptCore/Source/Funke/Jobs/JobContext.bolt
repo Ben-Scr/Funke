@@ -10,12 +10,13 @@ public:
     int FrameNumber;
     uint BaseSeed;
     JobContext(Funke.EntityCommandBuffer.ParallelWriter ecb,float deltaTime,int frameNumber,uint baseSeed){
-        Ecb=ecb;DeltaTime=deltaTime;FrameNumber=frameNumber;BaseSeed=baseSeed;
+        Ecb=ecb;DeltaTime=deltaTime;FrameNumber=frameNumber;
+        // GetRng XORs the unshifted salt into the worker state.
+        BaseSeed=baseSeed==0u?((JobRandom.FkFrameSalt(frameNumber)<<1)|1u):baseSeed;
     }
     JobRandom GetRng(){return JobRandom.ForCurrentWorker(BaseSeed,FrameNumber);}
     static JobContext ForFrame(Funke.EntityCommandBuffer.ParallelWriter ecb,uint baseSeed=0u){
         int frame=Funke.Time.FrameCount;
-        uint seed=baseSeed==0u?(uint)frame*2654435761u:baseSeed;
-        return JobContext(ecb,Funke.Time.DeltaTime,frame,seed==0u?1u:seed);
+        return JobContext(ecb,Funke.Time.DeltaTime,frame,baseSeed);
     }
 }

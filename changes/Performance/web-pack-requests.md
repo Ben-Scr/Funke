@@ -1,0 +1,1 @@
+- A synchronous Web asset read can satisfy an async request queued in the same JavaScript turn. For a 2 MiB pack in Chrome with a 150 ms server delay, this cut two requests to one and reduced the blocking read from 317 to 166 ms.

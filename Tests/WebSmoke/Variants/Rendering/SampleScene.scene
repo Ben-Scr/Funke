@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "SampleScene",
+  "systems": [],
+  "entities": [
+    { "name": "Camera", "Transform3D": { "posZ": 11 }, "Camera3D": { "background": 0, "fov": 50 } },
+    { "name": "Output", "Transform3D": { "scaleX": 7, "scaleY": 4, "scaleZ": 0.2 },
+      "MeshRenderer": { "mesh": 0, "material": "7500000000000000503" },
+      "Scripts": [ { "className": "WebRenderingProbe", "type": "Managed" } ] }
+  ]
+}

@@ -31,12 +31,67 @@
 #include <bit>
 #include <limits>
 #include <optional>
+#if defined(__EMSCRIPTEN__) && !defined(__wasm64__)
+#include <emscripten/emscripten.h>
+#include <cstddef>
+#endif
 #if defined(__wasm_simd128__)
 #include <wasm_simd128.h>
 #endif
 
 namespace Funke {
 	using namespace Renderer3DDetail;
+
+#if defined(__EMSCRIPTEN__) && !defined(__wasm64__)
+	// Cross the Wasm boundary once per draw list. The pass and all handles stay alive
+	// for this synchronous call. Match the binding changes in the generic encoder.
+	EM_JS(void, FunkeWeb_DrawMeshes, (void* passHandle, void* instances, const void* draws, unsigned count), {
+		const pass = WebGPU.getJsObject(passHandle);
+		const words = HEAPU32;
+		let pipeline = 0, frame = 0, material = 0, reflection = 0, vertices = 0, indices = 0;
+		pass.setVertexBuffer(1, WebGPU.getJsObject(instances));
+		let i = draws >>> 2;
+		for (const end = i + count * 10; i < end; i += 10) {
+			if (pipeline !== words[i]) {
+				pipeline = words[i];
+				pass.setPipeline(WebGPU.getJsObject(pipeline));
+				frame = material = 0;
+			}
+			if (frame !== words[i + 1]) {
+				frame = words[i + 1];
+				pass.setBindGroup(0, WebGPU.getJsObject(frame));
+			}
+			if (words[i + 2] && material !== words[i + 2]) {
+				material = words[i + 2];
+				pass.setBindGroup(1, WebGPU.getJsObject(material));
+			}
+			if (words[i + 9] && reflection !== words[i + 9]) {
+				reflection = words[i + 9];
+				pass.setBindGroup(3, WebGPU.getJsObject(reflection));
+			}
+			if (vertices !== words[i + 3]) {
+				vertices = words[i + 3];
+				pass.setVertexBuffer(0, WebGPU.getJsObject(vertices));
+			}
+			if (indices !== words[i + 4]) {
+				indices = words[i + 4];
+				pass.setIndexBuffer(WebGPU.getJsObject(indices), 'uint32');
+			}
+			pass.drawIndexed(words[i + 5], words[i + 6], words[i + 8], 0, words[i + 7]);
+		}
+	});
+
+	void Renderer3D::GpuState::EncodeBundleDraws(const DirectDrawEncoder& encoder, const BundlePassKey& key,
+		const std::vector<BundleDraw>& draws) {
+		static_assert(sizeof(BundleDraw) == 40 && offsetof(BundleDraw, Pipeline) == 0
+			&& offsetof(BundleDraw, FrameGroup) == 4 && offsetof(BundleDraw, MaterialGroup) == 8
+			&& offsetof(BundleDraw, Vertices) == 12 && offsetof(BundleDraw, Indices) == 16
+			&& offsetof(BundleDraw, IndexCount) == 20 && offsetof(BundleDraw, InstanceCount) == 24
+			&& offsetof(BundleDraw, FirstInstance) == 28 && offsetof(BundleDraw, FirstIndex) == 32
+			&& offsetof(BundleDraw, ReflectionGroup) == 36);
+		FunkeWeb_DrawMeshes(encoder.Handle, key.Instances, draws.data(), static_cast<unsigned>(draws.size()));
+	}
+#endif
 
 	namespace {
 		bool SameInstance(const MeshInstance& a, const MeshInstance& b) {
@@ -308,9 +363,7 @@ namespace Funke {
 			}
 		}
 
-		gpu.Instances.clear();
 		gpu.LightProbeBounds.clear();
-		gpu.DrawItems.clear();
 		gpu.FrameTextures.clear();
 		ResetFrameLookup(gpu.FrameTextureSlots);
 		gpu.FrameMeshes.clear();
@@ -757,14 +810,78 @@ namespace Funke {
 					return asset ? customMeshSlot(meshGuid, *asset) : std::optional<size_t>(meshIndex);
 				});
 		};
-		for (Scene* scene : scenes) {
-			submitFrom(*scene);
-			const auto meshes = meshesOf(*scene);
-			updateStaleWorlds(meshes);
+		// Reuse only the built-in opaque material. Asset lifetimes, LODs, shadows and
+		// editor passes keep their normal per-view submission and resource resolution.
+		auto& previous = gpu.Primitives;
+		bool cacheable = scenes.size() == 1 && !mirror && !wireframe && !outlineScene && !surfacePick
+			&& !shadowsEnabled && !localTileCount && gpu.SkinnedCandidates.empty();
+		auto primitive = [](const MeshRendererComponent& renderer, const Transform3DComponent& transform) {
+			return transform.WorldVersion && !renderer.Material && !renderer.CustomMesh && !renderer.FarMesh
+				&& static_cast<size_t>(renderer.Mesh) < k_MeshTypeCount;
+		};
+		const glm::mat4 viewProjection = view.Projection * relativeView;
+		bool instancesChanged = false;
+		auto reusePrimitives = [&]() {
+			if (!cacheable || !previous.Valid || previous.ViewProjection != viewProjection || previous.Origin != origin
+				|| previous.SceneId != static_cast<uint64_t>(scenes.front()->GetSceneId())
+				|| previous.Generation != scenes.front()->GetContentGeneration()) return false;
+			submitFrom(*scenes.front());
+			const auto meshes = meshesOf(*submitScene);
+			size_t index = 0;
 			for (EntityHandle entity : meshes) {
 				if (EditorVisibility::IsHidden(*submitRegistry, entity)) continue;
+				if (index == previous.Inputs.size()) return false;
+				auto& input = previous.Inputs[index++];
 				const auto [renderer, transform] = meshes.get<const MeshRendererComponent, const Transform3DComponent>(entity);
-				submitMesh(entity, renderer, transform);
+				if (input.Entity != entity || !primitive(renderer, transform) || input.Mesh != renderer.Mesh
+					|| input.Lit != (renderer.Lit && m_ViewOptions.Lighting) || input.Tint != ToVec4(renderer.Color)) return false;
+				if (input.WorldVersion == transform.WorldVersion) continue;
+
+				// Moving a primitive changes its instance data, but only a visibility
+				// transition changes the membership or order of the opaque batches.
+				const auto mesh = static_cast<size_t>(renderer.Mesh);
+				const auto& entry = worldOf(entity, transform);
+				const auto world = relativeWorld(entry);
+				const auto& min = gpu.MeshBoundsMin[mesh];
+				const auto& max = gpu.MeshBoundsMax[mesh];
+				const auto bounds = cull((min + max) * 0.5f, (max - min) * 0.5f, world, true, false);
+				if (bounds.Visibility.Visible != (input.Instance != UINT32_MAX)) return false;
+				input.WorldVersion = transform.WorldVersion;
+				if (!bounds.Visibility.Visible) continue;
+				auto& instance = gpu.Instances[input.Instance];
+				for (int i = 0; i < 4; ++i) instance.Model[i] = world[i];
+				for (int i = 0; i < 3; ++i) instance.Normal[i] = glm::vec4(entry.Normal[i], 0.0f);
+				instancesChanged = true;
+			}
+			if (index != previous.Inputs.size()) return false;
+			// The single fallback binding always occupies slot zero. Reacquire it
+			// through the normal resource cache even when the draw list is unchanged.
+			textureSlot(gpu.GetMaterialBindGroup(device, {}, k_FallbackMaterial), k_FallbackMaterial.DoubleSided,
+				BackFacesFirst(k_FallbackMaterial));
+			return true;
+		};
+		const bool reused = reusePrimitives();
+		previous.Valid = false; // Only publish after the instance buffer is ready.
+		if (!reused) {
+			gpu.Instances.clear();
+			gpu.DrawItems.clear();
+			previous.Inputs.clear();
+			for (Scene* scene : scenes) {
+				submitFrom(*scene);
+				const auto meshes = meshesOf(*scene);
+				updateStaleWorlds(meshes);
+				for (EntityHandle entity : meshes) {
+					if (EditorVisibility::IsHidden(*submitRegistry, entity)) continue;
+					const auto [renderer, transform] = meshes.get<const MeshRendererComponent, const Transform3DComponent>(entity);
+					const size_t first = gpu.Instances.size();
+					submitMesh(entity, renderer, transform);
+					cacheable = cacheable && primitive(renderer, transform);
+					if (cacheable) {
+						previous.Inputs.push_back({ entity, transform.WorldVersion,
+							first == gpu.Instances.size() ? UINT32_MAX : static_cast<uint32_t>(first),
+							renderer.Mesh, renderer.Lit && m_ViewOptions.Lighting, ToVec4(renderer.Color) });
+					}
+				}
 			}
 		}
 		if (foreignCasters) {
@@ -963,7 +1080,7 @@ namespace Funke {
 		const auto firstTransparent = std::partition(gpu.DrawItems.begin(), gpu.DrawItems.end(),
 			[](const DrawItem& item) { return !item.Transparent; });
 		const size_t transparentBegin = static_cast<size_t>(firstTransparent - gpu.DrawItems.begin());
-		gpu.GroupOpaqueItems(transparentBegin);
+		if (!reused) gpu.GroupOpaqueItems(transparentBegin);
 		// Weighted blended items go last and batch by key: their order does not matter.
 		std::sort(firstTransparent, gpu.DrawItems.end(), [](const DrawItem& a, const DrawItem& b) {
 			if (a.WeightedBlended != b.WeightedBlended) return b.WeightedBlended;
@@ -1088,7 +1205,15 @@ namespace Funke {
 		if (!lighting.Selected.empty()) {
 			queue.WriteBuffer(gpu.LightBuffer, 0, gpu.LightUpload.data(), lighting.Selected.size() * sizeof(GpuLight));
 		}
-		const bool sameCasterModels = gpu.UploadInstances(queue);
+		const bool sameCasterModels = (reused && !instancesChanged && gpu.InstanceUpload.size() == instanceCount)
+			|| gpu.UploadInstances(queue);
+		if (cacheable) {
+			previous.ViewProjection = viewProjection;
+			previous.Origin = origin;
+			previous.SceneId = static_cast<uint64_t>(scenes.front()->GetSceneId());
+			previous.Generation = scenes.front()->GetContentGeneration();
+			previous.Valid = true;
+		}
 		const size_t sunCount = frame.Params.w >= 0.0f ? std::max<size_t>(cascadeCount, 1) : 0;
 		const size_t localShadowTiles = localShadowPass ? localTileCount : 0;
 		// This view's mirrored pass drew the shadow maps with these very matrices already.
@@ -1712,6 +1837,25 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 			std::stable_partition(draws.begin(), draws.end(), [](const PickDraw& draw) { return draw.OnRay; });
 			draws.resize(SurfacePick3D::k_MaxDraws);
 		}
+
+		// Evict between requests, never while a single pick needs all its candidates.
+		if (!pick.WaitingForPipeline() && gpu.CustomPickPipelines.size() > 32) gpu.CustomPickPipelines.clear();
+#if defined(FNK_PLATFORM_WEB)
+		bool pending = false;
+		for (const PickDraw& draw : draws) {
+			const auto& program = *gpu.FrameCustoms[gpu.DrawItems[draw.Item].Custom - 1].Program;
+			if (gpu.GetCustomPickPipeline(program)) continue;
+			if (gpu.CustomPickPipelines.contains(program.Id)) {
+				pick.Fail();
+				return;
+			}
+			pending = true;
+		}
+		if (pending) {
+			pick.AwaitPipeline();
+			return;
+		}
+#endif
 
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		wgpu::Queue queue = WebGPUBackend::GetQueue();

@@ -19,7 +19,7 @@ namespace Funke {
 		static constexpr wgpu::TextureFormat k_DepthFormat = wgpu::TextureFormat::Depth32Float;
 
 		void Arm(const Scene& scene, const glm::vec2& ndc);
-		bool IsArmedFor(const Scene& scene) const { return m_State == State::Armed && m_Scene == &scene; }
+		bool IsArmedFor(const Scene& scene) const { return IsArmed() && m_Scene == &scene; }
 		bool IsBusy() const { return m_State != State::Idle; }
 		const glm::vec2& GetNdc() const { return m_Ndc; }
 
@@ -34,6 +34,10 @@ namespace Funke {
 			bool truncated, const glm::mat4& inverseViewProjection, const glm::vec3& origin, uint64_t submitSerial);
 		// The armed scene drew no mesh through fn vertex: every entity keeps bounds picking.
 		void CompleteWithoutDraws();
+		// Keep the request armed while WebGPU validates a candidate's pick pipeline.
+		void AwaitPipeline() { m_State = State::WaitingForPipeline; }
+		bool WaitingForPipeline() const { return m_State == State::WaitingForPipeline; }
+		void Fail() { m_State = State::Failed; }
 		// Issues the map once the encoder holding End's copy is submitted (submitSerial changed).
 		void OnSubmitted(uint64_t submitSerial);
 
@@ -42,7 +46,8 @@ namespace Funke {
 		void Release();
 
 	private:
-		enum class State : uint8_t { Idle, Armed, AwaitingSubmit, Mapping, Ready, Failed };
+		enum class State : uint8_t { Idle, Armed, WaitingForPipeline, AwaitingSubmit, Mapping, Ready, Failed };
+		bool IsArmed() const { return m_State == State::Armed || WaitingForPipeline(); }
 		struct MapResult {
 			std::atomic<bool> Done{ false };
 			bool Ok = false;

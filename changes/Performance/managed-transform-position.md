@@ -1,0 +1,1 @@
+- C# scripts now read and write Transform2D world positions with one native call per operation. In the Windows D3D12 benchmark on a Ryzen 9 7900X and Radeon RX 7800 XT, frame time fell from 0.640 to 0.514 ms for 1,000 moving sprites and from 3.514 to 2.724 ms for 10,000. Update ScriptCore and the engine together for interop version 91.

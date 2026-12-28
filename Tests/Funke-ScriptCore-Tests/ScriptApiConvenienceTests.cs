@@ -110,6 +110,25 @@ public unsafe class LogInvariantCultureTests
 public class GraphDefaultTests
 {
     [Fact]
+    public void InteriorKeyIsExactEvenWithAVerticalTangent()
+    {
+        var graph = new Graph
+        {
+            Keys =
+            [
+                new(new(0, 0), default, new(0.5f, 0)),
+                new(new(0.5f, 0), new(0, 1), default),
+                new(new(1, 0), default, default),
+            ],
+        };
+        Assert.Equal(0f, graph.Evaluate(0.5f));
+        Assert.True(graph.Evaluate(MathF.BitDecrement(0.5f)) > 0f);
+        Assert.Equal(0f, graph.Evaluate(MathF.BitIncrement(0.5f)));
+        graph.Keys[1] = new(new(0.5f, -2.5f), new(0, 1), default);
+        Assert.Equal(-2.5f, graph.Evaluate(0.5f));
+    }
+
+    [Fact]
     public void NewGraphIsALinearRampFromZeroToOne()
     {
         var g = new Graph();

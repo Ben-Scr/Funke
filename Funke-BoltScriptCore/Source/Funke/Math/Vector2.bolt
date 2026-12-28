@@ -15,18 +15,26 @@ public:
     Vector2(float scalar = 0.0f) { X = scalar; Y = scalar; }
     Vector2(float x, float y) { X = x; Y = y; }
     Vector2(Vector3 v) { X = v.X; Y = v.Y; }
-    float Length() { return Mathf.Sqrt(X * X + Y * Y); }
+    private static double Magnitude(double x, double y) {
+        return Math.Sqrt<double>(x * x + y * y);
+    }
+    float Length() { return (float)Magnitude(X, Y); }
     float LengthSquared() { return X * X + Y * Y; }
     Vector2 Normalized() {
-        float len = Length();
-        return len > Mathf.Epsilon ? Vector2(X / len, Y / len) : Zero;
+        double length = Magnitude(X, Y);
+        return length > Mathf.Epsilon ? Vector2((float)(X / length), (float)(Y / length)) : Zero;
     }
     void Normalize() {
-        float len = Length();
-        if (len > Mathf.Epsilon) { X /= len; Y /= len; }
+        double length = Magnitude(X, Y);
+        if (length > Mathf.Epsilon) {
+            X = (float)(X / length);
+            Y = (float)(Y / length);
+        }
     }
     static float Dot(Vector2 a, Vector2 b) { return a.X * b.X + a.Y * b.Y; }
-    static float Distance(Vector2 a, Vector2 b) { return (a - b).Length(); }
+    static float Distance(Vector2 a, Vector2 b) {
+        return (float)Magnitude((double)a.X - b.X, (double)a.Y - b.Y);
+    }
     static Vector2 SmoothDamp(Vector2 current, Vector2 target, Vector2& velocity, float smoothTime,
         float deltaTime) {
         return SmoothDamp(current, target, velocity, smoothTime, deltaTime, Mathf.Infinity);
@@ -40,24 +48,25 @@ public:
     }
     static Vector2 Lerp(Vector2 a, Vector2 b, float t) {
         t = Mathf.Clamp01(t);
-        return Vector2(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
+        return Vector2(Mathf.LerpUnclamped(a.X, b.X, t), Mathf.LerpUnclamped(a.Y, b.Y, t));
     }
     static Vector2 MoveTowards(Vector2 current, Vector2 target, float maxDelta) {
-        Vector2 diff = target - current;
-        float dist = diff.Length();
-        if (dist <= maxDelta || dist < Mathf.Epsilon) return target;
-        return current + diff / dist * maxDelta;
+        double x = (double)target.X - current.X, y = (double)target.Y - current.Y;
+        double distance = Math.Sqrt<double>(x * x + y * y);
+        if (distance == 0 || distance <= maxDelta) return target;
+        double scale = maxDelta / distance;
+        return Vector2((float)(current.X + x * scale), (float)(current.Y + y * scale));
     }
     static Vector2 Reflect(Vector2 direction, Vector2 normal) {
-        float dot = Dot(direction, normal);
-        return direction - 2.0f * dot * normal;
+        double twice = 2.0 * ((double)direction.X * normal.X + (double)direction.Y * normal.Y);
+        return Vector2((float)(direction.X - twice * normal.X), (float)(direction.Y - twice * normal.Y));
     }
     static Vector2 Perpendicular(Vector2 v) { return Vector2(-v.Y, v.X); }
     static float Angle(Vector2 from, Vector2 to) {
-        float denom = Mathf.Sqrt(from.LengthSquared() * to.LengthSquared());
-        if (denom < Mathf.Epsilon) return 0.0f;
-        float dot = Mathf.Clamp(Dot(from, to) / denom, -1.0f, 1.0f);
-        return Mathf.Acos(dot) * Mathf.Rad2Deg;
+        double cross = (double)from.X * to.Y - (double)from.Y * to.X;
+        double dot = (double)from.X * to.X + (double)from.Y * to.Y;
+        if (cross == 0 && dot == 0) return 0;
+        return (float)(Math.Atan2<double>(Math.Abs<double>(cross), dot) * Mathf.Rad2Deg);
     }
     void Clamp(Vector2 min, Vector2 max) {
         X = Mathf.Clamp(X, min.X, max.X);

@@ -1,0 +1,2 @@
+- In the Project panel, refreshing 1,000 PNG search results after a file notification fell from 118.46 to 12.49 ms. A new search for those images fell from 62.18 to 12.55 ms on Windows x64 Release with a Ryzen 9 7900X and Radeon RX 7800 XT.
+- With 10,000 files open in the Project panel, a Markdown notification from another folder took 0.53 ms instead of 22.75 ms. A local metadata notification took 17.49 ms instead of 21.86 ms on Windows x64 Release with a Ryzen 9 7900X and Radeon RX 7800 XT.

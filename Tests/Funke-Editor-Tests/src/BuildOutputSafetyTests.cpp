@@ -262,3 +262,25 @@ TEST_CASE("Build output comparison is case-insensitive on Windows") {
 		== OutputPathError::AssetsDirectory);
 }
 #endif
+
+TEST_CASE("Build output keeps Unicode filenames and rejects protected directories") {
+	ScopedBuildOutputDirectory directory;
+	const auto name = Funke::Path::FromUtf8("\xe7\x8c\xab");
+	for (int mask = 1; mask <= 7; ++mask) {
+		const auto root = directory.Root / std::to_string(mask) / ((mask & 1) ? name : std::filesystem::path("project"));
+		const auto assets = root / "Assets";
+		const auto output = root / "Builds" / ((mask & 2) ? name : std::filesystem::path("player"));
+		const auto file = (mask & 4) ? name : std::filesystem::path("image");
+		std::filesystem::create_directories(assets / file);
+		std::ofstream(assets / file / "icon.png") << "data";
+		const auto snapshot = CaptureDirectoryFingerprint(assets);
+		REQUIRE(snapshot.Succeeded());
+		REQUIRE(snapshot.Entries.size() == 1);
+		CHECK(snapshot.Entries.front().RelativePath == Funke::Path::ToUtf8(file) + "/icon.png");
+		CHECK(ValidateOutputPath(root, assets, output).IsValid());
+		CHECK_FALSE(ValidateOutputPath(root, assets, assets / name).IsValid());
+		std::filesystem::create_directories(output);
+		std::ofstream(output / "unrelated") << "keep";
+		CHECK(ValidateOutputPath(root, assets, output).Error == OutputPathError::UnownedExistingDirectory);
+	}
+}

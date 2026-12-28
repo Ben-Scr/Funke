@@ -184,7 +184,7 @@ namespace Funke {
 		// Copy path before mutating: entry may reference a string inside m_Registry's vector (invalidated by remove_if).
 		const std::string path = entry.Path;
 		m_Registry.RemoveProject(path);
-		m_Registry.Save();
+		SaveRegistry();
 		m_ProjectSizeTasks.erase(path);
 		m_CreatedAtCache.erase(path);
 		m_EngineVersionCache.erase(path);
@@ -224,7 +224,7 @@ namespace Funke {
 		std::string loadError;
 		if (FunkeProject::TryLoad(path, project, &loadError, false)) {
 			m_Registry.AddProject(project.Name, project.RootDirectory);
-			m_Registry.Save();
+			SaveRegistry();
 		}
 		else {
 			ShowError(loadError);

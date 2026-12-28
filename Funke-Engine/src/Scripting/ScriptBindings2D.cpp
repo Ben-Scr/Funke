@@ -71,9 +71,9 @@ namespace Funke {
 		Scene* scene = nullptr; \
 		EntityHandle handle = entt::null; \
 		if (!ResolveEntityReference(entityID, scene, handle)) return failReturn; \
-		if (!scene->IsValid(handle)) return failReturn; \
-		if (!scene->HasComponent<Type>(handle)) return failReturn; \
-		auto& comp = scene->GetComponent<Type>(handle)
+		auto* resolvedComponent = scene->GetRegistry().try_get<Type>(handle); \
+		if (!resolvedComponent) return failReturn; \
+		auto& comp = *resolvedComponent
 	// ── Transform2D ─────────────────────────────────────────────────────
 
 	using ScriptTransform2D::ComputeWorldTransform2D;
@@ -120,17 +120,20 @@ namespace Funke {
 		return true;
 	}
 
-	static void Funke_Transform2D_GetPosition(uint64_t entityID, float* outX, float* outY)
+	static int Funke_Transform2D_GetPosition(uint64_t entityID, float* outX, float* outY)
 	{
-		GET_COMPONENT(Transform2DComponent, entityID, (void)(*outX = 0, *outY = 0));
+		*outX = *outY = 0;
+		GET_COMPONENT(Transform2DComponent, entityID, 0);
 		const Vec2 position = GetCurrentWorld(*scene, handle, comp).Position;
 		*outX = position.x; *outY = position.y;
+		return 1;
 	}
 
-	static void Funke_Transform2D_SetPosition(uint64_t entityID, float x, float y)
+	static int Funke_Transform2D_SetPosition(uint64_t entityID, float x, float y)
 	{
-		GET_COMPONENT(Transform2DComponent, entityID, );
+		GET_COMPONENT(Transform2DComponent, entityID, 0);
 		ScriptTransform2D::SetWorldPosition(*scene, handle, comp, { x, y });
+		return 1;
 	}
 
 	static float Funke_Transform2D_GetRotation(uint64_t entityID)

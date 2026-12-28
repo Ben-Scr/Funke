@@ -46,7 +46,11 @@ namespace Funke {
 
 	void KnownFileStamps::Record(const std::string& path) {
 		if (path.empty()) return;
-		const FileStamp stamp = FileStamp::Read(path);
+		RecordSnapshot(path, FileStamp::Read(path));
+	}
+
+	void KnownFileStamps::RecordSnapshot(const std::string& path, const FileStamp& stamp) {
+		if (path.empty()) return;
 		std::lock_guard<std::mutex> lock(s_Mutex);
 		s_Stamps[MakeKey(path)] = stamp;
 	}

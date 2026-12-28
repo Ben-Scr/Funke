@@ -72,7 +72,7 @@ public unsafe class CameraConvenienceTests : IDisposable
     [UnmanagedCallersOnly] private static float OrthoSize2D(ulong id) => s_OrthoSize2D;
     [UnmanagedCallersOnly] private static float Zoom2D(ulong id) => s_Zoom2D;
     [UnmanagedCallersOnly] private static float Rotation2D(ulong id) => s_Rotation2D;
-    [UnmanagedCallersOnly] private static void Position2D(ulong id, float* x, float* y) { *x = s_Position2D.X; *y = s_Position2D.Y; }
+    [UnmanagedCallersOnly] private static int Position2D(ulong id, float* x, float* y) { *x = s_Position2D.X; *y = s_Position2D.Y; return 1; }
 
     private static float HalfHeightAtUnitDepth => s_Orthographic ? s_OrthoSize : MathF.Tan(s_Fov * MathF.PI / 360f);
     private static float Aspect => (float)s_ScreenW / s_ScreenH;

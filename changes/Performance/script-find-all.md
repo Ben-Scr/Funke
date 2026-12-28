@@ -1,0 +1,1 @@
+- Finding and loading 5,000 material references through the native script binding fell from 278 to 11 ms after cached paths expired on a Ryzen 9 7900X running Windows Release.

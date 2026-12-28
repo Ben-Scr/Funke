@@ -89,6 +89,7 @@ namespace Funke {
 		struct PrefetchedImage {
 			JobHandle Handle;
 			std::unique_ptr<ImageData> Image;
+			std::string CanonicalKey;
 			uint64_t Bytes = 0;
 		};
 		std::unordered_map<std::string, std::shared_ptr<PrefetchedImage>> g_Prefetched;
@@ -96,7 +97,7 @@ namespace Funke {
 		// Above this many decoded bytes waiting for upload, further prefetches leave decoding to the loader.
 		constexpr uint64_t k_MaxPrefetchedBytes = 1ull << 30;
 
-		std::unique_ptr<ImageData> TakePrefetched(const std::string& path) {
+		std::unique_ptr<ImageData> TakePrefetched(const std::string& path, std::string& canonicalKey) {
 			const auto found = g_Prefetched.find(path);
 			if (found == g_Prefetched.end()) return {};
 			const std::shared_ptr<PrefetchedImage> entry = std::move(found->second);
@@ -104,6 +105,7 @@ namespace Funke {
 			// Work-steals while waiting, so the main thread decodes alongside the workers.
 			Job::Wait(entry->Handle);
 			g_PrefetchedBytes.fetch_sub(entry->Bytes, std::memory_order_relaxed);
+			canonicalKey = std::move(entry->CanonicalKey);
 			return std::move(entry->Image);
 		}
 
@@ -202,17 +204,24 @@ namespace Funke {
 		// slot-0/generation-0 texture (the first one ever loaded), duplicating it.
 		if (IsValid(existing)) return existing;
 
-		auto image = TakePrefetched(pathStr);
+		std::string canonicalKey;
+		auto image = TakePrefetched(pathStr, canonicalKey);
 		if (!image) image = Texture2D::DecodeFileToCpu(pathStr.c_str(), false);
 		if (!image) {
 			FNK_CORE_WARN_TAG("TextureManager", "Failed to decode texture: {}", pathStr);
 			return TextureHandle{};
 		}
-		return LoadTextureFromImage(pathStr, *image, filter, u, v);
+		return UploadImage(pathStr, *image, filter, u, v, std::move(canonicalKey));
 	}
 
 	TextureHandle TextureManager::LoadTextureFromImage(const std::string& path, const ImageData& image,
 		Filter filter, Wrap u, Wrap v)
+	{
+		return UploadImage(path, image, filter, u, v, {});
+	}
+
+	TextureHandle TextureManager::UploadImage(const std::string& path, const ImageData& image,
+		Filter filter, Wrap u, Wrap v, std::string canonicalKey)
 	{
 		if (!s_IsInitialized || path.empty()) return TextureHandle{};
 		if (filter == Filter::Default) filter = Filter::Point;
@@ -249,7 +258,7 @@ namespace Funke {
 		g_PathIndex[HashLookupKey(path, filter, u, v)] =
 			static_cast<std::uint32_t>(idx) + 1u;
 		EnsureCanonicalKeyCapacity(s_Textures.size());
-		g_CanonicalKeys[idx] = CanonicalPathKey(path);
+		g_CanonicalKeys[idx] = canonicalKey.empty() ? CanonicalPathKey(path) : std::move(canonicalKey);
 		return TextureHandle{ idx, slot.Generation };
 	}
 
@@ -313,7 +322,7 @@ namespace Funke {
 		const std::string path = AssetRegistry::ResolvePath(assetId);
 		if (path.empty()) return TextureHandle{};
 
-		const TextureMeta meta = AssetRegistry::ReadTextureMeta(path);
+		const TextureMeta meta = AssetRegistry::ReadTextureMetaForLoad(assetId, path);
 		if (meta.HasImportBlock) {
 			filter = meta.Import.FilterMode;
 			u      = meta.Import.WrapU;
@@ -348,6 +357,9 @@ namespace Funke {
 				}
 				entry->Bytes = bytes;
 				entry->Image = std::move(image);
+				// Resolve the hot-reload key alongside the decoded file. Job::Wait
+				// publishes both to the main thread before the slot becomes visible.
+				entry->CanonicalKey = CanonicalPathKey(path);
 			});
 			g_Prefetched.emplace(std::move(path), std::move(entry));
 			++scheduled;
@@ -694,6 +706,7 @@ namespace Funke {
 			}
 		}
 
+		const bool checkRetention = AssetLoader::HasRetainedAssets();
 		std::vector<TextureHandle> toFree;
 		toFree.reserve(s_Textures.size());
 		for (size_t i = 0; i < s_Textures.size(); ++i) {
@@ -703,10 +716,9 @@ namespace Funke {
 			// no provider sees script-held references, so purging them would pull them out from under scripts.
 			if (g_RuntimeIndexToUuid.contains(static_cast<uint32_t>(i))) continue;
 			TextureHandle handle{ static_cast<uint16_t>(i), slot.Generation };
-			if (AssetLoader::IsAssetRetained(GetTextureAssetUUID(handle))) continue;
-			if (!referenced.contains(handle)) {
-				toFree.push_back(handle);
-			}
+			if (referenced.contains(handle)) continue;
+			if (checkRetention && AssetLoader::IsAssetRetained(GetTextureAssetUUID(handle))) continue;
+			toFree.push_back(handle);
 		}
 
 		for (TextureHandle handle : toFree) {

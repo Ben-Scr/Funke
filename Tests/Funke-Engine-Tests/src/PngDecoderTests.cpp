@@ -1,8 +1,10 @@
 #include <doctest/doctest.h>
 
 #include "Graphics/ImageData.hpp"
+#include "Graphics/PngDecoder.hpp"
 #include "Graphics/Texture2D.hpp"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -217,7 +219,12 @@ TEST_CASE("PNG textures decode exactly for every row filter, with alpha, without
 	REQUIRE(rgba);
 	REQUIRE(rgba->Width == k_Width);
 	REQUIRE(rgba->Height == k_Height);
+	CHECK(rgba->OwnedPixels.size() == size_t(k_Width * k_Height * 4));
 	CHECK(WrongPixels(*rgba, Pattern) == 0);
+
+	auto flippedRgba = Decode(k_Rgba, true);
+	REQUIRE(flippedRgba);
+	CHECK(WrongPixels(*flippedRgba, [](int x, int y) { return Pattern(x, k_Height - 1 - y); }) == 0);
 
 	auto opaque = [](int x, int y) { auto c = Pattern(x, y); c[3] = 255; return c; };
 	auto rgb = Decode(k_Rgb);
@@ -231,6 +238,47 @@ TEST_CASE("PNG textures decode exactly for every row filter, with alpha, without
 	auto palette = Decode(k_Palette);
 	REQUIRE(palette);
 	CHECK(WrongPixels(*palette, [](int x, int y) { return PaletteColor((x / 3 + y) % 16); }) == 0);
+}
+
+TEST_CASE("Cooperative PNG decoding matches every row filter and handles interrupted input") {
+	for (const auto bytes : { std::span<const uint8_t>(k_Rgba), std::span<const uint8_t>(k_Rgb), std::span<const uint8_t>(k_Palette) }) {
+		auto reference = Decode(bytes);
+		REQUIRE(reference);
+		auto job = PngDecodeJob::Start(bytes, k_Width, k_Height);
+		REQUIRE(job);
+		int steps = 0;
+		while (!job->Step()) REQUIRE(++steps < 50);
+		CHECK(job->Pixels == reference->OwnedPixels);
+		CHECK_FALSE(PngDecodeJob::Start(bytes.first(bytes.size() / 2), k_Width, k_Height));
+		CHECK_FALSE(PngDecodeJob::Start(bytes, k_Width + 1, k_Height));
+	}
+}
+
+TEST_CASE("Cooperative PNG decoding resumes inside a compressed block and after cancellation") {
+	// One deflate block for 257 transparent rows, split across two IDAT chunks.
+	constexpr uint8_t data[] = {
+		137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,1,0,0,0,1,1,8,6,0,0,0,151,46,123,195,0,0,0,
+		99,73,68,65,84,120,218,237,193,1,13,0,0,0,194,160,247,79,237,102,14,160,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,116,215,223,88,
+		0,0,0,179,73,68,65,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,184,1,5,61,0,1,109,178,154,42,0,0,0,0,73,69,78,68,174,66,96,130,
+	};
+	auto job = PngDecodeJob::Start(data, 256, 257);
+	REQUIRE(job);
+	REQUIRE_FALSE(job->Step());
+	job.reset();
+	job = PngDecodeJob::Start(data, 256, 257);
+	REQUIRE(job);
+	int steps = 1;
+	while (!job->Step()) REQUIRE(++steps < 30);
+	CHECK(steps >= 7);
+	REQUIRE(job->Pixels.size() == 256 * 257 * 4);
+	CHECK(std::all_of(job->Pixels.begin(), job->Pixels.end(), [](uint8_t pixel) { return pixel == 0; }));
 }
 
 TEST_CASE("A PNG that is cut off does not load") {

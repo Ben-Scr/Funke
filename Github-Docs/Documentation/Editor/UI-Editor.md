@@ -106,7 +106,7 @@ The Inspector groups nested script fields by their paths. Unavailable script typ
 
 ### Values and references
 
-- Number fields accept calculations with `+ - * / % ^` and parentheses, such as `1920/2`. Start with `*` or `/` to continue from the current value: `/2` halves it. This also works in the settings, Animation, Animator, Sprite Editor and snap fields.
+- Number fields accept calculations with `+ - * / % ^` and parentheses, such as `1920/2`. Start with `*` or `/` to continue from the current value: `/2` halves it. This also works in the settings, Animation, Animator, Sprite Editor and snap fields. Division or modulo by zero and non-finite intermediate results leave the value unchanged, even inside a calculation such as `1/(1/0)`.
 - Right-click a color for **Copy Color** and **Paste Color**. The clipboard text is `r,g,b,a` and keeps values above 1. Paste also reads hex colors such as `#ff8800`.
 - Drag a component's header onto a field that takes that component to reference it. The four-arrow handle still reorders components.
 - Right-click an entity field and select **Choose Prefab...** to assign a prefab instead of a scene entity.
@@ -132,7 +132,7 @@ In **Custom Effects**, select a single camera and click **Add Effect** to add a 
 Select one 2D or 3D particle system and use **Add Burst** to create an emission burst. When there are several bursts, choose one in **Burst** to edit its **Count** and **Interval** or remove it. In 2D, drop a texture on the preview to assign it.
 
 - Enable **Scale over Lifetime** to edit the scale curve. Double-click to insert a point without changing the curve. Drag points or tangent handles and hold **Ctrl** to snap in steps of 0.1. Right-click for copy, paste, reset and point commands. The first and last points stay at the start and end of the lifetime.
-- Enable **Color over Lifetime** to edit the gradient. Double-click above the strip to add an opacity stop or below it to add a color stop. Drag a stop or enter its location as a percentage. Select it to change its opacity or RGB color. Keep at least one stop of each kind. Right-click for stop commands and **Restore Defaults**.
+- Enable **Color over Lifetime** to edit the gradient. Double-click above the strip to add an opacity stop or below it to add a color stop. Drag a stop or enter its location as a percentage. Select it to change its opacity or RGB color. Keep at least one stop of each kind. RGB and opacity interpolate independently between distinct positions, even when the stops are less than one millionth of the lifetime apart. Right-click for stop commands and **Restore Defaults**.
 
 ### Mesh and skinned mesh renderers
 
@@ -180,7 +180,7 @@ Use **Ctrl+S** or **Application > Save All Scenes** to save both sides of a tran
 
 ### Prefab instance overrides
 
-Select a prefab instance or one of its children and choose **Unpack Prefab** from the hierarchy menu or press **Shift+U**. The entire instance becomes ordinary scene entities. References keep their IDs and nested instances of other prefabs keep their links. Multiple selected instances unpack in one undo step.
+Select a prefab instance or one of its children and choose **Unpack Prefab** from the context menu in **Entities** or press **Shift+U**. The entire instance becomes ordinary scene entities. References keep their IDs and nested instances of other prefabs keep their links. Multiple selected instances unpack in one undo step.
 
 Select a single prefab instance or one of its children in **Entities**. **Select Prefab** in the Inspector reveals the source file in **Project** and keeps the instance open for editing.
 
@@ -487,7 +487,7 @@ The values are read from and written to `%LOCALAPPDATA%\Funke\Editor\EditorPrefe
 
 | Category | What this editor does with it |
 |---|---|
-| Appearance | **Editor theme** (Light, Dark, System, Liquid; each with its icon, a check on the chosen one; Custom shows only while a palette from an earlier editor version is selected, and is drawn as Dark) and **Text scale** apply at once. **Font** lists the default font and the project's font assets. **Row size** scales the Entities rows, text and icons. |
+| Appearance | **Editor theme** (Light, Dark, System, Liquid; each with its icon, a check on the chosen one; Custom shows only while a palette from an earlier editor version is selected, and is drawn as Dark) and **Text scale** apply at once. **Font** lists the default font and the project's font assets. Both editors save `EditorFontAssetId` as a decimal string. They also accept a full-width JSON integer and use the default font for invalid IDs. **Row size** scales the Entities rows, text and icons. |
 | Gizmos | The seven 2D gizmo colors, including the collider, camera and sprite outline colors used by the Editor View. |
 | Scripting | **Open scripts with** selects the installed editor for Project files and log source locations. **Re-detect** refreshes the list and keeps the selected executable if it is still available. See also the [script compilation settings](#compiling-and-inspecting-scripts). |
 | Layouts | Each saved preset shows a miniature of its docked panels with the active Editor View and Game View panes in blue. Save the current dock layout under a name, Load or Delete (a second click confirms) a preset, Reset to default layout. Presets also show under **Edit › Layout**, whose **Manage layouts...** opens this category. Presets of the removed ImGui editor use another format and are not listed. |
@@ -522,6 +522,10 @@ The default output folder follows the profile's platform under `Builds/<Platform
 | Configuration & Testing | Include .NET Runtime and Trim .NET Runtime (desktop platforms), Configuration (Project Default, Debug, Development, Release), Defines, Stats Overlay, Log Overlay, Dev Console (Project Default, On, Off), Isolated Player Data |
 
 Each change is written to the profile's `BuildProfiles/<name>.build` file at once. A file that was changed by another program since it was read is reloaded instead of overwritten, as in the editor. Changes made outside the window show within a second. The footer shows the last action's result, or the number of profiles and the active one.
+
+Renaming checks the source again before replacing it. If another program changed it, review the reloaded profile and reapply your edit. A conflicting destination is left untouched. Renaming the active profile keeps the original file until the new profile and `project.json` have both been saved. If saving fails, the editor restores the previous state. If another file blocks recovery, the error gives the location of the recovery files.
+
+When a project save fails, the Build window restores the previous active profile, configuration, defines or scene list. Check write access to `project.json` and retry the change.
 
 ## Build and run
 

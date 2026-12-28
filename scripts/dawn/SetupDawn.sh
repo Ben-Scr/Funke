@@ -56,7 +56,13 @@ CMAKE_ARGS=(
     -DTINT_BUILD_SPV_READER=OFF
     -DDAWN_ENABLE_SPIRV_VALIDATION=OFF
 )
-if [[ "$(uname -s)" == "Darwin" ]]; then
+if [[ "$(uname -s)" == "Linux" ]]; then
+    # Keep Vulkan and OpenGL available in the shared runtime used by games and the editor.
+    CMAKE_ARGS+=(-DDAWN_BUILD_TESTS=OFF -DDAWN_USE_GLFW=OFF
+        -DDAWN_BUILD_PROTOBUF=OFF -DTINT_BUILD_IR_BINARY=OFF -DTINT_BUILD_GLSL_VALIDATOR=OFF
+        -DCMAKE_CXX_FLAGS_RELEASE="-Os -DNDEBUG -ffunction-sections -fdata-sections"
+        -DCMAKE_SHARED_LINKER_FLAGS_RELEASE="-Wl,--gc-sections,--build-id=sha1")
+elif [[ "$(uname -s)" == "Darwin" ]]; then
     # Same floor as SDL3 (scripts/sdl/SetupSDL.py) and the exported games' Info.plist.
     CMAKE_ARGS+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
         -DCMAKE_OSX_ARCHITECTURES="$(python3 scripts/dawn/ValidateDawnCache.py --print-architecture)")
@@ -77,6 +83,9 @@ cmake "${CMAKE_ARGS[@]}"
 # --- Build -------------------------------------------------------------------
 echo "[3/3] Building webgpu_dawn..."
 cmake --build "${DAWN_BUILD_DIR}" --target webgpu_dawn -j"$(getconf _NPROCESSORS_ONLN || echo 4)"
+if [[ "$(uname -s)" == "Linux" ]]; then
+    python3 scripts/split_linux_symbols.py "${DAWN_BUILD_DIR}/src/dawn/native/libwebgpu_dawn.so" bin/PrivateSymbols/Linux
+fi
 python3 scripts/dawn/ValidateDawnCache.py --write
 
 echo

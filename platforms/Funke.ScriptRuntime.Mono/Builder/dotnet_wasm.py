@@ -180,10 +180,12 @@ def stage_browser_content(content_dir: Path, game: Path, part_bytes: int = WEB_C
         raise BuilderError("Web content destination must be empty")
     manifest = _content_manifest(content_dir)
     shutil.copytree(content_dir, game, dirs_exist_ok=True)
+    manifest["fileSizes"] = []
     chunks = {}
     for index, relative in enumerate(manifest["files"]):
         path = game / relative
         size = path.stat().st_size
+        manifest["fileSizes"].append(size)
         if size <= part_bytes:
             continue
         parts = []
@@ -195,7 +197,7 @@ def stage_browser_content(content_dir: Path, game: Path, part_bytes: int = WEB_C
                 destination.write_bytes(data)
                 parts.append(name)
         path.unlink()
-        chunks[relative] = {"size": size, "parts": parts}
+        chunks[relative] = {"size": size, "partBytes": part_bytes, "parts": parts}
     if chunks:
         manifest["chunks"] = chunks
     (game / "funke-content.json").write_text(json.dumps(manifest), encoding="utf-8")

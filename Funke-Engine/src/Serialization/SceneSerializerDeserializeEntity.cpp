@@ -515,14 +515,8 @@ namespace Funke {
 		if (const Value* textValue = GetObjectMember(entityValue, "TextRenderer")) {
 			auto& text = scene.AddComponent<TextRendererComponent>(entity);
 			text.Text = GetStringMember(*textValue, "text", text.Text);
-			const std::string fontAssetStr = GetStringMember(*textValue, "fontAsset", std::string{});
-			if (!fontAssetStr.empty()) {
-				try {
-					text.FontAssetId = UUID(std::stoull(fontAssetStr));
-				} catch (...) {
-					text.FontAssetId = UUID(0);
-				}
-			}
+			if (textValue->FindMember("fontAsset"))
+				text.FontAssetId = UUID(GetUInt64Member(*textValue, "fontAsset"));
 			text.FontSize = GetFloatMember(*textValue, "fontSize", text.FontSize);
 			text.Color.r = GetFloatMember(*textValue, "r", text.Color.r);
 			text.Color.g = GetFloatMember(*textValue, "g", text.Color.g);
@@ -915,14 +909,8 @@ namespace Funke {
 			const TextRendererComponent defaults;
 			text.Text = GetStringMember(componentValue, "text", defaults.Text);
 			text.FontAssetId = defaults.FontAssetId;
-			const std::string fontAssetStr = GetStringMember(componentValue, "fontAsset", std::string{});
-			if (!fontAssetStr.empty()) {
-				try {
-					text.FontAssetId = UUID(std::stoull(fontAssetStr));
-				} catch (...) {
-					text.FontAssetId = UUID(0);
-				}
-			}
+			if (componentValue.FindMember("fontAsset"))
+				text.FontAssetId = UUID(GetUInt64Member(componentValue, "fontAsset"));
 			text.FontSize = GetFloatMember(componentValue, "fontSize", defaults.FontSize);
 			text.Color.r = GetFloatMember(componentValue, "r", defaults.Color.r);
 			text.Color.g = GetFloatMember(componentValue, "g", defaults.Color.g);

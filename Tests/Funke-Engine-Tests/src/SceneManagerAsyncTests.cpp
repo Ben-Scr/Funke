@@ -18,6 +18,9 @@
 #include "Scene/SceneManager.hpp"
 #include "Scene/SceneSystem.hpp"
 #include "Serialization/SceneSerializer.hpp"
+#include "Serialization/SceneFileReader.hpp"
+#include "Serialization/SceneSerializerStorage.hpp"
+#include "Serialization/Json.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -237,22 +240,24 @@ namespace {
 				.OnLoad([](Scene& scene) { scene.CreateEntity("Sentinel"); })
 				.WithoutDefaultCamera2D()
 				.SetAsStartupScene();
-			SceneManager::RegisterScene(k_TargetName)
+			auto& target = SceneManager::RegisterScene(k_TargetName);
+			target
 				.AddSystem<AsyncLifecycleSystem>(&Trace)
 				.OnInitialize([this](Scene&) { Trace.Record("Initialize"); })
 				.OnLoadFromFile(m_Path)
 				.OnLoad([this](Scene& scene) {
 					Trace.Record("Load");
-					LoadedFileBeforeCallback = scene.GetEntityCount() == 2;
+					LoadedFileBeforeCallback = scene.GetEntityCount() == (SecondFile.empty() ? 2 : 1);
 					if (m_Scenario == AsyncScenario::CallbackFailure)
 						throw std::runtime_error("expected async load callback failure");
 				})
 				.OnUnload([this](Scene&) { ++UnloadCount; })
 				.WithoutDefaultCamera2D();
+			if (!SecondFile.empty()) target.OnLoadFromFile(SecondFile);
 		}
 
 		void Start() override {
-			SceneManager::SetAsyncSceneLoadBudget(2.0, 1);
+			SceneManager::SetAsyncSceneLoadBudget(SecondFile.empty() ? 2.0 : 0.001, 1);
 			m_Stable = SceneManager::GetLoadedScene(k_StableName).lock();
 			InitialSceneReady = m_Stable && m_Stable->IsLoaded() && m_Stable->GetEntityCount() == 1;
 			m_Previous = m_Stable;
@@ -364,6 +369,7 @@ namespace {
 		bool LiveSceneDuringBuild = false;
 		uint64_t ExpectedAsset = 0;
 		bool AssetPrepared = false;
+		std::string SecondFile;
 		bool SynchronousCancelCleanup = false;
 		int UnloadCount = 0;
 		int UpdateCount = 0;
@@ -412,6 +418,229 @@ namespace {
 		CHECK(application.UpdateCount >= 2);
 	}
 
+}
+
+TEST_CASE("Scene readers pause inside one entity and publish its complete fields in order") {
+	using Result = Json::IncrementalObjectReader::Result;
+	SceneFileFixture file;
+	const auto path = file.Path.string();
+	std::string json = R"({"version":1,"entities":[{"name":"Player","data":{"value":0,"scripts":[)";
+	for (int i = 0; i < 1800; ++i) {
+		if (i) json += ',';
+		json += R"({"fields":[null,true,{"clip":")" + std::to_string(1000 + i) + R"("}]})";
+	}
+	json += R"(],"value":{"nested":[]}}}],"after":42})";
+	Json::Value expected;
+	REQUIRE(Json::TryParse(json, expected));
+	bool valid = true;
+	SUBCASE("JSON replaces a duplicate key across batches") {
+		std::ofstream(path, std::ios::binary) << json;
+	}
+	SUBCASE("Binary resumes through arrays and objects") {
+		REQUIRE(SceneSerializerStorage::WriteRootToFile(path, expected, SceneSerializationFormat::Binary));
+	}
+	SUBCASE("JSON rejects a trailing comma in a suspended array") {
+		valid = false;
+		std::ofstream(path, std::ios::binary) << json.substr(0, json.find("],\"value\"")) << ",]}}]}";
+	}
+	SUBCASE("Binary rejects a truncated nested object") {
+		valid = false;
+		REQUIRE(SceneSerializerStorage::WriteRootToFile(path, expected, SceneSerializationFormat::Binary));
+		std::filesystem::resize_file(file.Path, std::filesystem::file_size(file.Path) - 100);
+	}
+	SceneFileReader reader;
+	std::string error;
+	REQUIRE(reader.ReadBatch(path, error) == Result::Pending);
+	REQUIRE(reader.Reader);
+	CHECK_FALSE(reader.Reader->Root.FindMember("entities"));
+	REQUIRE(reader.Reader->PendingMember().IsArray());
+	CHECK(reader.Reader->PendingMember().GetArray().size() == 1);
+	Result result = Result::Pending;
+	for (int n = 0; n < 16 && result == Result::Pending; ++n) result = reader.ReadBatch(path, error);
+	if (valid) {
+		REQUIRE(result == Result::Complete);
+		CHECK(Json::Stringify(reader.Reader->Root) == Json::Stringify(expected));
+	}
+	else {
+		CHECK(result == Result::Failed);
+		CHECK_FALSE(error.empty());
+		CHECK_FALSE(reader.Reader->Root.FindMember("entities"));
+	}
+}
+
+TEST_CASE("Scene file batches preserve array order and validate the complete root") {
+	using Result = Json::IncrementalObjectReader::Result;
+	SceneFileFixture file;
+	std::string json = R"({"version":1,"name":"old","entities":[)";
+	for (int i = 0; i < 97; ++i) {
+		if (i) json += ',';
+		json += R"({"name":"A\u0062","uuid":")" + std::to_string(1000 + i) + R"(","data":[[],{"active":true}]})";
+	}
+	json += R"(],"name":"New","systems":[],"after":[12,34],"sceneId":"800"})";
+	Json::Value expected;
+	REQUIRE(Json::TryParse(json, expected));
+	SUBCASE("JSON with a BOM and repeated root keys") {
+		std::ofstream(file.Path, std::ios::binary) << "\xEF\xBB\xBF" << json;
+	}
+	SUBCASE("Binary with members after the array") {
+		REQUIRE(SceneSerializerStorage::WriteRootToFile(file.Path.string(), expected, SceneSerializationFormat::Binary));
+	}
+	std::string error;
+	SceneFileReader reader;
+	REQUIRE(reader.ReadBatch(file.Path.string(), error) == Result::Pending);
+	REQUIRE(reader.Reader);
+	CHECK_FALSE(reader.Reader->Root.FindMember("entities"));
+	Result result = Result::Pending;
+	for (int n = 0; n < 8 && result == Result::Pending; ++n) result = reader.ReadBatch(file.Path.string(), error);
+	REQUIRE(result == Result::Complete);
+	CHECK(Json::Stringify(reader.Reader->Root) == Json::Stringify(expected));
+}
+
+TEST_CASE("Prefab batches publish only a complete current snapshot and reuse the prefab cache") {
+	using Result = Json::IncrementalObjectReader::Result;
+	SceneFileFixture file;
+	const auto path = file.Path.string();
+	const uint64_t id = static_cast<uint64_t>(Funke::UUID());
+	std::string json = R"({"Entities":[)";
+	for (int i = 0; i < 96; ++i) json += R"({"name":"A","textureAsset":")" + std::to_string(1000 + i) + R"("},)";
+	json += R"({"name":"Last"}],"version":1})";
+	Json::Value expected;
+	REQUIRE(Json::TryParse(json, expected));
+	bool valid = true;
+	bool replace = false;
+	SUBCASE("Binary") {
+		REQUIRE(SceneSerializerStorage::WriteRootToFile(path, expected, SceneSerializationFormat::Binary));
+	}
+	SUBCASE("JSON") { std::ofstream(path) << json; }
+	SUBCASE("An unsupported version follows the array") {
+		std::ofstream(path) << json.substr(0, json.size() - 2) << "999999}";
+		valid = false;
+	}
+	SUBCASE("A save and synchronous reload during preparation win") {
+		std::ofstream(path) << json;
+		replace = true;
+		valid = false;
+	}
+
+	SceneFileReader reader;
+	std::shared_ptr<const Json::Value> root, replacement;
+	std::string error;
+	REQUIRE(reader.ReadPrefabBatch(id, path, root, error) == Result::Pending);
+	CHECK_FALSE(root);
+	if (replace) {
+		std::ofstream(path) << R"({"Entity":{"name":"New"}})";
+		REQUIRE(SceneSerializer::PreparePrefab(id, path, replacement));
+	}
+	Result result = Result::Pending;
+	for (int i = 0; i < 8 && result == Result::Pending; ++i)
+		result = reader.ReadPrefabBatch(id, path, root, error);
+	CHECK(result == (valid ? Result::Complete : Result::Failed));
+	if (valid) {
+		REQUIRE(root);
+		CHECK(Json::Stringify(*root) == Json::Stringify(expected));
+	}
+	else CHECK_FALSE(root);
+
+	SceneFileReader cached;
+	std::shared_ptr<const Json::Value> hit;
+	if (valid || replace) {
+		REQUIRE(cached.ReadPrefabBatch(id, path, hit, error) == Result::Complete);
+		CHECK(hit == (valid ? root : replacement));
+		CHECK_FALSE(cached.Reader);
+		CHECK(cached.Bytes.empty());
+	}
+	else CHECK(cached.ReadPrefabBatch(id, path, hit, error) == Result::Pending);
+	SceneSerializer::ForgetCachedPrefabRoot(path);
+}
+
+TEST_CASE("A partial scene never becomes ready after a late error") {
+	using Result = Json::IncrementalObjectReader::Result;
+	SceneFileFixture file;
+	std::string start = R"({"version":1,"entities":[)";
+	for (int i = 0; i < 65; ++i) start += "{},";
+	const auto path = file.Path.string();
+	SUBCASE("Invalid system after the entities") { std::ofstream(path) << start << R"({}],"systems":[123]})"; }
+	SUBCASE("Trailing comma") { std::ofstream(path) << start << "]}"; }
+	SUBCASE("Trailing bytes") { std::ofstream(path) << start << "{}]} x"; }
+	SUBCASE("Nesting limit applies across batches") {
+		std::ofstream(path) << start << std::string(255, '[') << "0" << std::string(255, ']') << "]}";
+	}
+	SUBCASE("Truncated binary payload") {
+		Json::Value root;
+		REQUIRE(Json::TryParse(start + "{}]}", root));
+		REQUIRE(SceneSerializerStorage::WriteRootToFile(path, root, SceneSerializationFormat::Binary));
+		std::filesystem::resize_file(file.Path, std::filesystem::file_size(file.Path) - 1);
+	}
+	SUBCASE("Trailing binary data") {
+		Json::Value root;
+		REQUIRE(Json::TryParse(start + "{}]}", root));
+		REQUIRE(SceneSerializerStorage::WriteRootToFile(path, root, SceneSerializationFormat::Binary));
+		std::ofstream(path, std::ios::binary | std::ios::app) << "x";
+	}
+	SceneFileReader reader;
+	std::string error;
+	REQUIRE(reader.ReadBatch(path, error) == Result::Pending);
+	Result result = Result::Pending;
+	for (int n = 0; n < 8 && result == Result::Pending; ++n) result = reader.ReadBatch(path, error);
+	CHECK(result == Result::Failed);
+	CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("Chunked scene reads detect edits and can restart from a fresh stream") {
+	using Result = Json::IncrementalObjectReader::Result;
+	SceneFileFixture file;
+	const auto path = file.Path.string();
+	std::ofstream(path, std::ios::binary) << R"({"entities":[]})" << std::string(300000, ' ');
+	std::string error;
+	{
+		SceneFileReader reader;
+		REQUIRE(reader.ReadBatch(path, error) == Result::Pending);
+		REQUIRE_FALSE(reader.Reader);
+		std::filesystem::last_write_time(file.Path, std::filesystem::last_write_time(file.Path) + std::chrono::seconds(2));
+		CHECK(KnownFileStamps::HasChangedOnDisk(path));
+		CHECK(reader.ReadBatch(path, error) == Result::Failed);
+		CHECK_FALSE(error.empty());
+	}
+	error.clear();
+	SceneFileReader fresh;
+	REQUIRE(fresh.ReadBatch(path, error) == Result::Pending);
+	CHECK(fresh.ReadBatch(path, error) == Result::Complete);
+	CHECK_FALSE(KnownFileStamps::HasChangedOnDisk(path));
+	KnownFileStamps::Forget(path);
+}
+
+TEST_CASE("Async scene preparation preserves file slots and follows nested prefab references") {
+	SceneFileFixture first, second, parent, leaf;
+	const uint64_t parentId = static_cast<uint64_t>(Funke::UUID());
+	const uint64_t leafId = static_cast<uint64_t>(Funke::UUID());
+	std::ofstream(first.Path) << R"({"version":1,"entities":[{"name":"First","uuid":"100"}]})";
+	// Each scene file replaces the previous content. The callback sees one entity, activation sees two.
+	std::ofstream(second.Path) << R"({"version":1,"entities":[{"name":"A","uuid":"101"},{"name":"B","uuid":"102","testAsset":")"
+		<< parentId << R"("}]})";
+	std::ofstream(parent.Path) << R"({"Entity":{"name":"Parent","PrefabGUID":")" << leafId << R"("}})";
+	AssetRegistry::RegisterBuiltInAsset(parent.Path.string(), parentId, AssetKind::Prefab);
+	AssetRegistry::RegisterBuiltInAsset(leaf.Path.string(), leafId, AssetKind::Prefab);
+	bool valid = true;
+	SUBCASE("A cycle is visited once") {
+		std::ofstream(leaf.Path) << R"({"Entity":{"name":"Leaf","PrefabGUID":")" << parentId << R"("}})";
+	}
+	SUBCASE("A malformed nested prefab fails before activation") {
+		std::ofstream(leaf.Path) << "{";
+		valid = false;
+	}
+	AsyncSceneTestApplication application(first.Path.string(), AsyncScenario::Single);
+	application.SecondFile = second.Path.string();
+	CHECK(application.Run() == 0);
+	CheckCompleted(application);
+	if (valid) {
+		CHECK(application.LoadedFileBeforeCallback);
+		CHECK(application.ResultCommitted);
+	}
+	else {
+		CHECK(application.Status == SceneLoadStatus::LoadCallbackFailed);
+		CHECK(application.PreviousPreserved);
+		CHECK_FALSE(application.LoadedFileBeforeCallback);
+	}
 }
 
 TEST_CASE("Scene preload has no lifecycle and activation reuses prepared files") {

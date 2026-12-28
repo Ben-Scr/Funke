@@ -68,9 +68,14 @@ public sealed class BottomSheet
     private ulong Grip => first + 1;
     private ulong Body => first + 5;
 
-    public void Open(int detent = 0)
+    private void EnsureDetents()
     {
         if (Detents.Count == 0) Detents.Add(.5f);
+    }
+
+    public void Open(int detent = 0)
+    {
+        EnsureDetents();
         this.detent = Math.Clamp(detent, 0, Detents.Count - 1);
         if (open && !closing) { Changed?.Invoke(); return; }
         open = starting = true;
@@ -91,6 +96,7 @@ public sealed class BottomSheet
     /// <summary>Moves an open sheet to another detent.</summary>
     public void SetDetent(int index)
     {
+        EnsureDetents();
         index = Math.Clamp(index, 0, Detents.Count - 1);
         if (index == detent) return;
         detent = index;
@@ -112,7 +118,9 @@ public sealed class BottomSheet
         ArgumentNullException.ThrowIfNull(tree);
         this.overlay = overlay;
         if (!open) return;
-        height = MathF.Round(screen * Math.Clamp(Detents[Math.Clamp(detent, 0, Detents.Count - 1)], .1f, 1));
+        EnsureDetents();
+        detent = Math.Clamp(detent, 0, Detents.Count - 1);
+        height = MathF.Round(screen * Math.Clamp(Detents[detent], .1f, 1));
         // The panel reaches past the bottom edge by its radius, so only its top corners show round.
         tree.Add(new(Panel, Kind.Column, overlay)
         {
@@ -208,6 +216,7 @@ public sealed class BottomSheet
                 float moved = e.Y - grabY;
                 // The detent nearest to where the sheet was let go, nudged by a fast flick.
                 float released = height - moved - velocity * .15f;
+                EnsureDetents();
                 int best = 0;
                 for (int i = 1; i < Detents.Count; ++i)
                     if (MathF.Abs(Detents[i] * screen - released) < MathF.Abs(Detents[best] * screen - released)) best = i;

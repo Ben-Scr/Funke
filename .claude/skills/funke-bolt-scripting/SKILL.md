@@ -84,7 +84,7 @@ Public scalar, string, vector and color fields appear, and optional references: 
 ## Check, compile, reload
 
 - `bolt check <project dir>` (the SDK's `bin/bolt.exe`) type-checks every script against `.funke/Bolt` without the editor. It prints `file:line:col: error BLTnnnn [stage]: text` and exits 1, or `OK: N source file(s) checked`. `--diagnostics json` is for tools. The Bolt SDK documents it, Funke does not. Run it after every edit.
-- With automatic recompilation on, the editor polls loaded `.bolt` files once per second. An error shows its source location in the Console and the previous module keeps running.
+- With automatic recompilation on, the editor polls loaded `.bolt` files once per second. An error shows its source location in the Log panel and the previous module keeps running.
 - A successful edit creates fresh instances and reapplies Inspector values. Other fields restart, unless carried by `IHotReloadState` (`references/api.md`).
 - `funke editor recompile` is documented for C# and C++ only. The manual rebuild also retries loaded Bolt files, but nothing says the command prints Bolt errors: read `funke editor logs` (`funke-cli-editor-bridge`).
 - A runtime failure logs `<file> on entity <id> returned <code>: <text>`, tag `Bolt`.

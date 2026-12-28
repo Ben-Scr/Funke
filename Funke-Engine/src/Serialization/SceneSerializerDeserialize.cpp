@@ -6,6 +6,8 @@
 #include "Serialization/SceneAssetReferences.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/FileStamp.hpp"
+#include "Serialization/SceneFileReader.hpp"
+#include "Assets/AssetBundle.hpp"
 #include "Serialization/Path.hpp"
 #include "Scene/Scene.hpp"
 #include "Components/General/NameComponent.hpp"
@@ -20,6 +22,7 @@
 #include "Diagnostics/LoadingDiagnostics.hpp"
 #include "Scene/Entity.hpp"
 #include "Graphics/TextureManager.hpp"
+#include "Graphics/SceneTextureBatch.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -104,25 +107,7 @@ namespace Funke {
 
 	namespace {
 		bool IsUnsignedIntegerValue(const Value& value) {
-			if (value.IsString()) {
-				const std::string text = value.AsStringOr();
-				if (text.empty() || !std::all_of(text.begin(), text.end(), [](unsigned char c) {
-					return std::isdigit(c) != 0;
-				})) return false;
-				try {
-					std::size_t end = 0;
-					(void)std::stoull(text, &end);
-					return end == text.size();
-				}
-				catch (...) {
-					return false;
-				}
-			}
-			if (!value.IsNumber()) return false;
-			if (value.GetNumberKind() == Value::NumberKind::UInt64) return true;
-			if (value.GetNumberKind() == Value::NumberKind::Int64) return value.AsInt64Or(-1) >= 0;
-			const double numeric = value.AsDoubleOr(-1.0);
-			return std::isfinite(numeric) && numeric >= 0.0 && std::floor(numeric) == numeric;
+			return Json::ReadId(value).has_value();
 		}
 
 		bool ValidateSceneRoot(const Value& root, std::string_view source, bool requireEntities) {
@@ -240,6 +225,64 @@ namespace Funke {
 			}
 			return true;
 		}
+	}
+
+	Json::IncrementalObjectReader::Result SceneFileReader::ReadBatch(const std::string& path, std::string& error) {
+		using Result = Json::IncrementalObjectReader::Result;
+		if (!Reader && !Stream) {
+			Stamp = FileStamp::Read(path);
+			if (!Stamp.Exists) {
+				error = "Scene file not found: " + path;
+				return Result::Failed;
+			}
+			// Compare against the same snapshot that the watcher remembers.
+			KnownFileStamps::RecordSnapshot(path, Stamp);
+		}
+		const auto result = ReadObjectBatch(path, error);
+		if (result == Result::Complete && !ValidateSceneRoot(Reader->Root, path, true)) {
+			error = "Invalid scene data: " + path;
+			return Result::Failed;
+		}
+		return result;
+	}
+
+	Json::IncrementalObjectReader::Result SceneFileReader::ReadObjectBatch(const std::string& path, std::string& error) {
+		using Result = Json::IncrementalObjectReader::Result;
+		constexpr size_t chunk = 256 * 1024;
+		if (!Reader && !Stream) {
+			if (Stamp.Size > chunk && !AssetBundle::ContainsMounted(Path::FromUtf8(path))) {
+				if (Stamp.Size > Bytes.max_size()) {
+					error = "Scene file too large: " + path;
+					return Result::Failed;
+				}
+				Stream = std::make_unique<std::ifstream>(Path::FromUtf8(path), std::ios::binary);
+				Bytes.reserve(static_cast<size_t>(Stamp.Size));
+			}
+			else Bytes = File::ReadAllBytes(path);
+		}
+		if (Stream) {
+			const size_t offset = Bytes.size();
+			const size_t count = std::min(chunk, static_cast<size_t>(Stamp.Size) - offset);
+			Bytes.resize(offset + count);
+			if (!Stream->read(reinterpret_cast<char*>(Bytes.data() + offset), count)) {
+				error = "Failed to read scene file: " + path;
+				return Result::Failed;
+			}
+			if (Bytes.size() < Stamp.Size) return Result::Pending;
+			Stream.reset();
+			if (FileStamp::Read(path) != Stamp) {
+				error = "Scene changed while reading: " + path;
+				return Result::Failed;
+			}
+		}
+		if (!Reader) {
+			if (Bytes.empty()) {
+				error = "File is empty";
+				return Result::Failed;
+			}
+			Reader = SceneSerializerStorage::ReadObjectIncrementally(Bytes);
+		}
+		return Reader->ReadBatch(error);
 	}
 
 	bool SceneSerializer::PrepareFile(const std::string& path, Json::Value& outRoot, std::string* outError) {
@@ -697,6 +740,9 @@ namespace Funke {
 			return false;
 		}
 		if (!ValidateSceneRoot(root, source, true)) return false;
+#if FUNKE_WITH_RENDER
+		SceneTextureBatch textures;
+#endif
 		try {
 			if (s_NewSceneLoadTarget == &scene && s_NewSceneRollbackFailure != &scene
 				&& !scene.IsLoaded() && scene.GetEntityCount() == 0) {
@@ -722,6 +768,7 @@ namespace Funke {
 	bool SceneSerializer::DeserializeSceneBatch(Scene& scene, const Value& root, std::string_view source,
 		SceneLoadState& state, double budgetMs, size_t maxEntities) {
 		LoadingScope timing("Scene.Materialize", budgetMs);
+		AssetRecoverySlice recovery(state.recoveryScan);
 		PrefabReadScope prefabReads;
 		if (scene.IsLoaded() || !scene.IsLifecycleSuspended()) return false;
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double, std::milli>(budgetMs);

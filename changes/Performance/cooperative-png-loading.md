@@ -1,0 +1,1 @@
+- Threadless texture loading splits large PNG reads, decompression and row filtering across updates. On a Ryzen 9 7900X with a Radeon RX 7800 XT, the longest loader call for a 2048 × 2048 Paeth PNG fell from 16.90 to 2.72 ms across 5 → 12 calls. Total time stayed near 23 ms.

@@ -39,16 +39,23 @@ namespace Funke {
 		}
 	}
 
-	void PackageUpdateTransaction::CaptureFile(const std::filesystem::path& path) {
-		if (path.empty()) return;
-		const bool known = std::any_of(m_Files.begin(), m_Files.end(),
-			[&](const CapturedFile& file) { return file.Path == path; });
-		if (known) return;
+	bool PackageUpdateTransaction::CaptureFile(const std::filesystem::path& path) {
+		if (path.empty()) return true;
+		if (std::any_of(m_Files.begin(), m_Files.end(),
+			[&](const CapturedFile& file) { return file.Path == path; })) return true;
 		CapturedFile file;
 		file.Path = path;
 		std::error_code ec;
-		if (std::filesystem::is_regular_file(path, ec)) file.Bytes = File::ReadAllBytes(Path::ToUtf8(path));
+		const auto status = std::filesystem::symlink_status(path, ec);
+		if (status.type() != std::filesystem::file_type::not_found) {
+			if (ec || !std::filesystem::is_regular_file(status)) return false;
+			const auto size = std::filesystem::file_size(path, ec);
+			if (ec) return false;
+			file.Bytes = File::ReadAllBytes(Path::ToUtf8(path));
+			if (file.Bytes->size() != size) return false;
+		}
 		m_Files.push_back(std::move(file));
+		return true;
 	}
 
 	bool PackageUpdateTransaction::CaptureBuildOutput(const std::filesystem::path& output, std::uintmax_t maxBytesPerDirectory) {
@@ -91,6 +98,10 @@ namespace Funke {
 			if (!File::WriteAllBytes(Path::ToUtf8(file.Path), *file.Bytes)) {
 				problems.push_back("could not restore " + Path::ToUtf8(file.Path));
 			}
+			return;
+		}
+		if (std::filesystem::is_directory(file.Path, ec)) {
+			problems.push_back("expected a file at " + Path::ToUtf8(file.Path));
 			return;
 		}
 		std::filesystem::remove(file.Path, ec);

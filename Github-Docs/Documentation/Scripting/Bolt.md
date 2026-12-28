@@ -6,7 +6,7 @@ The December 3 Windows x64 build from Bolt commit `a870d697` reports compiler bu
 
 The editor and CLI first look for a compiler bundled with the executable, then consult `BOLT_SDK_ROOT` if set. For a per-user installation they check `%LOCALAPPDATA%/Programs/Bolt-SDK` before `%LOCALAPPDATA%/Programs/Bolt` on Windows, or `~/.local/share/bolt-sdk` before `~/.local/share/bolt` on Linux and macOS. This finds the published SDK when its installer places it alongside an older source installation. The compiler and its sibling executable provide scripting, export and language-server support. An explicit VS Code workspace compiler setting is preserved.
 
-In the Asset Browser choose **Create â†’ Bolt Script**, name the file, then drag it onto an entity or choose it under **Add Component â†’ Scripts**. The editor creates an `EntityScript` named after the file with empty `OnStart` and `OnUpdate` overrides. Double-click the asset to edit it. Scenes and prefabs save its GUID. Moving the source together with its `.meta` preserves attachments.
+In the Project panel choose **Create â†’ Bolt Script**, name the file, then drag it onto an entity or choose it under **Add Component â†’ Scripts**. The editor creates an `EntityScript` named after the file with empty `OnStart` and `OnUpdate` overrides. Double-click the asset to edit it. Scenes and prefabs save its GUID. Moving the source together with its `.meta` preserves attachments.
 
 Funke creates a `bolt.proj` in the project root and writes the public Bolt scripting declarations to `.funke/Bolt/` when it creates or opens a project. This gives the Bolt language server the definitions for `import Funke`, `import Funke.UI` and navigation to types such as `EntityScript`. If you maintain your own `bolt.proj`, include `Assets` and `.funke/Bolt` in its source roots. Because MSBuild would otherwise pick `bolt.proj` over the game's `.csproj`, Funke also adds `-ignoreprojectextensions:.proj` to a `Directory.Build.rsp` next to it, so a bare `dotnet build` in the project folder builds the C# scripts.
 
@@ -16,7 +16,21 @@ The BoltScriptBench run on November 26, 2026 used the local Bolt source snapshot
 
 The Windows x64 SDK verified with BoltScriptBench on November 22, 2026 was built from the local Bolt source tree reporting 0.1.0. Its compiler DLL has SHA-256 `ba18002ead9b07c53d79a38f52d9f186ee757db80d7ff298251eea1d6097adeb`. Several source snapshots report the same version. This snapshot uses `ExceptionState.Capture(error)` to retain caught exceptions across job and coroutine boundaries. Its ABI 1 host exports `bolt_compiler_version`, `bolt_compiler_compile_sources`, `bolt_compiler_run_persistent` and `bolt_compiler_visit_fields`. Jobs and user-defined native structs use `bolt_compiler_bind_pointer`, `bolt_compiler_bind_submit` and `bolt_module_visit_layout`, and the Bolt standard library with native tasks and thread callbacks. A desktop SDK which only exports the original ABI can run the original procedural entry points.
 
-To rebuild on Windows from the Funke-enabled Bolt source tree, run `cmake -S . -B build/funke-sdk -A x64` and `cmake --build build/funke-sdk --config Release --target BoltCompiler BoltRuntime Bolt`. Publish `BoltCompiler.dll`, `BoltRuntime.dll` and `bolt.exe` from `build/funke-sdk/bin/Release` together under the SDK's `libexec/Funke` directory. Put the SDK license and notices in `Licenses/Bolt` alongside the host for player export. The editor and CLI prefer the SDK beside their executables. Update those copies together. Run `funke test Examples/BoltScriptBench/Tests/Lifecycle.test.json` to exercise the Fast-JIT in Editor Play mode.
+To rebuild on Windows from the Funke-enabled Bolt source tree, run `cmake -S . -B build/funke-sdk -A x64` and `cmake --build build/funke-sdk --config Release --target BoltCompiler BoltRuntime Bolt`. Publish `BoltCompiler.dll`, `BoltRuntime.dll` and `bolt.exe` from `build/funke-sdk/bin/Release` together under the SDK's `libexec/Funke` directory. Put the SDK license and notices in `Licenses/Bolt` alongside the host for player export. The editor and CLI prefer the SDK beside their executables. Update those copies together. Run `funke test Tests/Lifecycle.test.json` in the BoltScriptBench project (kept outside this repository) to exercise the Fast-JIT in Editor Play mode.
+
+## Vector math and random ranges
+
+In C# and Bolt, `TransformUtility` reduces both angles before subtracting them to find the shortest arc. With very large starting angles, interpolation can return an equivalent angle with fewer full turns to retain precision. A zero interpolation amount preserves the original value.
+
+`Vector2.Reflect` expects a unit normal. `Vector3.Reflect` normalizes the supplied normal. Both use double precision for the projection so that doubling a large component can still produce a finite reflected vector when the result fits in a float.
+
+`Graph.Evaluate(t01)` returns the stored Y value exactly when `t01` matches a key's X position, including interior keys with vertical tangents. Between keys it samples the Bézier curve.
+
+`Length()`, `Distance()` and normalization use double-precision intermediates, including integer differences in `Vector2Int.Distance` and `Vector3Int.Distance`. Use `Length()` for large coordinates. Integer `LengthSquared()` still returns a 32-bit integer. `Vector2.Angle` returns degrees, including 90 for small perpendicular vectors and zero if either vector is zero.
+
+Bounded `Random.NextByte`, `Random.NextInt` and `JobRandom.NextInt` draws include the lower bound and exclude the upper bound. They discard excess samples so every result has the same number of possible inputs. `JobRandom` adds the offset in 64-bit arithmetic, so a valid range can span more than `int.MaxValue`. It returns the lower bound for an empty range. Bounded sequences can change across engine versions. Keep the same version, seed and draw order for replays.
+
+Floating-point draws use `[min, max)`. `Random.NextFloat`, `Random.NextDouble`, the generic overloads and `JobRandom.NextFloat` reject non-finite, reversed or equal bounds before advancing the generator. Adjacent representable bounds always yield the lower value.
 
 ## Write an EntityScript
 
@@ -76,7 +90,7 @@ Use `Application` for the game version, screen dimensions, safe area, frame-rate
 
 Public scalar, string, vector and color fields appear in the Inspector. Use `[ShowInEditor]` on a private field, `[EditorReadOnly]` for read-only display or `[EditorIgnore]` to hide it. Inspector overrides apply before `OnAwake` and survive scene and prefab serialization. The Inspector reads running instances in Play mode. Entity and component fields support the same persistent entity IDs used by the scene and prefab serializers.
 
-With automatic recompilation enabled, Funke polls loaded assets once per second. A successful edit creates a fresh module and fresh script instances, then reapplies authored Inspector values. An entity script can implement `IHotReloadState` to transfer named scalar values from `CaptureReloadState` to `RestoreReloadState`. Restore runs after startup callbacks and before the next update. Other runtime-only fields restart at their initial values. On a compiler error the Console shows the source location and the previous module keeps running. The manual script rebuild also retries loaded Bolt files.
+With automatic recompilation enabled, Funke polls loaded assets once per second. A successful edit creates a fresh module and fresh script instances, then reapplies authored Inspector values. An entity script can implement `IHotReloadState` to transfer named scalar values from `CaptureReloadState` to `RestoreReloadState`. Restore runs after startup callbacks and before the next update. Other runtime-only fields restart at their initial values. On a compiler error the Log panel shows the source location and the previous module keeps running. The manual script rebuild also retries loaded Bolt files.
 
 ## Scene and global systems
 
@@ -150,6 +164,8 @@ Call `scene.ScheduleParallel<Advance>(job, batchSize)` to obtain a `JobHandle`. 
 
 Create an `EntityCommandBuffer` on the scene thread. `JobContext.ForFrame(buffer.AsParallelWriter(), seed)` supplies the worker with a command recorder, a snapshot of frame timing and a random generator. Local entity references belong to the writer that created them. `buffer.Playback(job)` waits for all work in the supplied handle and submits the recorded commands to Funkeâ€™s native ECS playback. Use `GetCreatedEntity(index)` for the resulting live entities.
 
+Create the context on the scene thread and call `GetRng()` once per worker invocation. Both `ForFrame` and `GetRng` keep the low 32 bits of the frame product, including in checked builds. Automatic seeds use a shifted frame contribution so successive frames on one worker can produce different draws. Explicit nonzero seeds keep their existing sequence for the same frame and worker.
+
 ## Custom components and references
 
 Define the component in its own file under `Assets` and attach it to the target entity. Another script can use `GetComponent<Health>()`, `AddComponent<Health>()`, `RemoveComponent<Health>()` or a typed Inspector reference.
@@ -204,7 +220,7 @@ Existing scripts with `Program.Main()` run once per enabled attachment per updat
 | `FunkeTranslate` | `dx, dy` | Adds signed displacements to the current Transform2D, in thousandths of a world unit. Pass negative values as two's-complement `ulong`. |
 | `FunkeMoveRight` | `entity, milliUnits` | Adds a nonnegative displacement to X for the current entity, compatible with the Bolt SDK's Funke example |
 | `FunkeGetKey` | `keyCode, 0ul` | One while the Funke key is held, e.g. 65 for A or 262 for Right |
-| `FunkeLogValue` | `0ul, value` | Writes the unsigned value to the Funke Console |
+| `FunkeLogValue` | `0ul, value` | Writes the unsigned value to the Log panel |
 
 ## Desktop exports
 
@@ -256,7 +272,7 @@ Fast-JIT and AOT fold constant array-element offsets on raw pointers when the by
 
 ## Jobs, coroutines and custom component benchmarks
 
-In BoltScriptBench, select `Modus: Native ECS` to compare Bolt and C# on the same native `BenchMotion` component. The creation timer includes recording entities and their initialized components into an `EntityCommandBuffer`, synchronous playback into the ID array, and disposal. The update timer opens a fresh `QueryRef<BenchMotion>()`, adds each entity's velocity to its position, and closes the query. A second query checks the positions and has its own read timer. Each script verifies all row counts and the checksum before publishing results. [Bolt implementation](../../../Examples/BoltScriptBench/Assets/Scripts/LifecycleBench.bolt) · [C# implementation](../../../Examples/BoltScriptBench/Assets/Scripts/ManagedLifecycle.cs)
+In BoltScriptBench, select `Modus: Native ECS` to compare Bolt and C# on the same native `BenchMotion` component. The creation timer includes recording entities and their initialized components into an `EntityCommandBuffer`, synchronous playback into the ID array, and disposal. The update timer opens a fresh `QueryRef<BenchMotion>()`, adds each entity's velocity to its position, and closes the query. A second query checks the positions and has its own read timer. Each script verifies all row counts and the checksum before publishing results. The implementations are `Assets/Scripts/LifecycleBench.bolt` and `Assets/Scripts/ManagedLifecycle.cs` in that project.
 
 When spawning many entities with the same native component type, pass their individual initial values to `CreateEntitiesWith<T>(System.Span<T>)`. The buffer copies the span during recording. The returned range contains one deferred reference per input value in order. Use those references to record additional commands on the same writer before playback. This example takes a populated `BenchMotion[] motions` and writes the resulting IDs into an equally sized `ulong[] ids`.
 

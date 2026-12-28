@@ -1,4 +1,5 @@
 #pragma once
+#include "Serialization/Path.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -13,8 +14,8 @@
 namespace Funke::BuildOutputSafety {
 
 	inline bool IsNativeScriptInput(std::filesystem::path path) {
-		auto extension = path.extension().string();
-		if (extension == ".meta") extension = path.stem().extension().string();
+		auto extension = Path::ToUtf8(path.extension());
+		if (extension == ".meta") extension = Path::ToUtf8(path.stem().extension());
 		std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
 		return extension == ".cpp" || extension == ".cc" || extension == ".cxx" || extension == ".c"
 			|| extension == ".hpp" || extension == ".h" || extension == ".hxx" || extension == ".hh" || extension == ".inl";
@@ -23,18 +24,18 @@ namespace Funke::BuildOutputSafety {
 	// C# sources compile into the game's assembly before staging; the player finds scripts by class name, so shipping
 	// the .cs files (and their .meta) only adds download size.
 	inline bool IsManagedScriptSource(std::filesystem::path path) {
-		auto extension = path.extension().string();
-		if (extension == ".meta") extension = path.stem().extension().string();
+		auto extension = Path::ToUtf8(path.extension());
+		if (extension == ".meta") extension = Path::ToUtf8(path.stem().extension());
 		std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
 		return extension == ".cs";
 	}
 
 	inline bool ShouldStageUserAssemblyArtifact(const std::filesystem::path& path, bool debugSymbols) {
-		const auto filename = path.filename().string();
+		const auto filename = Path::ToUtf8(path.filename());
 		// The runtime payload supplies ScriptCore; copy-local authoring binaries may use another configuration.
 		if (filename == "Funke-ScriptCore.dll" || filename == "Funke-ScriptCore.pdb"
 			|| filename == "Funke-ScriptCore.deps.json" || filename == "Funke-ScriptCore.runtimeconfig.json") return false;
-		const auto extension = path.extension().string();
+		const auto extension = Path::ToUtf8(path.extension());
 		return extension == ".dll" || extension == ".json" || (debugSymbols && extension == ".pdb");
 	}
 
@@ -123,15 +124,11 @@ namespace Funke::BuildOutputSafety {
 	inline bool ComponentsEqual(const std::filesystem::path& lhs,
 		const std::filesystem::path& rhs)
 	{
-		std::string left = lhs.generic_string();
-		std::string right = rhs.generic_string();
 #ifdef FNK_PLATFORM_WINDOWS
-		std::transform(left.begin(), left.end(), left.begin(),
-			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-		std::transform(right.begin(), right.end(), right.begin(),
-			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		return _wcsicmp(lhs.c_str(), rhs.c_str()) == 0;
+#else
+		return lhs == rhs;
 #endif
-		return left == right;
 	}
 
 	inline bool IsSameOrDescendant(const std::filesystem::path& candidate,
@@ -244,13 +241,13 @@ namespace Funke::BuildOutputSafety {
 				return result;
 			}
 			if (std::filesystem::is_symlink(status)) {
-				result.Error = "symbolic links are not supported: " + iterator->path().string();
+				result.Error = "symbolic links are not supported: " + Path::ToUtf8(iterator->path());
 				return result;
 			}
 			if (std::filesystem::is_regular_file(status)) {
 				const auto relativePath = iterator->path().lexically_relative(root);
 				if (!IsSafeRelativePath(relativePath)) {
-					result.Error = "unsafe relative path: " + iterator->path().string();
+					result.Error = "unsafe relative path: " + Path::ToUtf8(iterator->path());
 					return result;
 				}
 				const std::uintmax_t size = iterator->file_size(error);
@@ -263,10 +260,10 @@ namespace Funke::BuildOutputSafety {
 					result.Error = error.message();
 					return result;
 				}
-				result.Entries.push_back({ relativePath.generic_string(), size, writeTime });
+				result.Entries.push_back({ Path::ToGenericUtf8(relativePath), size, writeTime });
 			}
 			else if (!std::filesystem::is_directory(status)) {
-				result.Error = "unsupported directory entry: " + iterator->path().string();
+				result.Error = "unsupported directory entry: " + Path::ToUtf8(iterator->path());
 				return result;
 			}
 

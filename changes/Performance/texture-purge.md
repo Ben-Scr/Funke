@@ -1,0 +1,1 @@
+- Scene cleanup skips retention lookups when no assets are held. Releasing 500 small textures on a Ryzen 9 7900X and Radeon RX 7800 XT fell from 20.24 to 0.53 ms.

@@ -192,8 +192,10 @@ classes["Dropdown"].append("""    string GetOption(int index) { return FunkeText
         }
     }
     void SetOption(int index, string text, bool ignoreEvent = true) {
+        string previous = ignoreEvent ? "" : SelectedOption;
         FunkeText.Put(text);
         FkDropdown_SetOption(ID, (ulong)Reinterpret<uint>(index));
+        if (!ignoreEvent && SelectedOption != previous) Events.FkChanged(SelectedIndex);
     }
     void AddOption(string text) { FkDropdown_AddOption(ID, FunkeText.Put(text)); }
     void RemoveOption(int index) { FkDropdown_RemoveOption(ID, (ulong)Reinterpret<uint>(index)); }

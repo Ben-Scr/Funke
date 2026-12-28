@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Video/VideoFile.hpp"
 #include "Serialization/StreamText.hpp"
 #include "BuildAssetPruning.hpp"
@@ -77,17 +78,8 @@ namespace Funke::BuildAssetPruning {
 			if (!ReadFile(metaPath, text)) return 0;
 			Json::Value root;
 			if (!Json::TryParse(text, root) || !root.IsObject()) return 0;
-			for (const char* key : { "AssetGUID", "uuid" }) {
-				const Json::Value* value = root.FindMember(key);
-				if (!value) continue;
-				if (value->IsNumber()) return value->AsUInt64Or(0);
-				if (value->IsString()) {
-					const std::string s = value->AsStringOr();
-					uint64_t guid = 0;
-					if (std::from_chars(s.data(), s.data() + s.size(), guid).ec == std::errc{}) return guid;
-				}
-			}
-			return 0;
+			const auto* id = Json::AssetIdentity(root);
+			return id ? Json::ReadId(*id).value_or(0) : 0;
 		}
 
 		// Paths in content are written many ways: "Assets/X.png", "funke:Fonts/Y.ttf", "Maps\\Official\\".
@@ -674,7 +666,7 @@ namespace Funke::BuildAssetPruning {
 				return plan;
 			}
 			if (extension != ".cs" && extension != ".bolt") continue;
-			if (extension == ".bolt" && it->path().lexically_relative(inputs.AssetsRoot).generic_string().starts_with("..")) continue;
+			if (extension == ".bolt" && Path::ToGenericUtf8(it->path().lexically_relative(inputs.AssetsRoot)).starts_with("../")) continue;
 			scripts.push_back(it->path());
 		}
 		if (ec) {

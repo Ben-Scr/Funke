@@ -267,9 +267,20 @@ namespace Funke::Cli {
 				tolerance.AddMember("channel", check.Tolerance.Channel);
 				tolerance.AddMember("pixels", check.Tolerance.Pixels);
 				comparison.AddMember("tolerance", tolerance);
+				const auto actual = ImageProcessing::LoadFile(shot);
+				if (!actual) throw TestError("artifact_failed", "Cannot read screenshot " + Path::ToUtf8(shot));
+				comparison.AddMember("size", std::to_string(actual->Width) + "x" + std::to_string(actual->Height));
+				const auto rejectMask = [&] {
+					comparison.AddMember("status", "fully_masked");
+					comparison.AddMember("comparedPixels", uint64_t{0});
+					comparison.AddMember("ignoredPixels", static_cast<uint64_t>(actual->Width) * actual->Height);
+					result.AddMember("comparison", comparison);
+					throw TestError("invalid_definition", "Screenshot ignore rectangles cover the entire image");
+				};
 				std::error_code ec;
 				const bool exists = std::filesystem::is_regular_file(check.Baseline, ec);
 				if (!exists || UpdateBaselines) {
+					if (ScreenshotCompare::FullyMasked(actual->Width, actual->Height, check.Ignore)) rejectMask();
 					std::filesystem::create_directories(check.Baseline.parent_path(), ec);
 					// Copy beside the target and rename, so a concurrent reader never sees half a PNG.
 					auto temporary = check.Baseline;
@@ -283,13 +294,10 @@ namespace Funke::Cli {
 					result.AddMember("comparison", comparison);
 					return;
 				}
-				const auto actual = ImageProcessing::LoadFile(shot);
 				const auto baseline = ImageProcessing::LoadFile(check.Baseline);
-				if (!actual) throw TestError("artifact_failed", "Cannot read screenshot " + Path::ToUtf8(shot));
 				if (!baseline) throw TestError("baseline_unreadable", "Cannot read baseline " + Path::ToUtf8(check.Baseline));
 				const auto compared = ScreenshotCompare::Compare({ actual->Width, actual->Height, actual->Pixels },
 					{ baseline->Width, baseline->Height, baseline->Pixels }, check.Tolerance, check.Ignore, true);
-				comparison.AddMember("size", std::to_string(actual->Width) + "x" + std::to_string(actual->Height));
 				if (!compared.SizeMatches) {
 					comparison.AddMember("status", "size_mismatch");
 					comparison.AddMember("baselineSize", std::to_string(baseline->Width) + "x" + std::to_string(baseline->Height));
@@ -297,6 +305,7 @@ namespace Funke::Cli {
 					throw TestError("screenshot_size_mismatch", "Screenshot is " + Text(comparison, "size") + ", baseline is " + Text(comparison, "baselineSize")
 						+ "; match the suite size or rerun with --update-baselines");
 				}
+				if (!compared.ComparedPixels) rejectMask();
 				comparison.AddMember("comparedPixels", compared.ComparedPixels);
 				comparison.AddMember("ignoredPixels", compared.IgnoredPixels);
 				comparison.AddMember("differingPixels", compared.DifferingPixels);

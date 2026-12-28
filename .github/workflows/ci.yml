@@ -285,6 +285,9 @@ jobs:
         shell: pwsh
         run: scripts/RunTests.bat --release
 
+      - name: Check native XML reports on Windows
+        run: python scripts/ci/native_xml_test.py
+
       - name: UIEditor smoke and CLI integration tests
         # Early, so an editor failure shows before the long module builds.
         shell: pwsh
@@ -721,6 +724,7 @@ jobs:
             External/dawn/include
             External/dawn/build/gen/include
             External/dawn/build/src/dawn/native/libwebgpu_dawn.so
+            bin/PrivateSymbols/Linux/.build-id
             External/dawn/LICENSE
             External/dawn/funke-artifacts.json
             External/dawn/third_party/**/LICENSE*
@@ -746,6 +750,7 @@ jobs:
             External/dawn/include
             External/dawn/build/gen/include
             External/dawn/build/src/dawn/native/libwebgpu_dawn.so
+            bin/PrivateSymbols/Linux/.build-id
             External/dawn/LICENSE
             External/dawn/funke-artifacts.json
             External/dawn/third_party/**/LICENSE*
@@ -821,6 +826,29 @@ jobs:
         run: |
           make config=dist verbose=1 -j"$(nproc)" Funke-Runtime
           make config=release verbose=1 -j"$(nproc)" Funke-Engine Funke-Managed Funke-Runtime Funke-Editor Funke-CLI Funke-Launcher
+
+      - name: Stage Linux 2D Release runtimes
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          vendor/bin/premake5 --without-3d --without-physics3d --without-textshaping gmake
+          vendor/bin/premake5 --without-3d --without-physics3d --without-physics2d --without-textshaping gmake
+          for variant in v2-2d-physics2d-notextshaping v2-2d-notextshaping; do
+            make -C "premake/generated/variant-$variant" config=dist -j"$(nproc)" Funke-Runtime
+          done
+          bin=bin/Release-linux-x86_64
+          python3 scripts/CopyEngineSdk.py "$bin/Funke-Launcher/EngineSDK" . "$bin" \
+            --release-variant v2-2d-physics2d-notextshaping --release-variant v2-2d-notextshaping
+          python3 scripts/ci/linux_release_export.py "$bin/Funke-Launcher/funke"
+
+      - name: Preserve private Linux debug symbols
+        if: ${{ !inputs.linux_core_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-PrivateSymbols-Linux-x64
+          path: bin/PrivateSymbols/Linux
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
 
       # Keep the sibling paths used by `funke create` for ScriptCore and `funke build` for SDK licenses.
       - name: Pack funke CLI for the Web export lane
@@ -1074,6 +1102,7 @@ jobs:
             External/dawn/include
             External/dawn/build/gen/include
             External/dawn/build/src/dawn/native/libwebgpu_dawn.so
+            bin/PrivateSymbols/Linux/.build-id
             External/dawn/LICENSE
             External/dawn/funke-artifacts.json
             External/dawn/third_party/**/LICENSE*
@@ -1099,6 +1128,7 @@ jobs:
             External/dawn/include
             External/dawn/build/gen/include
             External/dawn/build/src/dawn/native/libwebgpu_dawn.so
+            bin/PrivateSymbols/Linux/.build-id
             External/dawn/LICENSE
             External/dawn/funke-artifacts.json
             External/dawn/third_party/**/LICENSE*
@@ -1521,7 +1551,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=2 update
           sudo apt-get -o Acquire::Retries=2 install -y ninja-build libvulkan1
-          python -m pip install Pillow
+          python -m pip install Pillow playwright
           npm install --prefix "$RUNNER_TEMP/funke-browser" "playwright-core@$PLAYWRIGHT_VERSION"
           # Use the browser and SwiftShader shipped together for this Playwright revision.
           export NODE_PATH="$RUNNER_TEMP/funke-browser/node_modules"
@@ -1605,6 +1635,14 @@ jobs:
             --browser-executable "$WEB_CHROME" --browser-arg=--use-gl=angle --node-path "$RUNNER_TEMP/funke-browser/node_modules" \
             --funke bin/Release-linux-x86_64/Funke-CLI/funke --build-evidence --expected-commit "$GITHUB_SHA"
 
+      - name: Check Web particles, skinning and surface picking
+        timeout-minutes: 30
+        run: |
+          export VK_DRIVER_FILES="$(dirname "$WEB_CHROME")/vk_swiftshader_icd.json"
+          export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+          python3 scripts/ci/web_scene_test.py --work-dir "$RUNNER_TEMP/webscene" --software \
+            --browser-executable "$WEB_CHROME" --browser-arg=--use-gl=angle
+
       - name: Save Web platform cache
         if: always() && steps.cache-web-platform.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -1628,6 +1666,8 @@ jobs:
             ${{ runner.temp }}/websmoke/runs
             ${{ runner.temp }}/websmoke/build-proof
             ${{ runner.temp }}/websmoke/staged/ok/request.json
+            ${{ runner.temp }}/webscene/lane.log
+            ${{ runner.temp }}/webscene/evidence
           if-no-files-found: warn
 
       - name: Summarize Web smoke evidence

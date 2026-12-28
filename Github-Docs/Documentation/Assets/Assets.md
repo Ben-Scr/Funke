@@ -20,7 +20,7 @@ Funke recognizes these asset kinds (from the `AssetKind` list):
 | **Scene** | `.scene` | A level / screen of your game |
 | **Prefab** | `.prefab` | A reusable, saved entity (with children) |
 | **Script** | `.cs`, `.bolt` and C/C++ source and headers | Game logic |
-| **Shader** | `.wgsl` | Custom shaders for meshes, sprites, UI, post-processing and skyboxes. The Asset Browser marks legacy shader source formats as **Source only**. See [Custom shaders](../Engine-Core/Custom-Shaders.md). |
+| **Shader** | `.wgsl` | Custom shaders for meshes, sprites, UI, post-processing and skyboxes. The Project panel marks legacy shader source formats as **Source only**. See [Custom shaders](../Engine-Core/Custom-Shaders.md). |
 | **Material** | `.material` | Shared surface and shader settings |
 | **Mesh** | `.obj`, `.gltf`, `.glb` | Static meshes and glTF skeletal models |
 | **Animation Clip** | `.anim` | Keyframe tracks and events |
@@ -30,9 +30,9 @@ Funke recognizes these asset kinds (from the `AssetKind` list):
 
 Unrecognized extensions are classified as **Other**. Extensionless files are classified as **Unknown**.
 
-Every selected asset has **Open** and **Open in Explorer** (Windows), **Open in Finder** (macOS), or **Open in File Manager** (other platforms) buttons at the top of the Inspector. **Open** uses the same action as double-clicking in the Asset Browser: scenes and prefabs open in the editor, models and materials open in Editor View, animation assets open in Animation or Animator, scripts use the configured external editor, and other files use their OS-associated application. Selected folders open in the Asset Browser. The file-manager button reveals the asset where supported, otherwise opens its containing folder.
+Every selected asset has **Open** and **Open in Explorer** (Windows), **Open in Finder** (macOS), or **Open in File Manager** (other platforms) buttons at the top of the Inspector. **Open** uses the same action as double-clicking in the Project panel: scenes and prefabs open in the editor, models and materials open in Editor View, animation assets open in Animation or Animator, scripts use the configured external editor, and other files use their OS-associated application. Selected folders open in the Project panel. The file-manager button reveals the asset where supported, otherwise opens its containing folder.
 
-Selecting a `.md` or `.markdown` file in the Asset Browser displays a read-only Markdown preview in the Inspector. It renders headings, emphasis, lists and task lists, quotes, code blocks, links and tables, and refreshes after external edits. Web and email links open on click. The preview accepts UTF-8 files up to 1 MB and shows a message for empty or unreadable files.
+Selecting a `.md` or `.markdown` file in the Project panel displays a read-only Markdown preview in the Inspector. It renders headings, emphasis, lists and task lists, quotes, code blocks, links and tables, and refreshes after external edits. Web and email links open on click. The preview accepts UTF-8 files up to 1 MB and shows a message for empty or unreadable files.
 
 Local images work with both `![alt text](path)` and HTML `<img src="path" alt="text">`; relative paths resolve against the Markdown file's folder, including parent paths and URL-encoded spaces. Images load asynchronously and fit the Inspector width while preserving their aspect ratio unless both dimensions are specified. HTML images accept pixel widths/heights and percentage widths, so two images with `width="48%"` share a row when space permits. Hovering an image shows its alt text and source. Missing images display a placeholder; remote URLs and embedded data images are not loaded.
 
@@ -66,6 +66,20 @@ The `.meta` is a small JSON file that stores:
 A texture's filter mode also decides which [graphics settings](../Engine-Core/Graphics-Settings.md) reach it: **Point** (pixel art) stays crisp at every setting, **Bilinear** follows *Texture Quality*, and **Trilinear** / **Anisotropic** follow *Texture Quality* and *Anisotropic Filtering*.
 
 > **Keep `.meta` files in version control.** When moving or renaming an asset, keep its sidecar with it. If you copy an asset to make a second, independent asset in the same project, give the copy its own ID. If two files claim the same GUID, the registry logs a collision and assigns a new ID to the one indexed later.
+
+Write `AssetGUID` as a decimal string in the range 1 through 18446744073709551615. The registry, CLI and build tools use the legacy `uuid` only when `AssetGUID` is absent. Signs, spaces, trailing characters and overflow invalidate the whole ID. Before repairing malformed metadata, the registry saves the original text to `.meta.corrupt`. If the backup cannot be written or a different backup already exists, preserve both files and resolve the conflict before retrying.
+
+A malformed reference such as `"123bad"` leaves a clip, font or material slot unset. Prefab variants also accept paths. A `PrefabRef` of `"01base.prefab"` resolves by filename even when asset ID `1` exists.
+
+When Funke assigns a new GUID, the registry waits for the sidecar write to succeed before exposing that ID. A failed write during import or collision repair leaves the asset unregistered. Check that the `.meta` path is writable and is not a directory, then rescan or retry the import. An existing sidecar with the correct GUID can still be used when it is read-only. File moves and renames through `Directory` reject occupied destinations, including orphan sidecars. A case-only rename can still refer to the same file. If moving the metadata fails, Funke attempts to restore the original path.
+
+An immediate import after a folder move preserves the GUID in the sidecar, even before the file watcher reports the move. A copy gets a new GUID if the original still owns the old one. When a path is reused, the importer reads the current sidecar. A file with no sidecar gets a new GUID. If you replace an indexed file and then rename or move it, the registry checks the replacement’s sidecar before assigning the destination GUID. The file that previously occupied the path keeps its identity when moved with its own sidecar.
+
+If a texture's metadata cannot be parsed, the editor refuses the edit and leaves the original bytes intact. Rescan the project to let the importer repair the metadata. If you already have a backup at the recovery path, preserve it before retrying.
+
+The editor skips names with orphan `.meta` files when suggesting a new filename. For an explicit name, choose a free path or restore the original asset next to its sidecar. If creating a clip fails while saving or importing its controller, Funke rolls back the clip and any new controller files, including their sidecars.
+
+When deleting a file, `Directory` first moves its sidecar to a temporary name in the same folder. A lock that prevents this step leaves the asset in place. If removing the asset fails, Funke tries to restore the sidecar. A failure during final cleanup can leave a `.delete-*.meta` file. A new asset at the original path cannot inherit its ID.
 
 ### Two kinds of GUID
 
@@ -234,7 +248,7 @@ Assign a font that contains the characters you need, or add the fonts that do as
 
 ### Hot-reload (editor)
 
-In the editor, changing an asset file on disk updates it live. For example, editing `player.png` in an image editor and saving triggers the Texture Manager to re-decode it and re-upload to the GPU, so the change appears in the editor without a restart. Thumbnails in the Asset Browser refresh the same way.
+In the editor, changing an asset file on disk updates it live. For example, editing `player.png` in an image editor and saving triggers the Texture Manager to re-decode it and re-upload to the GPU, so the change appears in the editor without a restart. Thumbnails in the Project panel refresh the same way.
 
 Changes can come from an external editor, a model export, a `git pull`, or another tool writing into the project's `Assets/` directory. Keep existing `.meta` files when replacing content so scene references retain the same GUID.
 
@@ -264,9 +278,9 @@ Managers can free assets that nothing is using anymore. Systems that hold refere
 
 ---
 
-## The Asset Browser (editor)
+## The Project panel (editor)
 
-The **Asset Browser** is the editor panel where you work with assets directly. From it you can:
+The **Project** panel is where you work with assets directly. From it you can:
 
 - Browse folders with a breadcrumb trail and a thumbnail grid.
 - See 3D materials on a shaded sphere with fixed studio lighting. Standard PBR and custom `Mesh3D` materials use cached 256-pixel previews, refreshed after material, shader or referenced texture changes. Material and model thumbnails share a cache and render at most one requested asset per frame; old previews remain visible during refresh. Animated shaders appear as snapshots. Materials for UI, sprites, skyboxes and post effects keep their file icon, as do projects without a 3D renderer. The cache retains up to 64 entries plus the currently visible tiles.
@@ -280,13 +294,13 @@ The **Asset Browser** is the editor panel where you work with assets directly. F
 - **Slice sprite sheets** — define multiple sprites inside one texture; the slices are stored in that texture's `.meta`.
 - Drop external files into the window to bring them into the project.
 
-Texture thumbnails, Inspector previews and Sprite Editor previews decode on a worker. GPU uploads are spread across frames; a loading placeholder is shown until the preview is ready. Asset Browser file actions have a separate project-session undo history; see [Undo and redo](../Editor/Editor.md#undo-and-redo).
+Texture thumbnails, Inspector previews and Sprite Editor previews decode on a worker. GPU uploads are spread across frames; a loading placeholder is shown until the preview is ready. File actions in the Project panel have a separate project-session undo history; see [Undo and redo](../Editor/Editor.md#undo-and-redo).
 
 ### Native-size sprites and pivots
 
 By default a Sprite Renderer stretches its sprite over the entity's scale: scale (1, 1) is a 1×1 unit quad, whatever the texture size. Set the renderer's **Pixels Per Unit** above 0 to draw the sprite at its native size instead — slice width / Pixels Per Unit units wide (times the scale), like Unity's sprite import setting — placed on the slice's **pivot** from the `.meta` (`"pivot": [x, y]`, 0..1 from the bottom-left corner; a whole texture without a slice uses its centre). A tree with a pivot at its trunk then stands on the entity position, and frames of different sizes keep their anchor while an animation swaps them. **Flip X / Flip Y** mirror the sprite around that pivot. Scene keys: `pixelsPerUnit`, `flipX`, `flipY`; C#: `SpriteRenderer.PixelsPerUnit`, `FlipX`, `FlipY` (also on `NativeSpriteRenderer` for ECB and `QueryRef` code).
 
-See [Editor](../Editor/Editor.md) for how the Asset Browser fits with the other panels.
+See [Editor](../Editor/Editor.md) for how the Project panel fits with the other panels.
 
 ---
 
@@ -316,7 +330,7 @@ With unused-asset removal enabled, builds prune assets unreachable from the expo
 - [Resizable UI images](Resizable-UI-Images.md) covers texture and atlas borders for UI panels.
 - [Scenes](../Engine-Core/Scenes.md) — scenes and prefabs are assets too, and they store the GUIDs of the assets they use.
 - [Scripting](../Scripting/Scripting.md) — loading and referencing assets from C#.
-- [Editor](../Editor/Editor.md) — the Asset Browser and the build process.
+- [Editor](../Editor/Editor.md) — the Project panel and the build process.
 
 
 ## Procedural texture ownership

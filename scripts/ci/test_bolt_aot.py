@@ -1,5 +1,6 @@
 """Tests for preparing Bolt modules in a platform package build."""
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -52,8 +53,7 @@ class BoltAotTests(unittest.TestCase):
         def emit(cmd, label):
             self.assertEqual(cmd[3:6], ['--target', 'web', '--debug'])
             Path(cmd[-1]).write_text('int main() {return 0;}\n')
-        with patch.object(bolt_aot, 'run', side_effect=emit), patch.dict(
-                bolt_aot.os.environ, BOLT_WEB_SDK=str(sdk)):
+        with patch.object(bolt_aot, 'run', side_effect=emit), patch("os.environ", {**os.environ, "BOLT_WEB_SDK": str(sdk)}):
             args = bolt_aot.prepare_bolt(self.request, self.work, 'web')
             self.assertEqual(args, bolt_aot.prepare_bolt(self.request, self.work, 'web'))
         generated = Path(args[0].split('=', 1)[1])
@@ -72,7 +72,7 @@ class BoltAotTests(unittest.TestCase):
             file.parent.mkdir(parents=True)
             file.touch()
         with (patch.object(bolt_aot, 'run', side_effect=lambda cmd, label: Path(cmd[-1]).write_text('')),
-              patch.dict(bolt_aot.os.environ, BOLT_ANDROID_SDK=str(sdk))):
+              patch("os.environ", {**os.environ, "BOLT_ANDROID_SDK": str(sdk)})):
             args = bolt_aot.prepare_bolt(self.request, self.work, 'android-arm64')
         self.assertIn(f'-DFUNKE_BOLT_DIAGNOSTICS={diagnostics.resolve().as_posix()}', args)
         self.assertIn('-DFUNKE_BOLT_RUNTIME=', args)

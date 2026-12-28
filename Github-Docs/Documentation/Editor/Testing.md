@@ -53,6 +53,24 @@ python scripts/ci/run_script_tests.py --output artifacts/ci-python.json
 Workflow integration still needs a real CI run after source changes. Local parser tests and
 synthetic cancellation cases verify the gate logic, not a Linux, macOS or physical-device pass.
 
+### Native doctest XML
+
+The engine and editor runners support `--reporters=xml` on stdout or `--reporters=xml --out=report.xml` for a file. Keep stderr separate when capturing stdout. The runners buffer stdout XML until the run ends and send test diagnostics to stderr. Use a file for incremental output. The XML case totals count cases actually executed after `--first` and `--last`. By default the remaining cases appear as skipped. Add `--no-skipped-summary=true` to omit them.
+
+After building both Windows x64 Release test programs, run `python scripts/ci/native_xml_test.py`. The [regression check](../../../scripts/ci/native_xml_test.py) parses both destinations, checks the case and assertion totals, runs a console control and exercises a test that launches a child process.
+
+MSVC can emit doctest's default suite initializer only in the precompiled header object. Both PCH source files initialize the empty suite before test registration so unnamed suites always have a valid name, regardless of link order. When upgrading doctest, recheck suite initialization and the [shared XML reporter](../../../Tests/DoctestMain.hpp), which replaces the built-in `xml` factory in doctest 2.5.
+
+### Isolating Python test environments
+
+For Python-only settings, use `mock.patch("os.environ", {**os.environ, "CI": "true"})` to override individual values or `mock.patch("os.environ", {})` for an empty mapping. Pass an explicit `env` to a child process when it needs the test settings.
+
+On Windows with Python 3.13, restoring the live environment with `mock.patch.dict(os.environ, ...)` can remove empty values from the native environment. Python may still show an empty `GIT_CONFIG_VALUE_0` while a later Git process reports it missing. The regression test starts a separate Python process with an empty Git setting and checks that Git inherits it before, during and after the metadata test's environment change.
+
+```powershell
+python -m unittest scripts.ci.test_release_scripts.EnvironmentIsolationTests
+```
+
 ### Coverage regression gate
 
 `scripts/ci/coverage_report.py` compares the Linux coverage run with
@@ -115,7 +133,7 @@ Use a new, nonexistent `--root` for each run and matching CLI, Editor, Engine an
 
 `csharp_scripting_acceptance.py` checks failed and successful Play starts, canonical identities and legacy migration, missing-script recovery, explicit transforms/spawns, reload state, registered Play resets and source-file renaming. `csharp_collections_acceptance.py` checks `List<List<int>>`, `float[][]`, integer/float dictionaries, null versus empty lists, Unicode/empty keys and legacy lists through Play, edit-mode recompile and scene saving.
 
-Inspector interaction needs separate acceptance: add/remove/edit/reorder inner and outer lists, reject duplicate dictionary keys without replacing values, exercise Undo/Redo, and inspect unsupported-type/comparer messages. Save and recompile after those edits, then compare the resulting values. `--keep-open` on the collections runner leaves its private editor open after a successful run for this purpose; close that owned editor when finished. The automated runner alone does not verify mouse interactions or Console source navigation. See the [scripting contracts](../Scripting/Scripting.md) for expected behavior and supported limits.
+Inspector interaction needs separate acceptance: add/remove/edit/reorder inner and outer lists, reject duplicate dictionary keys without replacing values, exercise Undo/Redo, and inspect unsupported-type/comparer messages. Save and recompile after those edits, then compare the resulting values. `--keep-open` on the collections runner leaves its private editor open after a successful run for this purpose; close that owned editor when finished. The automated runner alone does not verify mouse interactions or source navigation from the Log panel. See the [scripting contracts](../Scripting/Scripting.md) for expected behavior and supported limits.
 
 ## Game testing tools
 
@@ -181,9 +199,10 @@ A `screenshot` step with a `baseline` compares the shot against a PNG, so a suit
 
 - **Missing baseline:** the shot is copied there and the step reports `baseline_created`. This is not a failure, but the run lists it; look at the new image before committing it.
 - **`--update-baselines`:** rewrites existing baselines (`baseline_updated`) after a deliberate visual change.
+- At least one pixel must remain visible after clipping and combining the ignore rectangles. A fully masked image reports `fully_masked` and fails with `invalid_definition` before creating or replacing a baseline.
 - **Otherwise:** the step fails with `screenshot_mismatch` beyond the tolerance, or `screenshot_size_mismatch` when the shot size (the suite `size`) differs from the baseline. Whenever pixels differ, `step-<n>-diff.png` lands beside `step-<n>.png`: differing pixels magenta, ignored areas blue, the rest a dimmed grey copy.
 
-Each compared step's `comparison` in `report.json` and `--json` output holds `status` (`baseline_created`, `baseline_updated`, `passed`, `failed`, `size_mismatch`), `baseline`, `tolerance`, `size`, `comparedPixels`, `ignoredPixels`, `differingPixels`, `differingPercent`, `maxChannelDelta` and `diff`. The report's `screenshotComparisons` counts the statuses; text output prints one line per compared step.
+Each compared step's `comparison` in `report.json` and `--json` output holds `status` (`baseline_created`, `baseline_updated`, `passed`, `failed`, `size_mismatch`, `fully_masked`), `baseline`, `tolerance`, `size`, `comparedPixels`, `ignoredPixels`, `differingPixels`, `differingPercent`, `maxChannelDelta` and `diff`. The report's `screenshotComparisons` counts the statuses; text output prints one line per compared step.
 
 Shots are reproducible because the suite plays at `fixedStep`, every played frame including the first advances exactly that step, and the editor pauses and resumes the game itself at frame boundaries, so no frames slip in between steps; prefer frame budgets (`frames`, input `frame` times) over seconds before a shot. On a scratch 2D scene with a moving, rotating sprite, three runs logged identical positions and matched their baselines with `{ "channel": 0, "pixels": 0 }` after play, after `waitUntil` and after an input step. The defaults leave room for GPU and driver differences. A sprite whose green changed from 0.6 to 0.55 (channel delta 13, 1.1 % of the pixels) or that moved by 0.1 units, about 4 pixels (0.13 %), fails. Particles, unseeded randomness and real-time clocks need seeding or an `ignore` rectangle. Baselines can differ between GPUs and drivers; create them on the machine that checks them.
 
@@ -386,9 +405,11 @@ A player-data profile moves `Application.PersistentDataPath` to `…/<Company>/<
 
 - `isolatedPrefs` in a build profile (the profile name becomes the profile),
 - `"prefsProfile": "QA"` in `project.json`,
-- `--prefs-profile=<name>` on the command line. An empty name switches a build's profile off again.
+- `--prefs-profile=<name>` on the command line. Use an explicitly empty `--prefs-profile=` to switch a build's profile off again.
 
-`Application.PrefsProfile` tells scripts which profile is active. `prefs.clear` resets it.
+Both command-line forms use the project profile naming rules. The engine keeps ASCII letters, digits, underscores, hyphens and dots, replaces other bytes with underscores and trims leading and trailing dots. For example, `QA run` becomes `QA_run`, three spaces become `___` and a name made entirely of dots falls back to `Test`. If you used spaces or special characters with an older runtime, check the profile folder before reusing existing test saves.
+
+The runtime log, native language selection and `Application.PrefsProfile` use the same normalized name. `prefs.clear` resets it.
 
 ## Automated test runs
 

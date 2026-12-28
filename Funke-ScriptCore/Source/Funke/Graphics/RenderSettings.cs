@@ -145,6 +145,7 @@ public enum GraphicsApplyStatus
 {
     Applied = 0,
     Unchanged = 1,
+    /// <summary>Reserved: values out of range are clamped, so no call returns this.</summary>
     InvalidValue = 2,
     NotInitialized = 3,
     WrongThread = 4,

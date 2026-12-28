@@ -390,6 +390,34 @@ TEST_CASE("A source paused before its first mixed frame is paused") {
 	CHECK_FALSE(source.IsPaused());
 }
 
+TEST_CASE("Purging clips removes their path aliases and keeps aliases of playing one-shots") {
+	AudioConcurrencyScope audio;
+	REQUIRE(AudioManager::Initialize());
+	const auto first = audio.Load("FunkeAudioAliasFirst.wav", 4096);
+	const auto second = audio.Load("FunkeAudioAliasSecond.wav", 4096);
+	const auto kept = audio.Load("FunkeAudioAliasKept.wav", 4096);
+	const auto alias = [&](size_t i) {
+		const auto& path = audio.Files[i];
+		return (path.parent_path() / "." / path.filename()).string();
+	};
+	REQUIRE(first.IsValid());
+	REQUIRE(second.IsValid());
+	REQUIRE(kept.IsValid());
+	REQUIRE(AudioManager::FindLoadedAudio(alias(0)) == first);
+	REQUIRE(AudioManager::FindLoadedAudio(alias(1)) == second);
+	REQUIRE(AudioManager::FindLoadedAudio(alias(2)) == kept);
+	REQUIRE(AudioManager::PlayOneShot(kept) != 0);
+	CHECK(AudioManager::PurgeUnreferenced() == 2);
+	CHECK_FALSE(AudioManager::FindLoadedAudio(alias(0)).IsValid());
+	CHECK_FALSE(AudioManager::FindLoadedAudio(alias(1)).IsValid());
+	CHECK(AudioManager::FindLoadedAudio(alias(2)) == kept);
+	AudioManager::UnloadAllAudio();
+	const auto replacement = audio.Load("FunkeAudioAliasReplacement.wav", 4096);
+	REQUIRE(replacement == first);
+	CHECK_FALSE(AudioManager::FindLoadedAudio(alias(0)).IsValid());
+	CHECK_FALSE(AudioManager::FindLoadedAudio(alias(2)).IsValid());
+}
+
 TEST_CASE("The purge after a scene change keeps clips of unfinished one-shots") {
 	AudioConcurrencyScope audio;
 	REQUIRE(AudioManager::Initialize());

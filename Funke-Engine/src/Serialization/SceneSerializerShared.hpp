@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Export.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Audio/AudioManager.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
@@ -139,31 +140,9 @@ namespace Funke::SceneSerializerShared {
 			return fallback;
 		}
 
-		if (value->IsString()) {
-			const std::string valueStr = value->AsStringOr();
-			std::size_t parseEnd = 0;
-			try {
-				const uint64_t parsed = static_cast<uint64_t>(std::stoull(valueStr, &parseEnd));
-				// Full-parse check: reject trailing garbage ("123abc" -> 123). A
-				// partially-parsed GUID/id is worse than the fallback because it
-				// silently resolves to the WRONG asset instead of warning.
-				if (parseEnd == valueStr.size()) {
-					return parsed;
-				}
-			}
-			catch (...) {
-				// non-numeric / overflow: handled by the shared warn+fallback below
-			}
-			const std::string memberName(key);
-			FNK_CORE_WARN_TAG(
-				"Serialization",
-				"Failed to parse uint64 member '{}' (value: '{}')",
-				memberName,
-				valueStr);
-			return fallback;
-		}
-
-		return value->AsUInt64Or(fallback);
+		if (auto id = Json::ReadId(*value)) return *id;
+		FNK_CORE_WARN_TAG("Serialization", "Invalid unsigned ID in '{}'", key);
+		return fallback;
 	}
 
 	inline bool GetBoolMember(const Value& object, std::string_view key, bool fallback = false) {

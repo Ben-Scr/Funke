@@ -3,6 +3,7 @@
 
 #include "Core/Time.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Graphics/Backend/WebValidation.hpp"
 #include "Graphics/CustomShaderGpu.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/Material.hpp"
@@ -98,6 +99,7 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 			return type == ShaderPropertyType::StorageTexture || type == ShaderPropertyType::StorageBuffer;
 		}
 
+#if !defined(FNK_PLATFORM_WEB)
 		// Runs work inside a validation error scope and returns the message, empty when it succeeded.
 		template <typename Work>
 		std::string CaptureValidationError(const wgpu::Instance& instance, const wgpu::Device& device, Work&& work) {
@@ -117,6 +119,7 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 			}
 			return error;
 		}
+#endif
 
 		// Group 0 of a Compute shader, in ComposeComputeShader's binding order.
 		wgpu::BindGroupLayout CreateComputeLayout(const wgpu::Device& device, const ShaderDescription& description) {
@@ -236,6 +239,9 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 			std::unordered_map<uint32_t, wgpu::PipelineLayout> PipelineLayouts;
 			std::unordered_map<std::string, wgpu::ComputePipeline> Pipelines;
 			std::unordered_set<std::string> FailedPipelines;
+#if defined(FNK_PLATFORM_WEB)
+			std::unordered_map<std::string, std::shared_ptr<WebValidation>> Validating;
+#endif
 			wgpu::Buffer Globals;
 			wgpu::Buffer ParamRing;
 			uint64_t ParamRingSize = 0;
@@ -308,6 +314,17 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 		wgpu::ComputePipeline GetPipeline(const CustomShaderProgram& program, const std::string& kernel) {
 			State& s = S();
 			const std::string key = std::to_string(program.Id) + ":" + kernel;
+#if defined(FNK_PLATFORM_WEB)
+			if (auto it = s.Validating.find(key); it != s.Validating.end()) {
+				if (!it->second->Complete) return nullptr;
+				if (!it->second->Error.empty()) {
+					FNK_ERROR_TAG("Compute", "{}: kernel '{}': {}", ShaderName(program.Guid), kernel, it->second->Error);
+					s.FailedPipelines.insert(key);
+					s.Pipelines.erase(key);
+				}
+				s.Validating.erase(it);
+			}
+#endif
 			if (auto it = s.Pipelines.find(key); it != s.Pipelines.end()) return it->second;
 			if (s.FailedPipelines.count(key)) return nullptr;
 			const wgpu::Device device = WebGPUBackend::GetDevice();
@@ -315,6 +332,12 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 			if (!layout) return nullptr;
 			wgpu::PipelineLayout& pipelineLayout = s.PipelineLayouts[program.Description.GetLayoutKey()];
 			if (!pipelineLayout) pipelineLayout = CreatePipelineLayout(device, layout);
+#if defined(FNK_PLATFORM_WEB)
+			device.PushErrorScope(wgpu::ErrorFilter::Validation);
+			s.Pipelines.emplace(key, CreateComputePipeline(device, pipelineLayout, program.Module, kernel));
+			s.Validating.emplace(key, WebValidation::End(device));
+			return nullptr;
+#else
 			wgpu::ComputePipeline pipeline;
 			const std::string error = CaptureValidationError(WebGPUBackend::GetInstance(), device,
 				[&] { pipeline = CreateComputePipeline(device, pipelineLayout, program.Module, kernel); });
@@ -326,6 +349,7 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 			}
 			s.Pipelines.emplace(key, pipeline);
 			return pipeline;
+#endif
 		}
 
 		uint64_t AlignUp(uint64_t value, uint64_t alignment) {
@@ -536,6 +560,12 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 	}
 
 	namespace ComputeShaders {
+#if defined(FNK_PLATFORM_WEB)
+		bool PrepareWebPipelines(const CustomShaderProgram& program) {
+			for (const auto& kernel : program.Description.Kernels) GetPipeline(program, kernel.Name);
+			return !S().Validating.empty();
+		}
+#endif
 		uint64_t CreateStorageTexture(uint32_t width, uint32_t height, StorageTextureFormat format) {
 			wgpu::Device device = WebGPUBackend::GetDevice();
 			if (!device || !EnsureLimits()) {
@@ -736,6 +766,12 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 				ReportOnce(instance, "no kernel '" + std::string(kernelName) + "' (kernels: " + names + ")");
 				return false;
 			}
+#if defined(FNK_PLATFORM_WEB)
+			if (!GetPipeline(*program, kernel->Name)) {
+				ReportOnce(instance, "compute pipeline is not ready or failed validation");
+				return false;
+			}
+#endif
 			const uint32_t maxGroups = s.Limits.MaxWorkgroupsPerDimension;
 			if (x > maxGroups || y > maxGroups || z > maxGroups) {
 				ReportOnce(instance, "Dispatch(" + std::to_string(x) + ", " + std::to_string(y) + ", " + std::to_string(z)
@@ -963,6 +999,7 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 			return s.PlaceholderBuffer;
 		}
 
+#if !defined(FNK_PLATFORM_WEB)
 		bool ValidatePipelines(const wgpu::Instance& instance, const wgpu::Device& device, const ShaderDescription& description,
 			const wgpu::ShaderModule& module, std::vector<ShaderDiagnostic>& outDiagnostics) {
 			wgpu::BindGroupLayout layout;
@@ -985,6 +1022,7 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 			}
 			return valid;
 		}
+#endif
 
 		void DestroyAllRuntime() {
 			State& s = S();
@@ -998,6 +1036,9 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 			State& s = S();
 			s.Pipelines.clear();
 			s.FailedPipelines.clear();
+#if defined(FNK_PLATFORM_WEB)
+			s.Validating.clear();
+#endif
 			s.PipelineLayouts.clear();
 			s.Layouts.clear();
 		}

@@ -24,7 +24,9 @@ public struct Vector3Int : IEquatable<Vector3Int>
 
     public Vector2Int XY => new(X, Y);
 
-    public float Length() => Mathf.Sqrt(LengthSquared());
+    private static float Magnitude(double x, double y, double z) => (float)Math.Sqrt(x * x + y * y + z * z);
+
+    public float Length() => Magnitude(X, Y, Z);
     public int LengthSquared() => X * X + Y * Y + Z * Z;
 
     public void Clamp(Vector3Int min, Vector3Int max)
@@ -42,7 +44,8 @@ public struct Vector3Int : IEquatable<Vector3Int>
         a.X * b.Y - a.Y * b.X
     );
 
-    public static float Distance(Vector3Int a, Vector3Int b) => (a - b).Length();
+    public static float Distance(Vector3Int a, Vector3Int b) =>
+        Magnitude((double)a.X - b.X, (double)a.Y - b.Y, (double)a.Z - b.Z);
 
     public static Vector3Int Min(Vector3Int a, Vector3Int b) => new(
         Math.Min(a.X, b.X),

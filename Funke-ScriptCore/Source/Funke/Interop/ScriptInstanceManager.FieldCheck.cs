@@ -103,17 +103,8 @@ internal static partial class ScriptInstanceManager
 
         if (tag == "graph")
         {
-            string[] keys = s.Split(';', StringSplitOptions.RemoveEmptyEntries);
-            if (string.IsNullOrWhiteSpace(s)) return;
-            for (int i = 0; i < keys.Length; i++)
-            {
-                string[] numbers = keys[i].Split(',');
-                bool valid = numbers.Length >= 6;
-                for (int n = 0; valid && n < 6; n++)
-                    valid = float.TryParse(numbers[n], NumberStyles.Float, CultureInfo.InvariantCulture, out _);
-                if (!valid) Error($"curve key {i} '{keys[i]}' is not six numbers; it is dropped");
-            }
-            if (keys.Length < 2) Error("a curve needs at least two keys; the default curve is used");
+            Graph.Deserialize(s, out string? error);
+            if (error != null) Error($"{error}. The default curve is used.");
             return;
         }
 

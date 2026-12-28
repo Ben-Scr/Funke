@@ -1,0 +1,1 @@
+- On a Ryzen 9 7900X running Windows, ZIP export time for a 51 MB project with PNGs, Ogg audio and scene text fell from 868 ms to 318 ms. The ZIP grew by 0.71%.

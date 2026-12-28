@@ -157,6 +157,62 @@ public unsafe sealed class JobDispatchTests : IDisposable
         Assert.All(parallel, outcome => Assert.NotNull(outcome.Item1));
     }
 
+    private readonly struct CancelOrFailJob(CancellationToken token) : IJobFor
+    {
+        public void Execute(int index)
+        {
+            if (index == 0) token.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("later batch");
+        }
+    }
+
+    [Fact]
+    public void CanceledNativeJobsReportCanceledInsteadOfFaulted()
+    {
+        var token = new CancellationToken(true);
+        foreach (JobHandle handle in new[] { Job.Schedule(new EmptyJob(), token), Job.ScheduleParallelFor(new CancelOrFailJob(token), 1, 1) })
+        {
+            Assert.False(handle.IsCanceled); // still queued
+            Assert.ThrowsAny<OperationCanceledException>(() => handle.Complete());
+            Assert.True(handle.IsCanceled);
+            Assert.False(handle.IsFaulted);
+            Assert.Null(handle.Exception);
+            Assert.True(handle.AsTask().IsCanceled);
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static ulong TwoBatches(int begin, int end, int batchSize, void* work, void* context, void* release)
+    {
+        var run = (delegate* unmanaged<void*, int, int, void>)work;
+        run(context, 0, 1);
+        run(context, 1, 2);
+        ((delegate* unmanaged<void*, void>)release)(context);
+        return ++s_NextHandle;
+    }
+
+    [Fact]
+    public void AFailedBatchOutranksACanceledOne()
+    {
+        NativeCallbacks.Bindings.JobSystem_ParallelFor = &TwoBatches;
+        JobHandle handle = Job.ScheduleParallelFor(new CancelOrFailJob(new CancellationToken(true)), 2, 1);
+        Assert.False(handle.IsCanceled);
+        Assert.Equal("later batch", handle.Exception!.Message);
+    }
+
+    [UnmanagedCallersOnly]
+    private static int ThirdWorker() => 2;
+
+    [Fact]
+    public void WorkerIndexComesFromTheEngine()
+    {
+        NativeCallbacks.Bindings.JobSystem_GetCallerWorkerIndex = null;
+        Assert.Equal(-1, JobSystem.WorkerIndex);
+        NativeCallbacks.Bindings.JobSystem_GetCallerWorkerIndex = &ThirdWorker;
+        Assert.Equal(2, JobSystem.WorkerIndex);
+        Assert.True(JobSystem.IsCallerWorker);
+    }
+
     [UnmanagedCallersOnly]
     private static ulong Enqueue(void* work, void* context, void* release)
         => Register(new Entry { Work = (delegate* unmanaged<void*, void>)work, Context = context, Release = (delegate* unmanaged<void*, void>)release });

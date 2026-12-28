@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <type_traits>
 #include <string>
 #include <vector>
 
@@ -52,27 +54,18 @@ namespace Funke {
 			file.close();
 		}
 
-		template<typename T>
-		static void WriteObject(const std::string& path, const T& obj) {
-			std::ofstream file(Path::FromUtf8(path), std::ios::out | std::ios::binary);
-			if (!file.is_open()) {
-				FNK_CORE_ERROR("File couldn't be opened for writing: {}", path);
-				return;
-			}
-
-			file.write(reinterpret_cast<const char*>(&obj), sizeof(T));
+		// Native object representations are only for trusted data from the same ABI.
+		template<typename T> requires std::is_trivially_copyable_v<T>
+		[[nodiscard]] static bool WriteObject(const std::string& path, const T& obj) {
+			const auto* bytes = reinterpret_cast<const std::uint8_t*>(&obj);
+			return WriteAllBytes(path, std::vector<std::uint8_t>(bytes, bytes + sizeof(T)));
 		}
 
-		template<typename T>
-		static T ReadObject(const std::string& path) {
+		template<typename T> requires (std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
+		[[nodiscard]] static std::optional<T> ReadObject(const std::string& path) {
 			std::ifstream file(Path::FromUtf8(path), std::ios::binary);
-			if (!file.is_open()) {
-				FNK_CORE_ERROR("File couldn't be opened for reading: {}", path);
-				return T{};
-			}
-
 			T obj{};
-			file.read(reinterpret_cast<char*>(&obj), sizeof(T));
+			if (!file.read(reinterpret_cast<char*>(&obj), sizeof(T))) return std::nullopt;
 			return obj;
 		}
 

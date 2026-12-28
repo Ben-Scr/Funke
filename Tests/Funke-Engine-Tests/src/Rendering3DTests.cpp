@@ -1602,6 +1602,39 @@ namespace {
 					GpuTestEvidence::Rectangle(sky, 64, 16, 16, 48, 48, { 255, 0, 0, 255 });
 					SkyCorrect = GpuTestEvidence::Compare("sky-direct", 64, 64, images[0], sky)
 						&& GpuTestEvidence::Compare("sky-msaa", 64, 64, images[1], sky);
+
+					// The same renderer and camera must pick up edits after a steady frame.
+					settings.AntiAliasing = AntiAliasingMode::Off;
+					renderer.SetGraphicsSettings(settings);
+					view.Environment = {};
+					rear.Position.x = 0.0f;
+					rear.Scale = glm::vec3(1.5f);
+					auto checkFrame = [&](const char* name, const std::vector<uint8_t>& expectedPixels) {
+						Transform3DHierarchySystem::Propagate(*scene);
+						clear();
+						renderer.RenderScene(*scene, view);
+						target.ReadPixelsRGBA8(pixels);
+						return GpuTestEvidence::Compare(name, 64, 64, pixels, expectedPixels);
+					};
+					ReuseCorrect = checkFrame("primitive-initial", reference);
+					ReuseCorrect &= checkFrame("primitive-steady", reference);
+					auto& front = cubes[0].GetComponent<Transform3DComponent>();
+					front.Position.x = 0.25f;
+					auto exposed = GpuTestEvidence::Solid(64, 64, { 0, 0, 255, 255 });
+					GpuTestEvidence::Rectangle(exposed, 64, 8, 8, 56, 56, { 0, 255, 0, 255 });
+					auto shifted = exposed;
+					GpuTestEvidence::Rectangle(shifted, 64, 24, 16, 56, 48, { 255, 0, 0, 255 });
+					ReuseCorrect &= checkFrame("primitive-moved", shifted);
+					front.Position.x = 4;
+					ReuseCorrect &= checkFrame("primitive-exit", exposed);
+					ReuseCorrect &= checkFrame("primitive-culled", exposed);
+					front.Position.x = 0;
+					ReuseCorrect &= checkFrame("primitive-return", reference);
+					cubes[0].GetComponent<MeshRendererComponent>().Color = Color(1, 1, 0, 1);
+					GpuTestEvidence::Rectangle(exposed, 64, 16, 16, 48, 48, { 255, 255, 0, 255 });
+					ReuseCorrect &= checkFrame("primitive-tint", exposed);
+					view.Projection = glm::orthoRH_ZO(2.0f, 4.0f, -1.0f, 1.0f, 0.1f, 10.0f);
+					ReuseCorrect &= checkFrame("primitive-camera", GpuTestEvidence::Solid(64, 64, { 0, 0, 255, 255 }));
 				}
 				if (m_Precision) {
 					PrecisionCorrect = true;
@@ -1630,6 +1663,7 @@ namespace {
 		bool Completed = false;
 		bool SpriteCorrect = false;
 		bool DepthCorrect = false;
+		bool ReuseCorrect = false;
 		bool OutlineCorrect = false;
 		bool SkyCorrect = false;
 		bool PrecisionCorrect = false;
@@ -1779,6 +1813,7 @@ TEST_CASE("GPU fixed sprite and mesh depth readbacks" * doctest::skip(!GpuTestEv
 	CHECK(application.Completed);
 	CHECK(application.SpriteCorrect);
 	CHECK(application.DepthCorrect);
+	CHECK(application.ReuseCorrect);
 	CHECK(application.OutlineCorrect);
 	CHECK(application.SkyCorrect);
 }

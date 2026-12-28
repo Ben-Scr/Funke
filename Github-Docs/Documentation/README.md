@@ -2,7 +2,9 @@
 
 [Your First Game](Getting-Started.md) walks through creating a project, scripting a moving player and exporting a desktop game. The **2D** and **3D** Launcher templates start empty: a scene with a camera (and a light in 3D). To explore a larger project, open **Asset Library** in the Launcher for NeonStack and the FunkeBench benchmark. [Project templates](Editor/Editor.md#project-templates) · [Asset Library catalog](https://github.com/Ben-Scr/Funke-AssetLibrary)
 
-These guides follow the engine source in this checkout. Use the matching Git tag for an installed release. For support by platform and the scope of recorded tests, see [Known limitations](Known-Limitations.md) and [Verification and benchmarks](Editor/Verification.md).
+The [website](../../Website/README.md) shows these guides next to beginner guides, example scripts and a searchable C# reference. `python Website/build.py --serve` builds it from this checkout.
+
+These guides follow the engine source in this checkout. Use the matching Git tag for an installed release. For support by platform and the scope of recorded tests, see [Known limitations](Known-Limitations.md) and [Verification and benchmarks](Editor/Verification.md). The [engine audit matrix](Engine-Core/Audit-Coverage.md) tracks reviewed code paths, regression tests and open checks by subsystem.
 
 ## Editor
 

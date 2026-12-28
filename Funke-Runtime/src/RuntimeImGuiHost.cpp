@@ -19,6 +19,11 @@ namespace Funke {
 		bool s_Initialized     = false;
 		int  s_FrameOpenCount  = 0; // BeginFrame/EndFrame nesting in this frame
 		int  s_EventHookId     = 0;
+
+		void DestroyPublishedContext() {
+			PackageImGuiBridge::Clear();
+			ImGui::DestroyContext();
+		}
 	}
 
 	bool RuntimeImGuiHost::Acquire(Window* window) {
@@ -54,12 +59,12 @@ namespace Funke {
 		LoadFunkeImGuiFont(io, std::max(1.0f, contentScale));
 
 		if (!ImGui_ImplSDL3_InitForOther(sdlWindow)) {
-			ImGui::DestroyContext();
+			DestroyPublishedContext();
 			return false;
 		}
 		if (!ImGuiImplWebGPU::Init()) {
 			ImGui_ImplSDL3_Shutdown();
-			ImGui::DestroyContext();
+			DestroyPublishedContext();
 			return false;
 		}
 		s_EventHookId = Window::AddNativeEventHook([](const SDL_Event& event) {
@@ -83,8 +88,7 @@ namespace Funke {
 		Window::RemoveNativeEventHook(s_EventHookId);
 		s_EventHookId = 0;
 		ImGui_ImplSDL3_Shutdown();
-		PackageImGuiBridge::Clear();
-		ImGui::DestroyContext();
+		DestroyPublishedContext();
 		s_Initialized = false;
 		s_FrameOpenCount = 0;
 	}

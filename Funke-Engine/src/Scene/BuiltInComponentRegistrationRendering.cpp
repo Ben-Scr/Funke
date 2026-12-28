@@ -533,14 +533,6 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					const Json::Value* m = v.FindMember(key);
 					return m ? m->AsDoubleOr(fallback) : fallback;
 				};
-				const auto guid = [&v](const char* key) -> uint64_t {
-					const Json::Value* m = v.FindMember(key);
-					if (!m) return 0;
-					if (m->IsString()) {
-						try { return std::stoull(m->AsStringOr("0")); } catch (...) { return 0; }
-					}
-					return static_cast<uint64_t>(m->AsDoubleOr(0.0));
-				};
 				t.Points.clear();
 				if (const Json::Value* points = v.FindMember("points"); points && points->IsArray()) {
 					const auto& arr = points->GetArray();
@@ -550,13 +542,13 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 						t.Points.push_back(Vec2{ static_cast<float>(arr[i * 2].AsDoubleOr(0.0)), static_cast<float>(arr[i * 2 + 1].AsDoubleOr(0.0)) });
 					}
 				}
-				t.FillTexture = guid("fillTexture");
+				t.FillTexture = ReadGuid(v, "fillTexture");
 				t.FillColor = d.FillColor;
 				if (const Json::Value* m = v.FindMember("fillColor")) t.FillColor = ColorFromJsonArray(*m, d.FillColor);
 				t.FillTileSize = { static_cast<float>(num("fillTileX", d.FillTileSize.x)), static_cast<float>(num("fillTileY", d.FillTileSize.y)) };
 				t.FillMapping = static_cast<int>(num("fillMapping", 0)) == 1 ? TerrainFillMapping::Draped : TerrainFillMapping::World;
 				t.FillDepth = static_cast<float>(num("fillDepth", d.FillDepth));
-				t.EdgeTexture = guid("edgeTexture");
+				t.EdgeTexture = ReadGuid(v, "edgeTexture");
 				t.EdgeColor = d.EdgeColor;
 				if (const Json::Value* m = v.FindMember("edgeColor")) t.EdgeColor = ColorFromJsonArray(*m, d.EdgeColor);
 				t.EdgeThickness = static_cast<float>(num("edgeThickness", d.EdgeThickness));
@@ -1172,15 +1164,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					const Json::Value* m = v.FindMember(key);
 					return m ? m->AsDoubleOr(fallback) : fallback;
 				};
-				c.Texture = 0;
-				if (const Json::Value* m = v.FindMember("texture")) {
-					if (m->IsString()) {
-						try { c.Texture = std::stoull(m->AsStringOr("0")); } catch (...) { c.Texture = 0; }
-					}
-					else {
-						c.Texture = static_cast<uint64_t>(m->AsDoubleOr(0.0));
-					}
-				}
+				c.Texture = ReadGuid(v, "texture");
 				c.Color = d.Color;
 				if (const Json::Value* m = v.FindMember("color")) c.Color = ColorFromJsonArray(*m, d.Color);
 				c.SortingLayer = static_cast<uint8_t>(std::clamp(static_cast<int>(num("sortLayer", d.SortingLayer)), 0, 255));

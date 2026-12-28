@@ -3,6 +3,7 @@
 #include "Project/LauncherProjectEntry.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -10,8 +11,10 @@ namespace Funke {
 
 	class LauncherRegistry {
 	public:
-		void Load();
-		void Save();
+		// Save only to the file successfully loaded, and only if it still matches that snapshot.
+		bool Load(const std::string& path = {});
+		bool Save();
+		const std::string& GetError() const { return m_Error; }
 
 		const std::vector<LauncherProjectEntry>& GetProjects() const { return m_Projects; }
 		uint64_t GetRevision() const { return m_Revision; }
@@ -24,6 +27,9 @@ namespace Funke {
 
 	private:
 		static std::string GetRegistryPath();
+		std::string m_Path;
+		std::string m_Error;
+		std::optional<std::string> m_Snapshot;
 		uint64_t m_Revision = 0;
 		std::vector<LauncherProjectEntry> m_Projects;
 	};

@@ -48,7 +48,7 @@ public unsafe sealed class ExplicitSpawnTests : IDisposable
     [UnmanagedCallersOnly] private static void Awake(ulong id) => s_Events.Add($"awake:{s_Parent}:{s_Position.Z}");
     [UnmanagedCallersOnly] private static void Local2D(ulong id, float x, float y) { s_Position = new(x, y, 0); s_Events.Add("local"); }
     [UnmanagedCallersOnly] private static void Rotation2D(ulong id, float angle) { s_Rotation = new(0, 0, angle); s_Events.Add("rotation"); }
-    [UnmanagedCallersOnly] private static void World2D(ulong id, float x, float y) { s_Position = new(x, y, 0); s_Events.Add("world"); }
+    [UnmanagedCallersOnly] private static int World2D(ulong id, float x, float y) { s_Position = new(x, y, 0); s_Events.Add("world"); return 1; }
     [UnmanagedCallersOnly] private static void WorldRotation2D(ulong id, float angle) { s_Rotation = new(0, 0, angle); s_Events.Add("worldRotation"); }
     [UnmanagedCallersOnly] private static void Local3D(ulong id, float x, float y, float z) { s_Position = new(x, y, z); s_Events.Add("local"); }
     [UnmanagedCallersOnly] private static void Rotation3D(ulong id, float x, float y, float z) { s_Rotation = new(x, y, z); s_Events.Add("rotation"); }

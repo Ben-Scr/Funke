@@ -65,7 +65,9 @@ public:
     explicit Vector3() { return Vector3(R, G, B); }
     explicit Vector2() { return Vector2(R, G); }
     static Color Lerp(Color a, Color b, float t) {
-        return a + (b - a) * Mathf.Clamp01(t);
+        t = Mathf.Clamp01(t);
+        return Color(Mathf.LerpUnclamped(a.R, b.R, t), Mathf.LerpUnclamped(a.G, b.G, t),
+            Mathf.LerpUnclamped(a.B, b.B, t), Mathf.LerpUnclamped(a.A, b.A, t));
     }
     private static int HexDigit(byte c) {
         if (c >= 48 && c <= 57) return (int)c - 48;

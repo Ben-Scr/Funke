@@ -1,0 +1,1 @@
+- Large selections in the asset grid, node graph and animation controls avoid repeated linear searches. Selecting 10,000 keys in a dopesheet took 0.043 ms instead of 14.30 ms on Windows Release.

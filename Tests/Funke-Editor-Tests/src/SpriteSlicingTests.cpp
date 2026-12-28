@@ -21,12 +21,37 @@ TEST_CASE("SpriteSlicing grid size skips partial cells and honours padding and o
 	CHECK(slices[3].Y == 8);
 }
 
+TEST_CASE("SpriteSlicing rejects grids with no complete cell without changing existing slices") {
+	std::vector<SpriteSlice> slices;
+	REQUIRE(SpriteSlicing::ByGridSize(slices, "old", 8, 8, 8, 8) == 1);
+	CHECK(SpriteSlicing::ByGridSize(slices, "s", 8, 8, 4096, 4096) == 0);
+	CHECK(SpriteSlicing::ByGridSize(slices, "s", 8, 8, 4, 4, 0, 0, 5, 0) == 0);
+	CHECK(SpriteSlicing::ByGridSize(slices, "s", 8, 8, 4, 4, 0, 0, 0, 5) == 0);
+	CHECK(SpriteSlicing::ByGridSize(slices, "s", 8, 8, 4, 4, 0, 0, INT32_MAX, 0) == 0);
+	CHECK(SpriteSlicing::ByGridSize(slices, "s", 8, 8, 4, 4, -4) == 0);
+	CHECK(SpriteSlicing::ByGridCount(slices, "s", 8, 8, 3, 1, INT32_MAX, 0) == -1);
+	REQUIRE(slices.size() == 1);
+	CHECK(slices.front().Name == "old_0");
+	CHECK(SpriteSlicing::ByGridSize(slices, "s", 8, 8, 4, 4, 0, 0, 4, 4) == 1);
+}
+
 TEST_CASE("SpriteSlicing grid count derives the cell size and rejects grids that do not fit") {
 	std::vector<SpriteSlice> slices;
 	CHECK(SpriteSlicing::ByGridCount(slices, "s", 64, 32, 4, 2) == 8);
 	CHECK(slices.back().W == 16);
 	CHECK(slices.back().H == 16);
 	CHECK(SpriteSlicing::ByGridCount(slices, "s", 3, 3, 4, 4) == -1);
+}
+
+TEST_CASE("SpriteSlicing count never fills remainder pixels with extra slices") {
+	std::vector<SpriteSlice> slices;
+	REQUIRE(SpriteSlicing::ByGridCount(slices, "s", 8, 8, 5, 1) == 5);
+	CHECK(slices.back().X == 4);
+	REQUIRE(SpriteSlicing::ByGridCount(slices, "s", 12, 14, 5, 6, 1, 1) == 30);
+	REQUIRE(slices.size() == 35);
+	CHECK(slices[5].Name == "s_0_2");
+	CHECK(slices.back().X == 8);
+	CHECK(slices.back().Y == 10);
 }
 
 TEST_CASE("SpriteSlicing names stay unique when appending to existing slices") {

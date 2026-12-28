@@ -1,0 +1,1 @@
+- Funke now copies the script list in one operation when all entities are enabled and reuses the script component pool while dispatching callbacks. With 10,000 moving C# sprites, frame time fell from 2.517 to 2.228 ms over six 1,180-frame runs per build on Windows D3D12 with a Ryzen 9 7900X and Radeon RX 7800 XT.

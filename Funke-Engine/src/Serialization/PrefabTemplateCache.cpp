@@ -10,6 +10,10 @@
 #include "Components/General/UUIDComponent.hpp"
 #include "Components/General/PrefabInstanceComponent.hpp"
 #include "Components/General/HierarchyComponent.hpp"
+#if FUNKE_WITH_3D
+#include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
+#endif
 #if FUNKE_WITH_PHYSICS2D
 #include "Components/Physics/Rigidbody2DComponent.hpp"
 #include "Components/Physics/BoxCollider2DComponent.hpp"
@@ -33,6 +37,29 @@
 #include <utility>
 
 namespace Funke {
+
+#if FUNKE_WITH_3D
+	struct PrefabMeshData {
+		std::vector<std::pair<uint32_t, MeshRendererComponent>> meshes;
+		std::vector<std::pair<uint32_t, SkinnedMeshRendererComponent>> skinned;
+	};
+
+	// Copy authored settings only. Playback, pose caches and animator entity handles
+	// belong to the live instance and start with their component defaults.
+	static SkinnedMeshRendererComponent CaptureSkinnedMesh(const SkinnedMeshRendererComponent& c) {
+		return {
+			.Model = c.Model, .Material = c.Material, .MaterialOverrides = c.MaterialOverrides,
+			.Color = c.Color, .Lit = c.Lit, .CastShadows = c.CastShadows,
+			.Clip = c.Clip, .Speed = c.Speed, .Loop = c.Loop, .PlayOnAwake = c.PlayOnAwake,
+			.PreviewInEditMode = c.PreviewInEditMode, .CullingMode = c.CullingMode,
+			.DistanceRate = c.DistanceRate, .HalfRateDistance = c.HalfRateDistance,
+			.QuarterRateDistance = c.QuarterRateDistance, .RootMotion = c.RootMotion,
+			.RootMotionBone = c.RootMotionBone, .RootMotionXZ = c.RootMotionXZ,
+			.RootMotionY = c.RootMotionY, .RootMotionYaw = c.RootMotionYaw,
+			.MorphWeights = c.MorphWeights
+		};
+	}
+#endif
 
 	namespace {
 
@@ -170,6 +197,9 @@ namespace Funke {
 
 		// A component with heap-owned state just takes the slow (still correct) spawn path: not worth a warning.
 		bool slowPathByDesign = false;
+#if FUNKE_WITH_3D
+		std::shared_ptr<PrefabMeshData> meshes;
+#endif
 		for (uint32_t i = 0; i < entityCount; ++i) {
 			if (!tmpl->bakeable) break;  // see post-loop reset; no point walking further
 
@@ -202,6 +232,19 @@ namespace Funke {
 					// std::vector) if byte-copied, so exclude it like Name/Metadata.
 					if (typeId == hierarchyComponentTypeIndex) return;
 					if (info.has == nullptr || !info.has(scene.GetEntity(h))) return;
+
+#if FUNKE_WITH_3D
+					if (typeId == typeid(MeshRendererComponent)) {
+						if (!meshes) meshes = std::make_shared<PrefabMeshData>();
+						meshes->meshes.emplace_back(i, registry.get<MeshRendererComponent>(h));
+						return;
+					}
+					if (typeId == typeid(SkinnedMeshRendererComponent)) {
+						if (!meshes) meshes = std::make_shared<PrefabMeshData>();
+						meshes->skinned.emplace_back(i, CaptureSkinnedMesh(registry.get<SkinnedMeshRendererComponent>(h)));
+						return;
+					}
+#endif
 
 					// ScriptComponent owns no bakeable bytes. Drop it when it only seeds C# dynamic components
 					// (re-seeded at hydrate); behavior scripts are copied. Fields that refer to entities of the
@@ -276,6 +319,9 @@ namespace Funke {
 			slot.componentRecordEnd = static_cast<uint32_t>(tmpl->components.size());
 		}
 
+#if FUNKE_WITH_3D
+		if (tmpl->bakeable) tmpl->meshes = std::move(meshes);
+#endif
 		if (!tmpl->bakeable) {
 			tmpl->entities.clear();
 			tmpl->components.clear();
@@ -383,6 +429,14 @@ namespace Funke {
 			}
 		}
 
+#if FUNKE_WITH_3D
+		if (const auto& data = tmpl->meshes) {
+			for (const auto& [index, renderer] : data->meshes)
+				registry.emplace_or_replace<MeshRendererComponent>(preAllocated[index], renderer);
+			for (const auto& [index, renderer] : data->skinned)
+				registry.emplace_or_replace<SkinnedMeshRendererComponent>(preAllocated[index], renderer);
+		}
+#endif
 #if FUNKE_WITH_PHYSICS2D
 		// Fast-spawn created the collider shapes with default material/geometry — CreateShape
 		// ignores the component's logical state — so push the byte-restored state (size/radius,

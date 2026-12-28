@@ -141,6 +141,10 @@ namespace Funke {
 		bool ReadTextureRGBA8(const wgpu::Texture& texture, wgpu::TextureFormat format,
 			uint32_t width, uint32_t height, std::vector<uint8_t>& outRgba)
 		{
+#if defined(FNK_PLATFORM_WEB)
+			// A browser cannot finish MapAsync before this synchronous call returns.
+			return false;
+#else
 			const bool bgra = format == wgpu::TextureFormat::BGRA8Unorm || format == wgpu::TextureFormat::BGRA8UnormSrgb;
 			const bool rgba = format == wgpu::TextureFormat::RGBA8Unorm || format == wgpu::TextureFormat::RGBA8UnormSrgb;
 			if (!g_Initialized || !texture || width == 0 || height == 0 || (!bgra && !rgba)) {
@@ -180,14 +184,7 @@ namespace Funke {
 					mapped = (status == wgpu::MapAsyncStatus::Success);
 				});
 			wgpu::FutureWaitInfo wait{ future };
-#if defined(FNK_PLATFORM_WEB)
-			// The browser resolves the map only after control returns to its event loop.
-			(void)wait;
-			buffer.Destroy();
-			return false;
-#else
 			g_Instance.WaitAny(1, &wait, UINT64_MAX);
-#endif
 			if (!mapped) return false;
 
 			const auto* data = static_cast<const uint8_t*>(buffer.GetConstMappedRange(0, bufDesc.size));
@@ -206,11 +203,16 @@ namespace Funke {
 			}
 			buffer.Unmap();
 			return true;
+#endif
 		}
 
 		bool ReadSwapChainRGBA8(uint32_t& outWidth, uint32_t& outHeight, std::vector<uint8_t>& outRgba, const char** outReason) {
 			const char* ignored = nullptr;
 			const char*& reason = outReason ? *outReason : ignored;
+#if defined(FNK_PLATFORM_WEB)
+			reason = "synchronous screen capture is unavailable on Web";
+			return false;
+#else
 			if (!g_Initialized) { reason = "the renderer is not initialized"; return false; }
 			if (!g_SurfaceCopySrc) { reason = "the surface does not allow copies on this backend"; return false; }
 			if (!g_Frame.HasSurfaceTexture || !g_Frame.SurfaceTexture) {
@@ -222,6 +224,7 @@ namespace Funke {
 			if (ReadTextureRGBA8(g_Frame.SurfaceTexture, g_SurfaceFormat, outWidth, outHeight, outRgba)) return true;
 			reason = "the GPU copy of the frame failed";
 			return false;
+#endif
 		}
 
 		void Present() {

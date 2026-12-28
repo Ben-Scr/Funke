@@ -30,12 +30,12 @@ The 2D template creates `Assets/Scenes/SampleScene.scene` with a **Camera** at t
 
 ## 3. Build the scene
 
-1. Right-click the **Hierarchy** and choose **Create › 2D Entity › Physics › Dynamic Body**. Rename it to **Player**. In the Inspector set the **Rigidbody 2D**'s **Gravity Scale** to `0` and enable **Freeze Rotation**, so it does not fall or spin.
+1. Right-click the **Entities** panel and choose **Create › 2D Entity › Physics › Dynamic Body**. Rename it to **Player**. In the Inspector set the **Rigidbody 2D**'s **Gravity Scale** to `0` and enable **Freeze Rotation**, so it does not fall or spin.
 2. Choose **Create › 2D Entity › Sprite › Circle** and rename it to **Coin**. Move it to the right of the player, then **Add Component › Circle Collider 2D** and enable **Sensor**: the player passes through it, and the coin is told about the touch.
 
 ## 4. Write two scripts
 
-In the **Asset Browser**, open `Assets/Scripts`, right-click and choose **Create > C# Scripting > EntityScript**. Name it `PlayerController` and open it in your code editor.
+In the **Project** panel, open `Assets/Scripts`, right-click and choose **Create > C# Scripting > EntityScript**. Name it `PlayerController` and open it in your code editor.
 
 ```csharp
 using Funke;
@@ -87,17 +87,17 @@ Attach the scripts: select the Player, **Add Component**, pick `PlayerController
 
 ### Press Play
 
-Click **Play** in the toolbar. Move with **WASD**, the arrow keys or a gamepad’s left stick, and touch the coin. The Console prints the total you have collected. Press **Stop** to restore the authored scene and its coin. The count written to `PlayerPrefs` persists across Play sessions.
+Click **Play** in the toolbar. Move with **WASD**, the arrow keys or a gamepad’s left stick, and touch the coin. The **Log** panel shows the total you have collected. Press **Stop** to restore the authored scene and its coin. The count written to `PlayerPrefs` persists across Play sessions.
 
 ## 5. Make it yours
 
 Some small next steps, each using one new feature:
 
 1. **Add more coins.** Select the Coin, press **Ctrl+D** to duplicate it, and drag the copies around the Viewport. **Ctrl+Z** undoes the last scene edit.
-2. **Turn the coin into a prefab.** Drag the Coin from the Hierarchy into the Asset Browser. Changes to the prefab then apply to every instance.
+2. **Turn the coin into a prefab.** Drag the Coin from the **Entities** panel into the **Project** panel. Changes to the prefab then apply to every instance.
 3. **Add art.** Drop a `.png` into `Assets/`, then drag it onto the Player's **Sprite Renderer › Texture** slot. For a sprite sheet, slice it in the **Sprite Editor** and add an **Animator** with a looping clip that records the slices on the **Sprite Renderer > Texture** track; see [Animation](Engine-Core/Animation.md).
 4. **Add walls.** Create an entity with a `BoxCollider2D` (no Rigidbody needed for static walls). The player bumps into it because the wall's collider is not a sensor.
-5. **Keep score on screen.** Right-click the Hierarchy, choose **Create › UI › Text**, and update its text from the Coin script.
+5. **Keep score on screen.** Right-click the **Entities** panel, choose **Create › UI › Text**, and update its text from the Coin script.
 
 ## 6. Build the game
 

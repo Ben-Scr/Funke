@@ -39,6 +39,7 @@ namespace Funke::Cli::ScreenshotCompare {
 		std::vector<std::uint8_t> Diff;
 	};
 
+	bool FullyMasked(int width, int height, std::span<const Rect> ignore);
 	Result Compare(const Image& actual, const Image& baseline, const Tolerance& tolerance,
 		std::span<const Rect> ignore = {}, bool makeDiff = false);
 

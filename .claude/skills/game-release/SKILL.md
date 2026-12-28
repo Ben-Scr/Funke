@@ -56,4 +56,4 @@ Legal compliance is a matter for legal review and is not asserted by the build p
 
 ## Related skills
 
-`game-platforms`, `game-persistence`, `game-testing`, `game-production`, `game-polish`.
+`game-platforms`, `game-persistence`, `game-testing`, `game-production`, `game-polish`, `game-itch-publishing` (store page and texts).

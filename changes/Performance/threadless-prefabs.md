@@ -1,0 +1,3 @@
+- With a 2 ms budget, the longest preload call for a prefab with 5,000 entities fell from 64.18 to 2.35 ms on Windows x64 Release without loader threads. For a cached prefab it fell from 10.76 to 2.06 ms on the same Ryzen 9 7900X.
+- In a Chrome Wasm benchmark on the Ryzen 9 7900X, parsing that prefab and finding references took 43.15 ms in one call before and at most 2.23 ms per call in the median run after. At one call per animation frame, elapsed time rose from 43.17 to 140.68 ms.
+- The longest call for a malformed scene fell from 11.13 to 2.32 ms on Windows x64 Release without loader threads on a Ryzen 9 7900X. The failure callback now waits for cleanup and arrived after 62.78 ms instead of 52.10 ms.

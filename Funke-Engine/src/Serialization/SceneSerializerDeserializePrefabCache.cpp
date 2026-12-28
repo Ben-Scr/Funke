@@ -3,7 +3,9 @@
 #include "Serialization/SceneSerializerDeserializeInternal.hpp"
 #include "Serialization/SceneSerializerShared.hpp"
 #include "Assets/AssetRegistry.hpp"
+#include "Assets/AssetReadBatch.hpp"
 #include "Serialization/FileStamp.hpp"
+#include "Serialization/SceneFileReader.hpp"
 #include "Serialization/Path.hpp"
 #include "Scene/Scene.hpp"
 #include "Components/General/EntityMetaDataComponent.hpp"
@@ -32,6 +34,14 @@ namespace Funke {
 	using Detail::k_NestedInstanceIdKey;
 
 	namespace {
+		uint64_t ResolveBasePrefab(const Json::Value& reference) {
+			if (auto id = Json::ReadId(reference)) return *id;
+			if (!reference.IsString()) return 0;
+			const auto path = reference.AsStringOr();
+			if (path.find_first_not_of("0123456789") == std::string::npos) return 0;
+			return AssetRegistry::GetOrCreateAssetUUID(path);
+		}
+
 		struct CachedPrefabRoot {
 			uint64_t PrefabGuid = 0;
 			uint64_t BasePrefabGuid = 0;
@@ -131,30 +141,15 @@ namespace Funke {
 			}
 		}
 
-		// Every prefab instance (and every runtime spawn of a non-bakeable prefab) used to re-read and
-		// re-parse the file. Keyed on (mtime, size) so editor saves and external edits still land.
-		bool ReadPrefabRootCached(uint64_t prefabGuid, const std::string& prefabPath, std::shared_ptr<const Value>& outRoot) {
-			const FileStamp stamp = FileStamp::Read(prefabPath);
-			if (!stamp.Exists) return false;
+		std::shared_ptr<const Value> FindPrefabRoot(const std::string& key, const FileStamp& stamp) {
+			std::lock_guard<std::mutex> lock(g_PrefabRootCacheMutex);
+			const auto it = g_PrefabRootCache.find(key);
+			if (it != g_PrefabRootCache.end() && it->second.Stamp == stamp) return it->second.Root;
+			return {};
+		}
 
-			const std::string key = PrefabRootCacheKey(prefabPath);
-			{
-				std::lock_guard<std::mutex> lock(g_PrefabRootCacheMutex);
-				const auto it = g_PrefabRootCache.find(key);
-				if (it != g_PrefabRootCache.end() && it->second.Stamp == stamp) {
-					outRoot = it->second.Root;
-					return true;
-				}
-			}
-
-			auto root = std::make_shared<Value>();
-			std::string readError;
-			if (!SceneSerializerStorage::ReadRootFromFile(prefabPath, *root, &readError) || !root->IsObject()) {
-				FNK_CORE_WARN_TAG("SceneSerializer", "Failed to parse prefab {}: {}", prefabPath, readError);
-				return false;
-			}
-			if (!ValidateFormatVersion(*root, prefabPath)) return false;
-
+		void StorePrefabRoot(uint64_t prefabGuid, const std::string& prefabPath, const std::string& key,
+			const FileStamp& stamp, const std::shared_ptr<const Value>& root) {
 			std::lock_guard<std::mutex> lock(g_PrefabRootCacheMutex);
 			auto& entry = g_PrefabRootCache[key];
 			if (entry.Root && entry.Stamp != stamp) {
@@ -164,9 +159,30 @@ namespace Funke {
 			entry.BasePrefabGuid = 0;
 			entry.Path = prefabPath;
 			entry.Stamp = stamp;
-			entry.Root = std::move(root);
+			entry.Root = root;
 			entry.ReadSnapshot.reset();
-			outRoot = entry.Root;
+		}
+
+		// Every prefab instance (and every runtime spawn of a non-bakeable prefab) used to re-read and
+		// re-parse the file. Keyed on (mtime, size) so editor saves and external edits still land.
+		bool ReadPrefabRootCached(uint64_t prefabGuid, const std::string& prefabPath, std::shared_ptr<const Value>& outRoot) {
+			const FileStamp stamp = FileStamp::Read(prefabPath);
+			if (!stamp.Exists) return false;
+
+			const std::string key = PrefabRootCacheKey(prefabPath);
+			outRoot = FindPrefabRoot(key, stamp);
+			if (outRoot) return true;
+
+			auto root = std::make_shared<Value>();
+			std::string readError;
+			if (!SceneSerializerStorage::ReadRootFromFile(prefabPath, *root, &readError) || !root->IsObject()) {
+				FNK_CORE_WARN_TAG("SceneSerializer", "Failed to parse prefab {}: {}", prefabPath, readError);
+				return false;
+			}
+			if (!ValidateFormatVersion(*root, prefabPath)) return false;
+
+			outRoot = std::move(root);
+			StorePrefabRoot(prefabGuid, prefabPath, key, stamp, outRoot);
 			return true;
 		}
 
@@ -390,19 +406,7 @@ namespace Funke {
 			}
 
 			if (const Value* prefabRefValue = root.FindMember("PrefabRef")) {
-				uint64_t basePrefabGuid = 0;
-				if (prefabRefValue->IsString()) {
-					const std::string prefabRef = prefabRefValue->AsStringOr();
-					try {
-						basePrefabGuid = static_cast<uint64_t>(std::stoull(prefabRef));
-					}
-					catch (...) {
-						basePrefabGuid = AssetRegistry::GetOrCreateAssetUUID(prefabRef);
-					}
-				}
-				else {
-					basePrefabGuid = prefabRefValue->AsUInt64Or(0);
-				}
+				const uint64_t basePrefabGuid = ResolveBasePrefab(*prefabRefValue);
 
 				if (!previousSource) {
 					std::lock_guard<std::mutex> lock(g_PrefabRootCacheMutex);
@@ -494,10 +498,12 @@ namespace Funke {
 	}
 
 	SceneSerializer::PrefabReadScope::PrefabReadScope() {
+		g_AssetReadBatch.Begin();
 		++t_PrefabReads.Depth;
 	}
 
 	SceneSerializer::PrefabReadScope::~PrefabReadScope() {
+		g_AssetReadBatch.End();
 		if (--t_PrefabReads.Depth == 0 && !t_PrefabReads.KeepForFrame) t_PrefabReads.Clear();
 	}
 
@@ -509,6 +515,31 @@ namespace Funke {
 	void SceneSerializer::EndPrefabReadFrames() {
 		t_PrefabReads.KeepForFrame = false;
 		if (t_PrefabReads.Depth == 0) t_PrefabReads.Clear();
+	}
+
+	Json::IncrementalObjectReader::Result SceneFileReader::ReadPrefabBatch(uint64_t guid, const std::string& path,
+		std::shared_ptr<const Value>& root, std::string& error) {
+		using Result = Json::IncrementalObjectReader::Result;
+		const bool resumed = Reader || Stream;
+		std::string key;
+		if (!resumed) {
+			Stamp = FileStamp::Read(path);
+			if (!Stamp.Exists) return Result::Failed;
+			key = PrefabRootCacheKey(path);
+			root = FindPrefabRoot(key, Stamp);
+			if (root) return Result::Complete;
+		}
+		const auto result = ReadObjectBatch(path, error);
+		if (result != Result::Complete) return result;
+		// A save between updates must not publish the old parse over a newer cache entry.
+		if (!ValidateFormatVersion(Reader->Root, path)) return Result::Failed;
+		if (resumed) {
+			if (FileStamp::Read(path) != Stamp) return Result::Failed;
+			key = PrefabRootCacheKey(path);
+		}
+		root = std::make_shared<Value>(std::move(Reader->Root));
+		StorePrefabRoot(guid, path, key, Stamp, root);
+		return Result::Complete;
 	}
 
 	bool SceneSerializer::PreparePrefab(uint64_t guid, const std::string& path, std::shared_ptr<const Value>& outRoot) {
@@ -650,13 +681,7 @@ namespace Funke {
 
 			std::vector<uint64_t> direct;
 			if (const auto* reference = root->FindMember("PrefabRef")) {
-				uint64_t baseGuid = 0;
-				if (reference->IsString()) {
-					const auto text = reference->AsStringOr();
-					try { size_t used = 0; baseGuid = std::stoull(text, &used); if (used != text.size()) baseGuid = 0; } catch (...) {}
-					if (!baseGuid) baseGuid = AssetRegistry::GetOrCreateAssetUUID(text);
-				}
-				else baseGuid = reference->AsUInt64Or(0);
+				const uint64_t baseGuid = ResolveBasePrefab(*reference);
 				if (!baseGuid) return false;
 				direct.push_back(baseGuid);
 			}

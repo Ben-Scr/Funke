@@ -15,8 +15,10 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 
@@ -141,6 +143,30 @@ def _app_id(request: BuildRequest) -> str:
         return request.app_id
     company = _sanitize_identifier(request.company or "funke")
     return f"com.{company}.{_sanitize_identifier(request.project_name)}"
+
+
+def _render_manifest(request: BuildRequest, app_id: str, min_sdk: int, launch_background: str | None) -> str:
+    def attribute(value: str) -> str:
+        return escape(value, {'"': "&quot;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;"})
+
+    orientation = request.option("orientation") or ANDROID_SCREEN_ORIENTATION[project_orientation(request.content_dir)]
+    template = (PACKAGE_ROOT / "Template" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    replacements = {
+        "@APP_ID@": attribute(app_id),
+        "@VERSION_CODE@": str(_version_code(request)),
+        "@VERSION_NAME@": attribute(request.version),
+        "@MIN_SDK@": str(min_sdk),
+        "@TARGET_SDK@": str(android_toolchain.TARGET_SDK),
+        "@APP_NAME@": attribute(request.app_name),
+        "@ORIENTATION@": attribute(orientation),
+        "@PERMISSIONS@": _permission_lines(_permissions_option(request)),
+        "@SERVICES@": _services(request),
+        "@DEEP_LINKS@": _deep_link_filters(request.option("deepLinks")),
+        "@ICON_ATTRIBUTE@": 'android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"'
+                            if request.icon_path and request.icon_path.is_file() else "",
+        "@ACTIVITY_THEME@": f'android:theme="@style/{LAUNCH_THEME}"' if launch_background else "",
+    }
+    return re.sub(r"@[A-Z_]+@", lambda match: replacements[match[0]], template)
 
 
 def _version_code(request: BuildRequest) -> int:
@@ -418,38 +444,61 @@ def _build_dex(tc: android_toolchain.AndroidToolchain, engine_root: Path, extra_
     sources = sorted((engine_root / "External" / "SDL" / "android-project" / "app" / "src" / "main" / "java").rglob("*.java"))
     sources += sorted((PACKAGE_ROOT / "Java").rglob("*.java"))
     sources += extra_sources
-    digest = hashlib.sha256(str(tc.platform_jar).encode())
-    for source in sources:
-        digest.update(source.read_bytes())
-    for jar in libraries:
-        digest.update(f"{jar}:{jar.stat().st_size}".encode())
-    out = platform_cache("Android", "java", digest.hexdigest()[:16])
-    dex_files = _dex_files(out)
-    if dex_files:
-        return dex_files
-    classes = out / "classes"
-    shutil.rmtree(classes, ignore_errors=True)
-    classes.mkdir(parents=True)
+    digest = hashlib.sha256(f"{tc.platform_jar}:{tc.d8}:{android_toolchain.MIN_SDK}".encode())
+    for path in [*sources, *libraries]:
+        digest.update(str(path).encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    cache = platform_cache("Android", "java", digest.hexdigest()[:16])
+    ready = cache / "complete"
+    if files := _dex_files(ready):
+        return files
+
+    # d8 can leave classes.dex behind on failure. Publish all outputs together after it returns.
+    with tempfile.TemporaryDirectory(dir=cache) as temporary:
+        work = Path(temporary)
+        out = work / "dex"
+        out.mkdir()
+        _compile_dex(tc, sources, libraries, work, out)
+        files = _dex_files(out, published=False)
+        if not files:
+            raise BuilderError("d8 did not produce a complete set of dex files")
+        (out / "count").write_text(str(len(files)), encoding="ascii")
+        if ready.exists() and not _dex_files(ready):
+            shutil.rmtree(ready)
+        try:
+            out.rename(ready)
+        except OSError:
+            # A simultaneous build may have published the same input first.
+            if not _dex_files(ready):
+                raise
+        return _dex_files(ready)
+
+
+def _compile_dex(tc, sources: list[Path], libraries: list[Path], work: Path, out: Path) -> None:
+    classes = work / "classes"
+    classes.mkdir()
     # Argument files keep long source and jar lists under the Windows command-line limit.
-    javac_args = out / "javac.args"
+    javac_args = work / "javac.args"
     javac_args.write_text("\n".join('"' + s.as_posix() + '"' for s in sources), encoding="utf-8")
     classpath = os.pathsep.join(str(p) for p in [tc.platform_jar, *libraries])
     run([str(tc.javac), "-J-Duser.language=en", "-nowarn", "-encoding", "UTF-8", "-source", "8", "-target", "8",
          "-Xlint:-options", "-bootclasspath", str(tc.platform_jar), "-classpath", classpath,
          "-d", str(classes), f"@{javac_args}"], label="javac")
     # d8 reads one path per line, without quotes.
-    d8_args = out / "d8.args"
+    d8_args = work / "d8.args"
     d8_args.write_text("\n".join(str(p) for p in [*classes.rglob("*.class"), *libraries]), encoding="utf-8")
     run([str(tc.d8), "--release", "--min-api", str(android_toolchain.MIN_SDK), "--lib", str(tc.platform_jar),
          "--output", str(out), f"@{d8_args}"], env={"JAVA_HOME": str(tc.jdk)}, label="d8")
-    dex_files = _dex_files(out)
-    if not dex_files:
-        raise BuilderError("d8 did not produce classes.dex")
-    return dex_files
 
 
-def _dex_files(directory: Path) -> list[Path]:
-    return sorted(directory.glob("classes*.dex"), key=lambda p: int(p.stem[7:] or 1))
+def _dex_files(directory: Path, *, published: bool = True) -> list[Path]:
+    files = list(directory.glob("classes*.dex"))
+    expected = [directory / ("classes.dex" if i == 1 else f"classes{i}.dex") for i in range(1, len(files) + 1)]
+    if published:
+        marker = directory / "count"
+        if not marker.is_file() or marker.read_bytes() != str(len(files)).encode("ascii"):
+            return []
+    return expected if all(p.is_file() and p.stat().st_size > 0 for p in expected) else []
 
 
 def _stage_payload(request: BuildRequest, mono_pack, assets_dir: Path) -> None:
@@ -611,25 +660,7 @@ def build(request: BuildRequest) -> Path:
     emit_progress(0.72, "Linking resources")
     app_id = _app_id(request)
     launch_background = _launch_background(request.content_dir)
-    manifest_text =(PACKAGE_ROOT / "Template" / "AndroidManifest.xml").read_text(encoding="utf-8")
-    replacements = {
-        "@APP_ID@": app_id,
-        "@VERSION_CODE@": str(_version_code(request)),
-        "@VERSION_NAME@": request.version,
-        "@MIN_SDK@": str(min_sdk),
-        "@TARGET_SDK@": str(android_toolchain.TARGET_SDK),
-        "@APP_NAME@": request.app_name.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;"),
-        "@ORIENTATION@": request.option("orientation")
-                         or ANDROID_SCREEN_ORIENTATION[project_orientation(request.content_dir)],
-        "@PERMISSIONS@": _permission_lines(_permissions_option(request)),
-        "@SERVICES@": _services(request),
-        "@DEEP_LINKS@": _deep_link_filters(request.option("deepLinks")),
-        "@ICON_ATTRIBUTE@": 'android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"'
-                            if request.icon_path and request.icon_path.is_file() else "",
-        "@ACTIVITY_THEME@": f'android:theme="@style/{LAUNCH_THEME}"' if launch_background else "",
-    }
-    for key, value in replacements.items():
-        manifest_text = manifest_text.replace(key, value)
+    manifest_text = _render_manifest(request, app_id, min_sdk, launch_background)
     if contributions.manifests:
         try:
             manifest_text = android_manifest.merge(manifest_text, contributions.manifests,

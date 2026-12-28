@@ -1,0 +1,2 @@
+- Moving or scaling 1,024 child boxes on a shared 2D body took about 0.75 ms per edit, down from 26 ms on Windows x64 Release with a Ryzen 9 7900X.
+- Enabling Compound Children for 1,024 boxes took 2.54 ms instead of 53.44 ms. Disabling it took 2.04 ms instead of 14.76 ms on Windows x64 Release with a Ryzen 9 7900X.

@@ -1,0 +1,1 @@
+- On a Ryzen 9 7900X, spawning 1,000 cached 3D prefabs fell from 5.26 to 0.81 ms for mesh renderers and from 6.10 to 0.99 ms for skinned renderers.

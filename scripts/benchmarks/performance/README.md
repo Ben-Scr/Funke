@@ -1,5 +1,7 @@
 # Performance evidence
 
+For matched Funke and Godot release players on Windows and Web, see the [cross-engine suite](cross-engine/README.md) and [measured results](../../../Github-Docs/Documentation/Engine-Core/Funke-vs-Godot-2026-12.md).
+
 Use the existing [FunkeBench v1 contract](../../../Github-Docs/Documentation/Editor/Benchmark-Results.md). Measurement runners do not build the engine. The explicit `CaptureBuild.py` wrapper below runs a supplied build command. Output directories are never overwritten.
 
 ## CPU probes

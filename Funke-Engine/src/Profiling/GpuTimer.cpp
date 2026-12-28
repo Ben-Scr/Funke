@@ -1,11 +1,15 @@
 #include "pch.hpp"
 #include "Profiling/GpuTimer.hpp"
 
-#ifdef FUNKE_PROFILER_ENABLED
+#if defined(FUNKE_PROFILER_ENABLED) || defined(FUNKE_WEB_GPU_TIMING)
 
 #include "Core/Log.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#ifdef FUNKE_WEB_GPU_TIMING
+#include <emscripten/emscripten.h>
+#else
 #include "Profiling/Profiler.hpp"
+#endif
 
 #include <cstring>
 #include <string>
@@ -18,12 +22,16 @@ namespace Funke {
 		GpuTimer::Status g_UnavailableStatus = GpuTimer::Status::Uninitialized;
 		std::unordered_map<std::string, std::vector<std::unique_ptr<GpuTimer>>> g_PassTimers;
 
+#ifdef FUNKE_WEB_GPU_TIMING
+		bool g_WebTimingEnabled = false;
+#else
 		bool IsDeviceLost(const wgpu::Instance& instance, wgpu::Future future) {
 			if (!instance || future.id == 0) return true;
 			wgpu::FutureWaitInfo waitInfo{};
 			waitInfo.future = future;
 			return instance.WaitAny(1, &waitInfo, 0) == wgpu::WaitStatus::Success && waitInfo.completed;
 		}
+#endif
 	}
 
 	GpuTimer::GpuTimer(std::string moduleName) : m_ModuleName(std::move(moduleName)) {}
@@ -31,8 +39,13 @@ namespace Funke {
 
 	bool GpuTimer::IsSupported() {
 		if (!WebGPUBackend::IsInitialized() || !WebGPUBackend::HasTimestampQuery()) return false;
+#ifdef FUNKE_WEB_GPU_TIMING
+		// WebMain stops the frame loop on device loss. Never wait on the browser thread.
+		return g_WebTimingEnabled;
+#else
 		const auto device = WebGPUBackend::GetDevice();
 		return device && !IsDeviceLost(WebGPUBackend::GetInstance(), device.GetLostFuture());
+#endif
 	}
 
 	const char* GpuTimer::GetUnavailableReason() {
@@ -54,16 +67,20 @@ namespace Funke {
 		if (m_Status == Status::Ready) return;
 		Shutdown();
 		if (!instance || !device) return;
+#ifndef FUNKE_WEB_GPU_TIMING
 		if (IsDeviceLost(instance, device.GetLostFuture())) {
 			Disable(Status::DeviceLost, "GPU device was lost before timer initialization");
 			return;
 		}
+#endif
 		if (!device.HasFeature(wgpu::FeatureName::TimestampQuery)) {
 			Disable(Status::Unsupported, "Timestamp queries are unsupported on this device");
 			return;
 		}
 		m_Instance = std::move(instance);
+#ifndef FUNKE_WEB_GPU_TIMING
 		m_DeviceLostFuture = device.GetLostFuture();
+#endif
 
 		wgpu::QuerySetDescriptor qsDesc{};
 		qsDesc.type  = wgpu::QueryType::Timestamp;
@@ -133,14 +150,22 @@ namespace Funke {
 		Shutdown();
 		m_Status = status;
 		g_UnavailableStatus = status;
+#ifdef FUNKE_WEB_GPU_TIMING
+		g_WebTimingEnabled = false;
+		EM_ASM({ window.funkeGpuTiming.status = 'readback-error'; });
+#endif
 		FNK_CORE_WARN_TAG("GpuTimer", "GPU timing unavailable: {}", reason);
 	}
 
 	bool GpuTimer::CheckDevice() {
+#ifdef FUNKE_WEB_GPU_TIMING
+		return m_Status == Status::Ready;
+#else
 		if (m_Status != Status::Ready) return false;
 		if (!IsDeviceLost(m_Instance, m_DeviceLostFuture)) return true;
 		Disable(Status::DeviceLost, "GPU device was lost; pending timestamp readbacks discarded");
 		return false;
+#endif
 	}
 
 	GpuTimer::FrameSlots GpuTimer::BeginFrameWrites() {
@@ -231,9 +256,21 @@ namespace Funke {
 			uint64_t ts[2] = { 0, 0 };
 			std::memcpy(ts, mapped, sizeof(ts));
 			const uint64_t deltaNs = ts[1] > ts[0] ? ts[1] - ts[0] : 0;
+#ifdef FUNKE_WEB_GPU_TIMING
+			EM_ASM({
+				const passes = window.funkeGpuTiming.passes;
+				const name = UTF8ToString($0);
+				const sample = passes[name] || (passes[name] = { count: 0, zeros: 0, totalNs: 0 });
+				sample.lastNs = $1;
+				sample.totalNs += $1;
+				sample.count++;
+				if ($1 === 0) sample.zeros++;
+			}, m_ModuleName.c_str(), static_cast<double>(deltaNs));
+#else
 			const float deltaMs = static_cast<float>(deltaNs) * 1.0e-6f;
 			Profiler::PushSample(m_ModuleName, deltaMs);
 			if (m_ModuleName == "GPU") TracyPlot("GPU.ms", double(deltaMs));
+#endif
 			s.Readback.Unmap();
 			s.Result.reset();
 			s.State = SlotState::Empty;
@@ -245,15 +282,23 @@ namespace Funke {
 	}
 
 	void GpuPassTrace::Begin(wgpu::CommandEncoder encoder, wgpu::StringView label) {
+#ifdef FUNKE_WEB_GPU_TIMING
+		if (!g_WebTimingEnabled || !encoder) return;
+#else
 		if (!Profiler::IsFrameCaptureEnabled() || !encoder) return;
+#endif
 		const std::string name = "GPU." + std::string(label.data ? label.data : "unnamed",
 			label.data ? (label.length == WGPU_STRLEN ? std::strlen(label.data) : label.length) : 7);
+#ifndef FUNKE_WEB_GPU_TIMING
 		Profiler::Register("GPU.PassRequests");
 		Profiler::Register("GPU.PassUnavailable");
 		Profiler::PushValue("GPU.PassRequests", 1);
+#endif
 		if (GpuTimer::IsSupported()) {
 			auto& timers = g_PassTimers[name];
+#ifndef FUNKE_WEB_GPU_TIMING
 			Profiler::Register(name);
+#endif
 			for (size_t index = 0; index <= timers.size() && index < 16; ++index) {
 				if (index == timers.size()) {
 					auto timer = std::make_unique<GpuTimer>(name);
@@ -271,7 +316,11 @@ namespace Funke {
 				return;
 			}
 		}
+#ifdef FUNKE_WEB_GPU_TIMING
+		EM_ASM({ window.funkeGpuTiming.skipped++; });
+#else
 		Profiler::PushValue("GPU.PassUnavailable", 1);
+#endif
 	}
 
 	GpuPassTrace::GpuPassTrace(wgpu::CommandEncoder encoder, wgpu::RenderPassDescriptor& desc) {
@@ -292,13 +341,29 @@ namespace Funke {
 
 	void GpuPassTrace::AfterSubmit() {
 		for (auto& [name, timers] : g_PassTimers) for (auto& timer : timers) {
+#ifdef FUNKE_WEB_GPU_TIMING
+			if (!g_WebTimingEnabled) break;
+#endif
 			timer->OnFrameStart();
 			timer->PollAndPublish();
 		}
+#ifdef FUNKE_WEB_GPU_TIMING
+		// Drop pending slots only after iteration. Late map callbacks own detached results.
+		if (!g_WebTimingEnabled && !g_PassTimers.empty()) g_PassTimers.clear();
+#endif
 	}
 
-	void GpuPassTrace::Shutdown() { g_PassTimers.clear(); }
+#ifdef FUNKE_WEB_GPU_TIMING
+	void GpuPassTrace::EnableWebTiming() { g_WebTimingEnabled = true; }
+#endif
+
+	void GpuPassTrace::Shutdown() {
+		g_PassTimers.clear();
+#ifdef FUNKE_WEB_GPU_TIMING
+		g_WebTimingEnabled = false;
+#endif
+	}
 
 }  // namespace Funke
 
-#endif  // FUNKE_PROFILER_ENABLED
+#endif

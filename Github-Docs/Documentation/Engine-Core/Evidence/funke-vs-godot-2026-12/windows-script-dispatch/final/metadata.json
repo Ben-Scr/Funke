@@ -1,0 +1,38 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "driver": "d3d12",
+  "warmup": 40,
+  "frames": 180,
+  "repeats": 12,
+  "sha256": {
+    "Funke-Runtime.exe": "d8e28157a857daec2b9b39486ccd5d38c569e81bd7e09f492f8ab39cad276ebb",
+    "Funke-Engine.dll": "d989db57db1141794c818ecdbd1bc79e87e78928b19b43539d429714c68506e2",
+    "Funke-ScriptCore.Analyzers.dll": "6d1d6d15dc432acbed8f866cbade6f851b6d4c75439e5a6a35dbcc73a329658c",
+    "Funke-ScriptCore.dll": "6c20b86606be489db9ab94259211671a2ae251cb39984d4f30e245a79dc645bf",
+    "nethost.dll": "0ce05a0b0491b658893d7089accd6eaa2bfa960dab248ceaa7a461087177044d",
+    "SDL3.dll": "89266cee616f89eec59dc71a29c29f633a488a219a540d1b32973aab0de761e6",
+    "Tracy.dll": "24b84a4b01e05eb24718afe08c7aa8b4145dea15fd4fe3c5d7aee08efd6363d6",
+    "godot.exe": "d5d52e21721b9e49ad3ce770e65fe28b280daebc5b13c8cd29f396d522c0d60b",
+    "godot.pck": "11a097cbee400bdcea8d51fe385b11d3445e332b443797cf9b926dde8e0043f5",
+    "project.json": "0e9b8283ba82ce8b6daa11eab6c648a33272611e5b2b7f78ee0f7fe5caa6808e",
+    "scripts-1000.json": "3aa754cdcdcf016ef6b0af17811fea1e6a47b06b29861f126441030aa2930f11",
+    "scripts-10000.json": "e916591026957e12c9f931581832e0231daed4d5387c248de3ae358c60f6b2e0",
+    "Release/EngineComparison.dll": "3fc4cfa7087f6475c5815f7b864f1f5b615ae6dd64ec3cb31fac70cce8451f5c",
+    "data_EngineComparison_windows_x86_64/EngineComparison.dll": "74e1e2fe4c8aa5bea0de9dc7142112d7b1c2c30e6ac6bcf46fd2823a9604c66c"
+  },
+  "players": [
+    "baseline",
+    "funke",
+    "godot"
+  ],
+  "baseline_sha256": {
+    "Funke-Runtime.exe": "183608bb0c8959790495df05dced056a51e3acd6d03ed3bca3ac3b865452539a",
+    "Funke-Engine.dll": "b7b80066b8434d4f6d4786ad1be46cce15fe9d3d92359ef4c59d2c8e414d39e3",
+    "Funke-ScriptCore.Analyzers.dll": "6d1d6d15dc432acbed8f866cbade6f851b6d4c75439e5a6a35dbcc73a329658c",
+    "Funke-ScriptCore.dll": "6c20b86606be489db9ab94259211671a2ae251cb39984d4f30e245a79dc645bf",
+    "nethost.dll": "0ce05a0b0491b658893d7089accd6eaa2bfa960dab248ceaa7a461087177044d",
+    "SDL3.dll": "89266cee616f89eec59dc71a29c29f633a488a219a540d1b32973aab0de761e6",
+    "Tracy.dll": "24b84a4b01e05eb24718afe08c7aa8b4145dea15fd4fe3c5d7aee08efd6363d6"
+  },
+  "max_start_cpu": 40
+}

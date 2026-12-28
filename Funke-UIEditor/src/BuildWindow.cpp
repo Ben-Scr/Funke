@@ -14,6 +14,7 @@
 #include "Scripting/ScriptSystem.hpp"
 #include "Core/Platform.hpp"
 #include "DevTools/RunAutomation.hpp"
+#include "Editor/BuildProfileEdits.hpp"
 #include "Editor/BuildSceneList.hpp"
 #include "Editor/ExternalEditor.hpp"
 #include "Editor/LogSource.hpp"
@@ -149,19 +150,19 @@ namespace Funke::UIEditor::BuildWindows {
 				FunkeBuildProfile::WriteDefaultProfiles(dir);
 		}
 
-		std::vector<FunkeBuildProfile> LoadDiskProfiles(const FunkeProject& project) {
+		std::vector<FunkeBuildProfile> LoadDiskProfiles(const FunkeProject& project, bool recordStamps = false) {
 			std::vector<FunkeBuildProfile> profiles;
 			const std::string dir = project.GetBuildProfilesDirectory();
 			std::error_code ec;
-			if (dir.empty() || !std::filesystem::exists(dir, ec)) return profiles;
+			if (dir.empty() || !std::filesystem::exists(Path::FromUtf8(dir), ec)) return profiles;
 			const std::string ext(FunkeBuildProfile::FileExtension);
-			for (const auto& entry : std::filesystem::directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+			for (const auto& entry : std::filesystem::directory_iterator(Path::FromUtf8(dir), std::filesystem::directory_options::skip_permission_denied, ec)) {
 				if (ec) { ec.clear(); continue; }
-				if (!entry.is_regular_file(ec) || ec || entry.path().extension().string() != ext) { ec.clear(); continue; }
+				if (!entry.is_regular_file(ec) || ec || Path::ToUtf8(entry.path().extension()) != ext) { ec.clear(); continue; }
 				// Before the read: an edit landing mid-read still counts as a change afterwards.
-				KnownFileStamps::Record(entry.path().string());
-				profiles.push_back(FunkeBuildProfile::Load(entry.path().string()));
-				profiles.back().Name = entry.path().stem().string();
+				if (recordStamps) KnownFileStamps::Record(Path::ToUtf8(entry.path()));
+				profiles.push_back(FunkeBuildProfile::Load(Path::ToUtf8(entry.path())));
+				profiles.back().Name = Path::ToUtf8(entry.path().stem());
 			}
 			std::sort(profiles.begin(), profiles.end(), [](const FunkeBuildProfile& a, const FunkeBuildProfile& b) { return a.Name < b.Name; });
 			return profiles;
@@ -172,11 +173,11 @@ namespace Funke::UIEditor::BuildWindows {
 			std::string signature;
 			const std::string dir = project.GetBuildProfilesDirectory();
 			std::error_code ec;
-			if (dir.empty() || !std::filesystem::exists(dir, ec)) return signature;
-			for (const auto& entry : std::filesystem::directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+			if (dir.empty() || !std::filesystem::exists(Path::FromUtf8(dir), ec)) return signature;
+			for (const auto& entry : std::filesystem::directory_iterator(Path::FromUtf8(dir), std::filesystem::directory_options::skip_permission_denied, ec)) {
 				if (ec) { ec.clear(); continue; }
-				if (entry.path().extension().string() != FunkeBuildProfile::FileExtension) continue;
-				signature += entry.path().filename().string();
+				if (Path::ToUtf8(entry.path().extension()) != FunkeBuildProfile::FileExtension) continue;
+				signature += Path::ToUtf8(entry.path().filename());
 				signature += std::to_string(static_cast<long long>(entry.last_write_time(ec).time_since_epoch().count()));
 				signature += ';';
 			}
@@ -1292,6 +1293,9 @@ namespace Funke::UIEditor::BuildWindows {
 				if (!project) return;
 				if (force) SeedMissingProfiles(*project);
 				std::vector<FunkeBuildProfile> profiles = LoadDiskProfiles(*project);
+				const auto oldActive = project->ActiveBuildProfileName;
+				auto oldScenes = project->BuildSceneList;
+				const auto oldStartup = project->StartupScene;
 				bool changed = false;
 				// Default to the host on open or after deletion. A rescan must respect an explicit <none>.
 				if (!project->ActiveBuildProfileName.empty()
@@ -1313,19 +1317,24 @@ namespace Funke::UIEditor::BuildWindows {
 					m_SceneVersion = version;
 					std::vector<std::string> disk;
 					for (const AssetRegistry::Record& record : AssetRegistry::FindAll(AssetKind::Scene))
-						disk.push_back(std::filesystem::path(record.Path).stem().string());
+						disk.push_back(Path::ToUtf8(Path::FromUtf8(record.Path).stem()));
 					// A registry that has not indexed the project yet: the scene files themselves.
 					if (disk.empty()) {
 						std::error_code ec;
 						const std::filesystem::path assets = Path::FromUtf8(project->RootDirectory) / "Assets";
 						for (auto it = std::filesystem::recursive_directory_iterator(assets, std::filesystem::directory_options::skip_permission_denied, ec);
 							!ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
-							if (it->path().extension() == ".scene") disk.push_back(it->path().stem().string());
+							if (it->path().extension() == ".scene") disk.push_back(Path::ToUtf8(it->path().stem()));
 					}
 					if (!disk.empty() && ReconcileBuildScenes(project->BuildSceneList, disk)) { changed = true; m_Dirty = true; }
 				}
 				changed |= NormalizeStartup(*project);
-				if (changed) { project->Save(); m_Dirty = true; }
+				if (changed && !ReportSave(project->Save())) {
+					project->ActiveBuildProfileName = oldActive;
+					project->StartupScene = oldStartup;
+					project->BuildSceneList = std::move(oldScenes);
+					m_SceneVersion = ~0ull;
+				}
 			}
 
 			// The startup scene is always the first enabled entry, so the badge and the shipped game agree.
@@ -1351,6 +1360,7 @@ namespace Funke::UIEditor::BuildWindows {
 			int AddScenes(const std::vector<std::string>& files) {
 				FunkeProject* project = ProjectManager::GetCurrentProject();
 				if (!project) return 0;
+				auto previous = project->BuildSceneList;
 				int changed = 0;
 				for (const auto& file : files) {
 					const auto path = Path::FromUtf8(file);
@@ -1362,7 +1372,7 @@ namespace Funke::UIEditor::BuildWindows {
 					else project->BuildSceneList.push_back({ name, true });
 					++changed;
 				}
-				if (changed) SaveSceneList(*project);
+				if (changed && !SaveSceneList(*project, std::move(previous))) return 0;
 				return changed;
 			}
 
@@ -1422,10 +1432,20 @@ namespace Funke::UIEditor::BuildWindows {
 				return place;
 			}
 
-			void SaveSceneList(FunkeProject& project) {
-				if (std::string first = FirstEnabledScene(project.BuildSceneList); !first.empty()) project.StartupScene = std::move(first);
-				if (!project.Save()) FNK_CORE_ERROR_TAG("UIEditor", "The build scenes could not be saved to project.json");
+			bool ReportSave(bool saved) {
 				m_Dirty = true;
+				m_SaveError = saved ? "" : "Could not save project.json. Check write access and retry.";
+				if (!saved) FNK_CORE_ERROR_TAG("UIEditor", "{}", m_SaveError);
+				return saved;
+			}
+
+			bool SaveSceneList(FunkeProject& project, std::vector<FunkeProject::BuildSceneEntry> previous) {
+				const auto startup = project.StartupScene;
+				if (std::string first = FirstEnabledScene(project.BuildSceneList); !first.empty()) project.StartupScene = std::move(first);
+				if (ReportSave(project.Save())) return true;
+				project.BuildSceneList = std::move(previous);
+				project.StartupScene = startup;
+				return false;
 			}
 
 			// Rows keep a key per scene, so a row being dragged keeps its key (and its pointer) while the list reorders.
@@ -1530,6 +1550,7 @@ namespace Funke::UIEditor::BuildWindows {
 					if (!m_Dragging && std::abs(e.Y - m_PressY) < 4) return;
 					if (!m_Dragging) {
 						m_Dragging = true;
+						m_BeforeDrag = project->BuildSceneList;
 						m_DragName = name;
 						m_Document->ClaimPointer(e.Id);
 					}
@@ -1550,8 +1571,7 @@ namespace Funke::UIEditor::BuildWindows {
 					m_Pressed.clear();
 					m_Dragging = false;
 					m_DragName.clear();
-					if (dragged) {
-						SaveSceneList(*project);
+					if (dragged && SaveSceneList(*project, std::move(m_BeforeDrag))) {
 						FNK_CORE_INFO_TAG("UIEditor", "Moved build scene '{}' to index {}", name, IndexOf(*project, name));
 					}
 					m_Dirty = true;
@@ -1581,27 +1601,28 @@ namespace Funke::UIEditor::BuildWindows {
 				FunkeProject* project = ProjectManager::GetCurrentProject();
 				const int index = IndexOf(*project, name);
 				if (index < 0) return false;
+				auto previous = project->BuildSceneList;
 				project->BuildSceneList[size_t(index)].Enabled = on;
-				SaveSceneList(*project);
-				return true;
+				return SaveSceneList(*project, std::move(previous));
 			}
 			bool SetStartup(const std::string& name) {
 				FunkeProject* project = ProjectManager::GetCurrentProject();
 				const int index = IndexOf(*project, name);
 				if (index < 0) return false;
+				auto previous = project->BuildSceneList;
 				FunkeProject::BuildSceneEntry entry = std::move(project->BuildSceneList[size_t(index)]);
 				entry.Enabled = true;
 				project->BuildSceneList.erase(project->BuildSceneList.begin() + index);
 				project->BuildSceneList.insert(project->BuildSceneList.begin(), std::move(entry));
-				SaveSceneList(*project);
-				return true;
+				return SaveSceneList(*project, std::move(previous));
 			}
 			void Move(const std::string& name, int delta) {
 				FunkeProject* project = ProjectManager::GetCurrentProject();
 				const int index = IndexOf(*project, name), to = index + delta;
 				if (index < 0 || to < 0 || to >= int(project->BuildSceneList.size())) return;
+				auto previous = project->BuildSceneList;
 				std::swap(project->BuildSceneList[size_t(index)], project->BuildSceneList[size_t(to)]);
-				SaveSceneList(*project);
+				SaveSceneList(*project, std::move(previous));
 			}
 
 			bool CanAddOpenScene(const FunkeProject& project) const {
@@ -1614,14 +1635,14 @@ namespace Funke::UIEditor::BuildWindows {
 				FunkeProject* project = ProjectManager::GetCurrentProject();
 				if (!CanAddOpenScene(*project)) return false;
 				const std::string open = s_Host.OpenSceneName();
+				auto previous = project->BuildSceneList;
 				if (const int index = IndexOf(*project, open); index >= 0) project->BuildSceneList[size_t(index)].Enabled = true;
 				else if (const std::string path = project->GetSceneFilePath(open); !path.empty() && File::Exists(path)) project->BuildSceneList.push_back({ open, true });
 				else {
 					FNK_CORE_WARN_TAG("UIEditor", "Scene '{}' has no .scene file yet; save it before adding it to the build.", open);
 					return false;
 				}
-				SaveSceneList(*project);
-				return true;
+				return SaveSceneList(*project, std::move(previous));
 			}
 
 			bool AddDefine() {
@@ -1633,7 +1654,10 @@ namespace Funke::UIEditor::BuildWindows {
 				}
 				if (std::find(project->CustomDefines.begin(), project->CustomDefines.end(), define) == project->CustomDefines.end()) {
 					project->CustomDefines.push_back(define);
-					project->Save();
+					if (!ReportSave(project->Save())) {
+						project->CustomDefines.pop_back();
+						return false;
+					}
 				}
 				m_DefineEntry.clear();
 				if (m_Document) m_Document->SetText(k_DefineField, "");
@@ -1644,33 +1668,34 @@ namespace Funke::UIEditor::BuildWindows {
 				FunkeProject* project = ProjectManager::GetCurrentProject();
 				auto it = std::find(project->CustomDefines.begin(), project->CustomDefines.end(), define);
 				if (it == project->CustomDefines.end()) return false;
+				auto previous = project->CustomDefines;
 				project->CustomDefines.erase(it);
-				project->Save();
-				m_Dirty = true;
-				return true;
+				if (ReportSave(project->Save())) return true;
+				project->CustomDefines = std::move(previous);
+				return false;
 			}
 
-			void SetConfiguration(int index) {
+			bool SetConfiguration(int index) {
 				FunkeProject* project = ProjectManager::GetCurrentProject();
 				const auto configuration = k_Configurations[std::clamp(index, 0, 2)];
-				if (configuration == project->ActiveBuildProfile) return;
+				if (configuration == project->ActiveBuildProfile) return true;
+				const auto previous = project->ActiveBuildProfile;
+				const auto stats = project->ShowRuntimeStats, logs = project->ShowRuntimeLogs;
 				project->ActiveBuildProfile = configuration;
 				// The overlays follow the new configuration again (Release off, otherwise on).
 				project->ShowRuntimeStats.reset();
 				project->ShowRuntimeLogs.reset();
-				project->Save();
-				m_Dirty = true;
+				if (ReportSave(project->Save())) return true;
+				project->ActiveBuildProfile = previous;
+				project->ShowRuntimeStats = stats;
+				project->ShowRuntimeLogs = logs;
+				return false;
 			}
 
 			bool SetActiveProfile(const std::string& name) {
 				FunkeProject* project = ProjectManager::GetCurrentProject();
 				if (!name.empty() && std::none_of(m_Profiles.begin(), m_Profiles.end(), [&](const auto& p) { return p.Name == name; })) return false;
-				if (project->ActiveBuildProfileName != name) {
-					project->ActiveBuildProfileName = name;
-					project->Save();
-				}
-				m_Dirty = true;
-				return true;
+				return ReportSave(BuildProfileEdits::Activate(*project, name));
 			}
 
 			void OpenProfileMenu() {
@@ -1692,7 +1717,7 @@ namespace Funke::UIEditor::BuildWindows {
 			bool Set(std::string_view label, std::string_view value) {
 				if (label == "Configuration") {
 					static constexpr const char* k_Names[] = { "Debug", "Development", "Release" };
-					for (int i = 0; i < 3; ++i) if (value == k_Names[i]) { SetConfiguration(i); return true; }
+					for (int i = 0; i < 3; ++i) if (value == k_Names[i]) return SetConfiguration(i);
 					return false;
 				}
 				if (label == "Output directory") { s_OutputDirectory = value; if (m_Document) m_Document->SetText(k_Output, value); return true; }
@@ -1760,6 +1785,7 @@ namespace Funke::UIEditor::BuildWindows {
 					return std::string("Building: ") + (s_Job.Stage.empty() ? "..." : s_Job.Stage) + " (" + text + ")";
 				}
 				if (!project) return "No project loaded.";
+				if (!m_SaveError.empty()) return m_SaveError;
 				if (s_Host.IsPlaying && s_Host.IsPlaying()) return "Exit play mode to build.";
 				const FunkeBuildProfile* active = ActiveProfile();
 				if (!active) return "Select an active build profile to enable Build.";
@@ -1794,7 +1820,8 @@ namespace Funke::UIEditor::BuildWindows {
 				{
 					std::lock_guard lock(s_Job.Mutex);
 					succeeded = s_Job.Finished && s_Job.Succeeded;
-					if (!running && line.starts_with("[!]")) tone = p.Warning;
+					if (!running && !m_SaveError.empty()) tone = p.Error;
+					else if (!running && line.starts_with("[!]")) tone = p.Warning;
 					else if (!running && s_Job.Finished) tone = !s_Job.Succeeded ? p.Error : s_Job.LaunchError.empty() ? p.Success : p.Warning;
 					else if (!m_Refusal.empty()) tone = p.Error;
 				}
@@ -1834,7 +1861,8 @@ namespace Funke::UIEditor::BuildWindows {
 			std::unordered_map<std::string, uint32_t> m_StableIds;
 			uint64_t m_SceneVersion = ~0ull, m_JobRevision = 0;
 			float m_ProfilesClock = 0, m_PressY = 0, m_DragY = 0, m_DragGrab = 0, m_StackTop = 0;
-			std::string m_DefineEntry, m_Refusal, m_Pressed, m_DragName;
+			std::vector<FunkeProject::BuildSceneEntry> m_BeforeDrag;
+			std::string m_DefineEntry, m_SaveError, m_Refusal, m_Pressed, m_DragName;
 			std::vector<std::string> m_DraggedScenes;
 			bool m_DropOver = false;
 			std::vector<LogEntry> m_LogLines;
@@ -1862,12 +1890,12 @@ namespace Funke::UIEditor::BuildWindows {
 				else if (verb == "duplicate") result = DuplicateSelected() ? "ok" : m_Status;
 				else if (verb == "rename") result = RenameSelected(std::string(rest)) ? "ok" : m_Status;
 				else if (verb == "delete") { RequestDelete(); result = DialogOpen() ? "confirm" : m_Status; }
-				else if (verb == "active") { SetSelectedActive(); result = "ok"; }
-				else if (verb == "platform") result = SetPlatform(rest) ? "ok" : "no platform";
+				else if (verb == "active") result = SetSelectedActive() ? "ok" : m_Status;
+				else if (verb == "platform") result = SetPlatform(rest) ? "ok" : (m_StatusError ? m_Status : "no platform");
 				else if (verb == "menu") { OpenProfileMenu(m_Selected, 300, 200); result = "open"; }
 				else if (verb == "set") {
 					const size_t equals = rest.find('=');
-					result = equals != std::string_view::npos && Set(rest.substr(0, equals), rest.substr(equals + 1)) ? "ok" : "no field";
+					result = equals != std::string_view::npos && Set(rest.substr(0, equals), rest.substr(equals + 1)) ? "ok" : (m_StatusError ? m_Status : "no field");
 				}
 				else if (verb == "get") result = Get(rest);
 				else return false;
@@ -2023,7 +2051,7 @@ namespace Funke::UIEditor::BuildWindows {
 			std::string FilePath(const std::string& name) const {
 				const FunkeProject* project = ProjectManager::GetCurrentProject();
 				if (!project || project->GetBuildProfilesDirectory().empty()) return {};
-				return Path::ToUtf8(Path::FromUtf8(project->GetBuildProfilesDirectory()) / (name + std::string(FunkeBuildProfile::FileExtension)));
+				return Path::ToUtf8(Path::FromUtf8(project->GetBuildProfilesDirectory()) / Path::FromUtf8(name + std::string(FunkeBuildProfile::FileExtension)));
 			}
 			void SetStatus(std::string text, bool error) {
 				m_Status = std::move(text);
@@ -2036,7 +2064,7 @@ namespace Funke::UIEditor::BuildWindows {
 				const FunkeProject* project = ProjectManager::GetCurrentProject();
 				if (!project) return;
 				if (select.empty() && HasSelection()) select = m_Profiles[size_t(m_Selected)].Name;
-				m_Profiles = LoadDiskProfiles(*project);
+				m_Profiles = LoadDiskProfiles(*project, true);
 				m_Signature = ProfilesSignature(*project);
 				m_Selected = -1;
 				for (size_t i = 0; i < m_Profiles.size(); ++i) if (m_Profiles[i].Name == select) m_Selected = int(i);
@@ -2099,19 +2127,15 @@ namespace Funke::UIEditor::BuildWindows {
 					SetStatus("A profile with that name already exists.", true);
 					return false;
 				}
-				const std::string from = FilePath(profile.Name), to = FilePath(name);
-				std::error_code ec;
-				std::filesystem::rename(Path::FromUtf8(from), Path::FromUtf8(to), ec);
-				if (ec) { SetStatus("Failed to rename profile file: " + ec.message(), true); return false; }
-				// The active profile stays active under its new name.
-				if (FunkeProject* project = ProjectManager::GetCurrentProject(); project && SameName(project->ActiveBuildProfileName, profile.Name)) {
-					project->ActiveBuildProfileName = name;
-					project->Save();
-				}
+				FunkeProject* project = ProjectManager::GetCurrentProject();
+				if (!project) { SetStatus("No project loaded.", true); return false; }
 				const std::string old = profile.Name;
-				profile.Name = name;
-				KnownFileStamps::Forget(from);
-				if (profile.Save(to)) KnownFileStamps::Record(to);
+				std::string error;
+				if (!BuildProfileEdits::Rename(*project, profile, name, SameName(project->ActiveBuildProfileName, old), error)) {
+					SetStatus(error, true);
+					Rescan(old);
+					return false;
+				}
 				SetStatus("Renamed to '" + name + "'.", false);
 				FNK_CORE_INFO_TAG("UIEditor", "Build profile '{}' renamed to '{}'", old, name);
 				Rescan(name);
@@ -2133,30 +2157,36 @@ namespace Funke::UIEditor::BuildWindows {
 				return true;
 			}
 
-			void SetSelectedActive() {
+			bool SetSelectedActive() {
 				FunkeProject* project = ProjectManager::GetCurrentProject();
-				if (!project || !HasSelection()) return;
-				project->ActiveBuildProfileName = m_Profiles[size_t(m_Selected)].Name;
-				project->Save();
+				if (!project || !HasSelection()) { SetStatus("No profile selected.", true); return false; }
+				if (!BuildProfileEdits::Activate(*project, m_Profiles[size_t(m_Selected)].Name)) {
+					SetStatus("Could not save the active profile to project.json. Retry after checking write access.", true);
+					return false;
+				}
 				SetStatus("Active profile: '" + project->ActiveBuildProfileName + "'.", false);
+				return true;
 			}
 
-			void SaveSelected() {
-				if (!HasSelection()) return;
+			bool SaveSelected() {
+				if (!HasSelection()) return false;
 				const FunkeBuildProfile& profile = m_Profiles[size_t(m_Selected)];
 				const std::string path = FilePath(profile.Name);
-				if (path.empty()) return;
-				// An edit made elsewhere since the last read wins; this change is not written over it.
+				if (path.empty()) { SetStatus("No build profiles directory.", true); return false; }
 				if (KnownFileStamps::HasChangedOnDisk(path)) {
-					FNK_CORE_WARN_TAG("UIEditor", "Build profile '{}' changed on disk; reloaded it instead of saving this change.", path);
-					SetStatus("'" + profile.Name + "' changed on disk and was reloaded; reapply your change.", true);
+					SetStatus("'" + profile.Name + "' changed on disk and was reloaded. Reapply your change.", true);
 					Rescan();
-					return;
+					return false;
 				}
-				if (!profile.Save(path)) { SetStatus("Failed to save profile changes.", true); return; }
+				if (!profile.Save(path)) {
+					SetStatus("Profile changes could not be saved. Reapply the change after checking write access.", true);
+					Rescan();
+					return false;
+				}
 				KnownFileStamps::Record(path);
 				m_Signature = ProfilesSignature(*ProjectManager::GetCurrentProject());
-				m_Dirty = true;
+				SetStatus("Saved '" + profile.Name + "'.", false);
+				return true;
 			}
 
 			void RequestNew() {
@@ -2225,8 +2255,7 @@ namespace Funke::UIEditor::BuildWindows {
 						const auto allowed = FunkeBuildProfile::AllowedBackends(platform);
 						if (!allowed.empty()) profile.RenderBackend = allowed.front();
 					}
-					SaveSelected();
-					return true;
+					return SaveSelected();
 				}
 				return false;
 			}
@@ -2253,8 +2282,8 @@ namespace Funke::UIEditor::BuildWindows {
 			static int OptionalIndex(const std::optional<bool>& v) { return !v ? 0 : *v ? 1 : 2; }
 			static std::optional<bool> OptionalFrom(int i) { return i == 0 ? std::optional<bool>() : std::optional<bool>(i == 1); }
 
-			void OnField(Field field, const UI::Event& e) {
-				if (!HasSelection()) return;
+			bool OnField(Field field, const UI::Event& e) {
+				if (!HasSelection()) return false;
 				using UI::EventType;
 				FunkeBuildProfile& profile = m_Profiles[size_t(m_Selected)];
 				const int index = int(std::lround(e.Value));
@@ -2262,10 +2291,10 @@ namespace Funke::UIEditor::BuildWindows {
 				if (field == Field::Defines) {
 					std::string_view text;
 					if (e.Type == EventType::Edited && m_Document->GetText(e.Id, text)) profile.Defines = ParseDefines(text);
-					else if (e.Type == EventType::Blur || e.Type == EventType::Submitted) SaveSelected();
-					return;
+					else if (e.Type == EventType::Blur || e.Type == EventType::Submitted) return SaveSelected();
+					return false;
 				}
-				if (e.Type != EventType::Change) return;
+				if (e.Type != EventType::Change) return false;
 				switch (field) {
 				case Field::RenderingApi: {
 					const auto allowed = FunkeBuildProfile::AllowedBackends(profile.Platform);
@@ -2284,9 +2313,9 @@ namespace Funke::UIEditor::BuildWindows {
 				case Field::LogOverlay: profile.ShowRuntimeLogs = OptionalFrom(index); break;
 				case Field::DevConsole: profile.DevConsole = OptionalFrom(index); break;
 				case Field::IsolatedPrefs: profile.IsolatedPrefs = on; break;
-				default: return;
+				default: return false;
 				}
-				SaveSelected();
+				return SaveSelected();
 			}
 
 			// "Label=value" as the field's own edit would set it: choices by name, switches on/off, text as is.
@@ -2302,15 +2331,14 @@ namespace Funke::UIEditor::BuildWindows {
 				for (uint32_t f = 0; f < uint32_t(Field::Count); ++f) {
 					if (label != FieldLabel(Field(f))) continue;
 					UI::Event e{ k_FieldFirst + Key(f) * 8 + 4, UI::EventType::Change, on ? 1.f : 0.f };
-					if (Field(f) == Field::Defines) { profile.Defines = ParseDefines(value); SaveSelected(); return true; }
+					if (Field(f) == Field::Defines) { profile.Defines = ParseDefines(value); return SaveSelected(); }
 					const std::string choices = FieldChoices(Field(f), profile);
 					if (!choices.empty()) {
 						const int index = choice(choices);
 						if (index < 0) return false;
 						e.Value = float(index);
 					}
-					OnField(Field(f), e);
-					return true;
+					return OnField(Field(f), e);
 				}
 				return false;
 			}

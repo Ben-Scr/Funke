@@ -1,0 +1,2 @@
+- On a Ryzen 9 7900X running Windows x64 Release, a missing asset lookup in a project with 10,000 files in one directory fell from 23.60 to 15.96 ms. With two logical CPUs it fell from 20.17 to 14.69 ms.
+- The first registry sync without a snapshot fell from 207.54 to 184.44 ms on the same PC. With 100 missing texture IDs and the splash disabled, the Player accepted a scripted keypress after 466.88 ms, down from 485.70 ms.

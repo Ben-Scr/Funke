@@ -379,6 +379,7 @@ namespace Funke {
 		};
 		std::vector<BodyLink> BodyLinks;
 		bool BodyLinksValid = false;
+		bool BodyLimitReported = false;
 		// Bodies the simulation moves, as of the last sync.
 		std::vector<std::pair<EntityHandle, BodyRecord*>> DynamicBodies;
 		// Records with a Sensor that has to follow a moving body, as of the last sync.

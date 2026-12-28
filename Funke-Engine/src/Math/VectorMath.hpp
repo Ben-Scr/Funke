@@ -13,7 +13,7 @@ namespace Funke::Vector {
 	}
 
 	inline float Length(const Vec2& a) noexcept {
-		return glm::length(a);
+		return std::hypot(a.x, a.y);
 	}
 
 	inline float LengthSquared(const Vec2& a) noexcept {
@@ -21,8 +21,9 @@ namespace Funke::Vector {
 	}
 
 	inline Vec2 Normalized(const Vec2& a) noexcept {
-		float len = Length(a);
-		return (len > 0.0f) ? (a * (1.0f / len)) : Vec2(0.0f, 0.0f);
+		const double len = std::hypot(static_cast<double>(a.x), static_cast<double>(a.y));
+		if (!(len > 0.0)) return Vec2(0.0f, 0.0f);
+		return Vec2(static_cast<float>(a.x / len), static_cast<float>(a.y / len));
 	}
 
 	inline float Distance(const Vec2& a, const Vec2& b) noexcept {
@@ -33,7 +34,7 @@ namespace Funke::Vector {
 		return LengthSquared(a - b);
 	}
 	inline float Magnitude(const Vec2& a) noexcept {
-		return Sqrt<float>(a.x * a.x + a.y * a.y);
+		return Length(a);
 	}
 
 	inline Vec2 Rotated(const Vec2& v, float radians) noexcept {
@@ -43,7 +44,7 @@ namespace Funke::Vector {
 	}
 
 	inline Vec2 Lerp(const Vec2& a, const Vec2& b, float t) noexcept {
-		return a + (b - a) * t;
+		return Vec2(std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t));
 	}
 
 

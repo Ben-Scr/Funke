@@ -1,0 +1,251 @@
+<section class="hero">
+<h1>An open source engine for 2D and 3D games</h1>
+<div>
+<p>Build a scene, attach a script, press Play, and change numbers until it feels right. C++20 underneath, C# for your game.</p>
+<div class="actions"><a class="button primary" href="learn/install.html">Get started</a><a class="button" href="api/index.html">Browse the C# API</a></div>
+</div>
+</section>
+
+<div class="editor" role="group" aria-label="Screen effects you can try">
+<div class="pane scenes">
+<div class="pane-tab">{{icon entities}}Scenes</div>
+<ul>
+<li><button type="button" aria-pressed="true" data-src="static/img/forest.webp" data-alt="Sun shafts between the trunks of a misty forest" data-look='{"exposure":-0.25,"temperature":0.25,"vignette":0.35,"smoothness":0.5}'>{{icon cube}}Forest</button></li>
+<li><button type="button" aria-pressed="false" data-src="static/img/gallery.webp" data-alt="Sunlight falling through the arches of a hazy stone gallery" data-look='{"exposure":0.35,"saturation":1.2,"temperature":0.4,"chroma":0.2}'>{{icon cube}}Gallery</button></li>
+<li><button type="button" aria-pressed="false" data-src="static/img/storm.webp" data-alt="Lightning striking a stone house on a pyramid in the jungle during a storm" data-look='{"exposure":0.6,"contrast":1.15,"temperature":-0.35,"vignette":0.45,"smoothness":0.55,"grain":0.08}'>{{icon cube}}Storm</button></li>
+<li><button type="button" aria-pressed="false" data-src="static/img/snow.webp" data-alt="Snow covering the open floor of the courtyard" data-look='{"contrast":1.1,"block":5}'>{{icon cube}}Snow</button></li>
+</ul>
+</div>
+<div class="pane view-pane">
+<div class="pane-tab">{{icon game}}Game View<span class="end"></span><button class="play" type="button" aria-label="Play" aria-pressed="false"></button></div>
+<div class="view"><img src="static/img/forest.webp" width="1280" height="720" alt="Sun shafts between the trunks of a misty forest"><canvas aria-hidden="true"></canvas></div>
+</div>
+<div class="pane inspector-pane">
+<div class="pane-tab">{{icon sliders}}Inspector<span class="end scene-name visually-hidden">Forest</span><button class="reset" type="button" style="margin-left:auto">Reset</button></div>
+<div class="component"><input type="checkbox" id="effects-on" checked><label for="effects-on">Post Processing</label></div>
+<div class="settings">
+<h3>Color Grading</h3>
+<label class="setting"><span>Exposure</span><input type="range" name="exposure" min="-3" max="3" step="0.05" value="0"><output>0.00</output></label>
+<label class="setting"><span>Contrast</span><input type="range" name="contrast" min="0" max="2" step="0.02" value="1"><output>1.00</output></label>
+<label class="setting"><span>Saturation</span><input type="range" name="saturation" min="0" max="2" step="0.02" value="1"><output>1.00</output></label>
+<label class="setting"><span>Temperature</span><input type="range" name="temperature" min="-1" max="1" step="0.05" value="0"><output>0.00</output></label>
+<label class="setting"><span>Tint</span><input type="range" name="tint" min="-1" max="1" step="0.05" value="0"><output>0.00</output></label>
+<h3>Vignette</h3>
+<label class="setting"><span>Intensity</span><input type="range" name="vignette" min="0" max="1" step="0.01" value="0"><output>0.00</output></label>
+<label class="setting"><span>Smoothness</span><input type="range" name="smoothness" min="0" max="1" step="0.01" value="0.3"><output>0.30</output></label>
+<h3>Chromatic Aberration</h3>
+<label class="setting"><span>Intensity</span><input type="range" name="chroma" min="0" max="1" step="0.01" value="0"><output>0.00</output></label>
+<h3>Grain</h3>
+<label class="setting"><span>Intensity</span><input type="range" name="grain" min="0" max="0.6" step="0.01" value="0"><output>0.00</output></label>
+<h3>Pixelated</h3>
+<label class="setting"><span>Block Size</span><input type="range" name="block" min="1" max="32" step="1" value="1"><output>1</output></label>
+</div>
+</div>
+<div class="pane script">
+<div class="pane-tab">The same settings from C#</div>
+<pre tabindex="0"><code></code></pre>
+</div>
+</div>
+<p class="caption">A sketch of the editor in your browser: stills from the Funke demo, run through the engine's own effect formulas. In the engine these are settings of the <a href="api/postprocessing2d.html">PostProcessing2D</a> component, and they work on a running game.</p>
+
+<section class="pair">
+<div class="words">
+<h2>Pick your language</h2>
+<p>C# is the easy default. Save the file and the script recompiles while the editor stays open. Public fields turn into Inspector settings, so a designer can tune the speed without reading the code.</p>
+<p>For the parts that have to be fast there are native C++ scripts, and Bolt is a compiled language with a syntax close to C#. All three can live in one project.</p>
+<p><a href="learn/scripts-and-lifecycle.html">How scripts work</a></p>
+</div>
+<div>
+<div class="tabs" role="tablist" aria-label="Language">
+<button type="button" role="tab" id="tab-csharp" aria-controls="panel-csharp" aria-selected="true">C#</button>
+<button type="button" role="tab" id="tab-cpp" aria-controls="panel-cpp" aria-selected="false" tabindex="-1">C++</button>
+<button type="button" role="tab" id="tab-bolt" aria-controls="panel-bolt" aria-selected="false" tabindex="-1">Bolt</button>
+</div>
+<div class="tab-panel" id="panel-csharp" role="tabpanel" aria-labelledby="tab-csharp">
+<code-block lang="csharp" title="PlayerController.cs">
+using Funke;
+
+public class PlayerController : EntityScript
+{
+    [ShowInEditor("Speed")]
+    public float Speed = 5.0f;
+
+    private Rigidbody2D? body;
+
+    public override void OnStart() => body = GetComponent<Rigidbody2D>();
+
+    public override void OnFixedUpdate()
+    {
+        if (body != null)
+            body.LinearVelocity = Input.GetAxis() * Speed;
+    }
+}
+</code-block>
+</div>
+<div class="tab-panel" id="panel-cpp" role="tabpanel" aria-labelledby="tab-cpp" hidden>
+<code-block lang="cpp" title="Glider.cpp">
+#include <Funke/Scripting.hpp>
+
+using namespace Funke;
+
+class Glider : public NativeScript {
+public:
+    float Speed = 4.0f;
+
+    void Update() override {
+        auto& transform = GetComponent<Transform2DComponent>();
+        transform.SetPosition(transform.LocalPosition
+            + Input::GetAxis() * (Speed * Time::GetDeltaTime()));
+    }
+};
+
+REGISTER_SCRIPT(Glider)
+</code-block>
+</div>
+<div class="tab-panel" id="panel-bolt" role="tabpanel" aria-labelledby="tab-bolt" hidden>
+<code-block lang="bolt" title="Mover.bolt">
+import Funke
+
+public class Mover : EntityScript
+{
+    [ShowInEditor("Movement speed")]
+    private float speed = 4.0f;
+
+    public override void OnUpdate()
+    {
+        if (HasComponent<Transform2D>())
+            Transform2D.Position = Transform2D.Position
+                + Vector2.Right * (speed * Time.DeltaTime);
+    }
+}
+</code-block>
+</div>
+</div>
+</section>
+
+<section>
+<h2>Drop a tower, drive a bus over it</h2>
+<p>Physics is Box2D in 2D and Jolt in 3D: rigidbodies, joints, character controllers, raycasts and triggers. In this example the tower is one body on a hinge. The script unlocks the hinge, gives the tower a push, and Jolt does the falling.</p>
+<div class="footage">
+<video data-loop muted loop playsinline preload="none" poster="static/img/skyscraper.webp" width="1280" height="720" aria-label="A twelve-storey tower tips over a harbor and a yellow bus drives across it"><source src="static/img/skyscraper.mp4" type="video/mp4"></video>
+<code-block lang="csharp" title="fragment From TowerDrop.cs">
+public void Drop()
+{
+    if (Released) return;
+    Released = true;
+    hinge.LowerAngle = -MathF.PI / 2;
+    body.WakeUp();
+    body.AngularVelocity = new Vector3(0, 0, PushSpeed);
+    var pivot = hinge.Anchor;
+    body.LinearVelocity =
+        new Vector3(pivot.Y, -pivot.X, 0) * PushSpeed;
+    Release?.PlayOneShot(.7f);
+}
+</code-block>
+</div>
+<p class="note" style="margin-top:14px">Falling Skyscrapers, one of the <a href="examples/index.html">example projects</a>, recorded in the engine.</p>
+</section>
+
+<section>
+<h2>Light, weather and fire, computed live</h2>
+<p>Real-time shadows, reflections, ambient occlusion, indirect light and volumetric fog. Every look can be changed with materials and your own WGSL shaders, for meshes, sprites, UI, skies, screen effects and compute.</p>
+<div class="stills">
+<figure><video data-loop muted loop playsinline preload="none" poster="static/img/forest-small.webp" width="720" height="405" style="width:100%;height:clamp(180px,27vw,340px);object-fit:cover;border-radius:6px" aria-label="Clips from the Funke demo: a misty forest, a stone gallery, a courtyard and burning cloth"><source src="static/img/demo.mp4" type="video/mp4"></video><figcaption>The Funke demo, captured in the engine</figcaption></figure>
+<figure><img src="static/img/gallery-small.webp" width="640" height="360" loading="lazy" alt="Sunlight falling through the arches of a hazy stone gallery"><figcaption>Volumetric light in the gallery</figcaption></figure>
+<figure><img src="static/img/storm-small.webp" width="640" height="360" loading="lazy" alt="Lightning striking a stone house on a pyramid in the jungle"><figcaption>Lightning over the jungle</figcaption></figure>
+<figure><img src="static/img/snow-small.webp" width="640" height="360" loading="lazy" alt="Snow covering the open floor of the courtyard"><figcaption>Snow in the courtyard</figcaption></figure>
+</div>
+<p style="margin-top:14px"><a href="manual/3d.html">Read the 3D manual</a></p>
+</section>
+
+<section class="pair">
+<div class="words">
+<h2>When one object becomes a hundred thousand</h2>
+<p>Everything in a scene is an entity with components. Small games never need to think about that. A swarm does: a job query walks straight over component memory and splits the work across the processor's cores, without creating garbage.</p>
+<p><a href="learn/queries-and-jobs.html">Queries and jobs</a></p>
+</div>
+<code-block lang="csharp" title="SwarmSystem.cs">
+using Funke;
+using Funke.Components;
+using Funke.Jobs;
+using Funke.Native;
+
+public struct Swarm : IComponent { public Vector3 Velocity; }
+
+public class SwarmSystem : SceneSystem
+{
+    private struct Move : IJobQuery
+    {
+        public float Dt;
+
+        public void Execute(ref NativeTransform3D t, ref Swarm s)
+        {
+            t.Position += s.Velocity * Dt;
+            if (t.Position.Y < 0f)
+                s.Velocity = Vector3.Reflect(s.Velocity, Vector3.Up);
+        }
+    }
+
+    public override void OnUpdate()
+        => Scene.ScheduleParallel(new Move { Dt = Time.DeltaTime }).Complete();
+}
+</code-block>
+</section>
+
+<section>
+<h2>What's in the box</h2>
+<dl class="box">
+<div><dt>Editor</dt><dd><a href="manual/editor.html">Scene editing, Inspector, profiler and logs</a>, drawn by Funke's own UI package</dd></div>
+<div><dt>Worlds</dt><dd><a href="learn/scenes.html">Scenes</a>, prefabs and <a href="manual/prefab-variants.html">variants</a>, loading in the background</dd></div>
+<div><dt>Physics</dt><dd><a href="manual/physics-2d.html">Box2D</a> for 2D, <a href="manual/physics-3d.html">Jolt</a> for 3D</dd></div>
+<div><dt>Shaders</dt><dd><a href="manual/custom-shaders.html">WGSL</a> for every kind of surface, with hot reload</dd></div>
+<div><dt>Particles</dt><dd><a href="api/particlesystem2d.html">2D</a> and <a href="api/particlesystem3d.html">3D</a>, on the processor or the GPU</dd></div>
+<div><dt>Animation</dt><dd><a href="manual/animation.html">Clips, state machines, layers and blend trees</a></dd></div>
+<div><dt>UI</dt><dd><a href="learn/ui.html">Canvases on screen</a> or <a href="manual/world-space-ui.html">in the world</a></dd></div>
+<div><dt>Sound</dt><dd><a href="manual/spatial-audio.html">Spatial audio</a>, mixing buses, streams and video</dd></div>
+<div><dt>Languages</dt><dd><a href="manual/localization.html">Translated text</a> and font fallbacks</dd></div>
+<div><dt>Packages</dt><dd><a href="packages/index.html">Tweens, tilemaps, 2D light, multiplayer</a> and more</dd></div>
+</dl>
+</section>
+
+<section class="pair even">
+<div class="words">
+<h2>Let a script play your game</h2>
+<p>The <code>funke</code> command line drives an open editor. It starts the game, holds keys down and takes screenshots without touching your mouse or moving a window.</p>
+<p>That is handy for tests, and for AI agents: <code>funke mcp</code> offers the same controls as an MCP server.</p>
+<p><a href="manual/editor-bridge.html">The Editor Bridge</a></p>
+</div>
+<code-block lang="powershell" title="Walk forward for two seconds, take a picture">
+funke editor play
+funke editor key W --hold 2
+funke editor screenshot walk.png
+funke editor stop
+</code-block>
+</section>
+
+<section>
+<h2>Take a game apart</h2>
+<div class="games">
+<div><a href="examples/index.html#rust-steel"><img src="static/img/factory.webp" width="960" height="540" loading="lazy" alt="Conveyor belts, furnaces and smokestacks of a small factory seen from above"></a><h3><a href="examples/index.html#rust-steel">Rust &amp; Steel</a></h3><p>A factory game with belts, recipes and an inventory</p></div>
+<div><a href="examples/index.html#falling-skyscrapers"><img src="static/img/skyscraper.webp" width="1280" height="720" loading="lazy" alt="A yellow bus in front of a tower at the harbor"></a><h3><a href="examples/index.html#falling-skyscrapers">Falling Skyscrapers</a></h3><p>One level of hinges, joints and rubble</p></div>
+<div><a href="examples/index.html#funkebench"><img src="static/img/bench-3d.webp" width="960" height="540" loading="lazy" alt="The benchmark drawing a large grid of 3D objects"></a><h3><a href="examples/index.html#funkebench">FunkeBench</a></h3><p>Benchmarks for entities and rendering</p></div>
+</div>
+</section>
+
+<section class="platforms">
+<h2>Where it runs today</h2>
+<p>Funke is in beta. This is how far each platform is, before you plan a project on it.</p>
+<div class="table" style="margin-top:22px"><table><tbody>
+<tr><td>Windows x64</td><td>The most tested platform, for the editor and for exported games</td></tr>
+<tr><td>Linux x64</td><td>Editor and games run, with far less testing than Windows</td></tr>
+<tr><td>macOS</td><td>Checked on Apple Silicon. Intel Macs are untested</td></tr>
+<tr><td>Android, iOS, Web</td><td>New. They need a <a href="manual/platform-packages.html">platform package</a> and extra SDKs. iOS hasn't been verified on a device yet</td></tr>
+</tbody></table></div>
+<p><a href="manual/known-limitations.html">All known limitations</a></p>
+</section>
+
+<section class="closing">
+<h2>Yours to use and change</h2>
+<p>Funke is released under the MIT License, for personal and commercial games. It stands on <a href="https://dawn.googlesource.com/dawn">Dawn</a>, <a href="https://github.com/libsdl-org/SDL">SDL3</a>, <a href="https://github.com/erincatto/box2d">Box2D</a>, <a href="https://github.com/jrouwe/JoltPhysics">Jolt</a>, <a href="https://github.com/skypjack/entt">EnTT</a>, <a href="https://github.com/mackron/miniaudio">miniaudio</a>, <a href="https://github.com/g-truc/glm">GLM</a>, <a href="https://github.com/nothings/stb">stb</a> and <a href="https://dotnet.microsoft.com/">.NET</a>.</p>
+<div class="actions"><a class="button primary" href="learn/install.html">Install Funke</a><a class="button" href="learn/first-game.html">Make your first game</a></div>
+</section>

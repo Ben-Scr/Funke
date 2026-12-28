@@ -844,7 +844,14 @@ namespace Funke {
 						std::vector<double> times, values;
 						int components = 0;
 						if (!ReadAccessor(IntMember(sampler, "input", -1), false, times, components)) return false;
-						if (components != 1 || times.empty()) continue;
+						if (components != 1 || times.empty()) return Fail("animation '" + clip.Name + "' needs scalar key times");
+						channel.Times.reserve(times.size());
+						for (double t : times) {
+							const float time = static_cast<float>(t);
+							if (!std::isfinite(time) || time < 0 || (!channel.Times.empty() && time <= channel.Times.back()))
+								return Fail("animation '" + clip.Name + "' key times must be finite, non-negative and strictly increasing");
+							channel.Times.push_back(time);
+						}
 						if (!ReadAccessor(IntMember(sampler, "output", -1), false, values, components)) return false;
 						const size_t perKey = (channel.Interpolation == KeyframeInterpolation::CubicSpline ? 3 : 1)
 							* (morph ? static_cast<size_t>(m_Morphs[channel.Node].Count) : 1);
@@ -855,9 +862,6 @@ namespace Funke {
 						const size_t samples = morph ? values.size() : times.size();
 						if (samples > k_MaxAssetAnimationSamples - m_AnimationSamples) return Fail("glTF exceeds the animation sample limit");
 						m_AnimationSamples += samples;
-						channel.Times.reserve(times.size());
-						for (double t : times) channel.Times.push_back(static_cast<float>(t));
-						std::sort(channel.Times.begin(), channel.Times.end());
 						if (morph) {
 							const MorphRange slots = m_Morphs[channel.Node];
 							clip.Duration = std::max(clip.Duration, channel.Times.back());

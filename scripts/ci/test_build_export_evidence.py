@@ -1,6 +1,7 @@
 """Provenance regression tests; synthetic commands are not real platform builds."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -77,7 +78,8 @@ class BuildEvidenceTests(unittest.TestCase):
             "artifact.write_bytes(b'fixture')\n"
             "print(json.dumps(dict(event='result', ok=True, artifact=str(artifact)), ensure_ascii=False))\n",
             encoding="utf-8")
-        with patch.object(evidence, "source_identity", return_value=[]), patch.dict("os.environ", {"PYTHONIOENCODING": "ascii"}):
+        with (patch.object(evidence, "source_identity", return_value=[]),
+              patch("os.environ", {**os.environ, "PYTHONIOENCODING": "ascii"})):
             result = evidence.build(self.args)
         self.assertTrue(result["passed"], result)
         # The receipt names the production builder, its hash and the requested target for the runtime check.

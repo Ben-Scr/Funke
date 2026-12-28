@@ -9,7 +9,7 @@ Native scripts are C++20 classes compiled into the project's native script libra
 
 ## A script
 
-Create it in the editor with **Asset Browser → Create → C++ Scripting → C++ Script**, or write a `.cpp` under `Assets/`:
+Create it in the editor with **Project → Create → C++ Scripting → C++ Script**, or write a `.cpp` under `Assets/`:
 
 ```cpp
 #include <Funke/Scripting.hpp>
@@ -128,7 +128,7 @@ All derive from `NativeScript` (the window from `NativeEditorWindow`).
 
 - Requirements: CMake, a desktop C++ compiler and the engine headers of the same build. The editor finds the CMake bundled with Visual Studio; `FUNKE_DIR` and `FUNKE_CMAKE_PATH` override locations.
 - Saving a `.cpp` or header triggers an incremental build and a library reload when auto-recompile is on. From the command line: `funke editor recompile --project <root>` rebuilds C# and C++ and prints the errors.
-- A failed build keeps the previous library loaded. Compiler errors appear in the Console.
+- A failed build keeps the previous library loaded. Compiler errors appear in the Log panel.
 - A reload recreates every script instance and runs `Start()` again. In Edit mode registered field values are restored. In Play mode state is lost unless the script hands it over: `void CaptureReloadState(NativeReloadState& s) const override { s.Set("frames", m_Frames); }` and `void RestoreReloadState(NativeReloadState& s) override { s.TryGet("frames", m_Frames); }` (after `Start`). Plain values, strings and vectors of plain values only, never pointers; raise `GetReloadStateVersion()` when a value changes its meaning.
 - Rebuilding during Play needs **Exit Play Mode on Recompilation** off; the simulation keeps running meanwhile.
 - Renaming or moving the `.cpp` keeps the class name, so attachments stay valid. Renaming the class detaches it.

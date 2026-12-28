@@ -105,9 +105,8 @@ namespace Funke::Cli {
 
 		if (!noRegister) {
 			LauncherRegistry registry;
-			registry.Load();
-			registry.AddProject(project.Name, project.RootDirectory);
-			registry.Save();
+			if (registry.Load()) registry.AddProject(project.Name, project.RootDirectory);
+			if (!registry.Save()) Warn("project created but not registered: " + registry.GetError());
 		}
 
 		if (Options().Json) {
@@ -214,9 +213,8 @@ namespace Funke::Cli {
 			return Fail("could not start " + Path::ToUtf8(editor) + (loaderError.empty() ? std::string() : ": " + loaderError));
 		}
 		LauncherRegistry registry;
-		registry.Load();
-		registry.UpdateLastOpened(project->RootDirectory);
-		registry.Save();
+		if (registry.Load()) registry.UpdateLastOpened(project->RootDirectory);
+		if (!registry.Save()) Warn("editor opened but the project list was not updated: " + registry.GetError());
 		Note("Opening " + project->Name + " in the editor");
 		return k_ExitOk;
 	}

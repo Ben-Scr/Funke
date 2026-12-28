@@ -146,7 +146,7 @@ namespace Funke::DotNetRuntimeBundle {
 			if (std::filesystem::is_directory(hostRoot)) {
 				for (const auto& entry : std::filesystem::directory_iterator(hostRoot)) {
 					std::array<unsigned, 3> version{};
-					if (!entry.is_directory() || !ParseVersion(entry.path().filename().string(), version)
+					if (!entry.is_directory() || !ParseVersion(Path::ToUtf8(entry.path().filename()), version)
 						|| version[0] != required[0] || version[1] != required[1]
 						|| (!hostDirectory.empty() && version <= latestHost)) continue;
 					hostDirectory = entry.path();

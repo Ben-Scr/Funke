@@ -20,7 +20,7 @@ First recorded performance values for Funke on Apple Silicon. They describe this
 
 ## FunkeBench in the Runtime
 
-[FunkeBench](../../../Examples/FunkeBench/README.md) ran in a frozen copy of the Release `Funke-Runtime` with scripts built in Release against that copy's `Funke-ScriptCore.dll`. Window 1440×900 points (2880×1800 framebuffer) on the built-in display, VSync off (`Immediate` present mode), no frame limit, 16 workers in the pool, ECB playback `Automatic`. Operations: 2 warmup iterations, 30 samples. Rendering: 1 s warmup, 5 s capture.
+[FunkeBench](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/funkebench-1.0.0) ran in a frozen copy of the Release `Funke-Runtime` with scripts built in Release against that copy's `Funke-ScriptCore.dll`. Window 1440×900 points (2880×1800 framebuffer) on the built-in display, VSync off (`Immediate` present mode), no frame limit, 16 workers in the pool, ECB playback `Automatic`. Operations: 2 warmup iterations, 30 samples. Rendering: 1 s warmup, 5 s capture.
 
 ### Entity operations
 

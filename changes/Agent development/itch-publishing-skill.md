@@ -1,0 +1,1 @@
+- New skill `game-itch-publishing` for itch.io pages, store texts and devlogs: taglines, descriptions and page setup modelled on 24 real indie pages instead of marketing copy, a list of phrases that read as generated, upload steps, and an accurate generative AI disclosure.

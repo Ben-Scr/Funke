@@ -136,11 +136,15 @@ namespace Funke::GameLocalization {
 			Scan(directory, tables);
 			if (tables.Languages.empty()) return tables;
 
-			tables.Fallback = PickFallback(tables);
-			if (!LanguageFile::Read(tables.Files.at(tables.Fallback), nullptr, &tables.FallbackStrings)) {
-				FNK_CORE_WARN_TAG("Localization", "Fallback language '{}' could not be loaded; its keys show as raw identifiers.",
-					tables.Fallback);
+			// The metadata scan alone cannot tell whether the translation table is readable.
+			while (!tables.Files.empty()) {
+				tables.Fallback = PickFallback(tables);
+				if (LanguageFile::Read(tables.Files.at(tables.Fallback), nullptr, &tables.FallbackStrings)) break;
+				FNK_CORE_WARN_TAG("Localization", "Ignoring unreadable fallback language '{}'.", tables.Fallback);
+				tables.Files.erase(tables.Fallback);
+				std::erase_if(tables.Languages, [&](const LanguageInfo& info) { return info.Code == tables.Fallback; });
 			}
+			if (tables.Files.empty()) return {};
 			SortLanguages(tables.Languages, tables.Fallback);
 
 			std::string wanted;
@@ -281,6 +285,11 @@ namespace Funke::GameLocalization {
 			return false;
 		}
 		if (codeText == s.Data.Current) return true;
+		if (codeText == s.Data.Fallback) {
+			LanguageFile::StringTable strings;
+			if (!LanguageFile::Read(s.Data.Files.at(codeText), nullptr, &strings)) return false;
+			s.Data.FallbackStrings = std::move(strings);
+		}
 		if (!LoadActive(s.Data, codeText)) {
 			FNK_CORE_WARN_TAG("Localization", "SetLanguage('{}') failed: the file could not be loaded.", codeText);
 			return false;

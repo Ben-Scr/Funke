@@ -82,7 +82,7 @@ Checked at 1920x1080 with `orthoSize` 5: a 64x32 texture with PPU 0 and scale 1 
 
 - Back faces are culled; OBJ faces wind counter-clockwise seen from outside. The mesh keeps the file's units and origin: fix wrong units or pivots once in Blender and re-export; per-instance size goes on the `Visual` child's transform.
 - glTF primitives keep their imported PBR materials. Inspector **Extract Editable Materials** writes `.material` + PNG copies under `Assets/ImportedMaterials/<model-guid>/`.
-- A static multi-object glTF: Asset Browser, right-click, **Import Scene as Prefab**. It keeps the hierarchy and makes one mesh asset per distinct mesh, which is the modular layout you want.
+- A static multi-object glTF: Project panel, right-click, **Import Scene as Prefab**. It keeps the hierarchy and makes one mesh asset per distinct mesh, which is the modular layout you want.
 - Coplanar faces z-fight at any camera setting: keep stacked surfaces a few centimetres apart (see `funke-component-cameras` for near/far).
 
 ## SkinnedMeshRenderer

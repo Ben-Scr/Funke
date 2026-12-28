@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 23. Dezember 2026. **30 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 27. Dezember 2026. **72 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -11,32 +11,78 @@ Stand 23. Dezember 2026. **30 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 
 ## Aufgabenübersicht
 
-### K2 · Mittel (10 offen)
+### K1 · Gering (3 offen)
+
+| ID | Thema | Aufgabe |
+| --- | --- | --- |
+| [EDT-066](#task-edt-066) | Game UI und Text | Überflüssige CJK-Warnung im Player und Dezimalkomma im Fehlerlog beseitigen |
+| [QAL-046](#task-qal-046) | CI und Tests | Screenshots aus Inputscripts immer als PNG benennen |
+| [QAL-052](#task-qal-052) | Auslieferung | Splash zeigt in Release-Exporten „Development“ |
+
+### K2 · Mittel (32 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
 | [EDT-045](#task-edt-045) | Scripting | iOS-Exporte ohne C# vom Mono-Runtime befreien |
 | [EDT-065](#task-edt-065) | Game UI und Text | Funke.UI: Schriften mit hohen Großbuchstaben nicht mehr oben abschneiden |
-| [PERF-17](#task-perf-17) | Performance | Physikzugriff auf abgeschaltete `Rigidbody3D` nicht mehr mit vollem Weltabgleich beantworten |
+| [EDT-067](#task-edt-067) | Game UI und Text | Funke.UI: bei einem abgelehnten Widget-Baum Widget und Feld nennen |
+| [EDT-068](#task-edt-068) | Assets und Szenen | Ungültige Werte in project.json melden, statt sie still zu ersetzen |
+| [EDT-069](#task-edt-069) | Scripting | LoadScene aus OnUpdate: sofortiges Entladen des aufrufenden Scripts klären |
+| [EDT-070](#task-edt-070) | Assets und Szenen | Fehlende Modell- und Materialverweise in Szenen melden |
+| [EDT-071](#task-edt-071) | Game UI und Text | Funke.UI: Skalierung einer Pose auf Text und Kinder anwenden |
+| [EDT-072](#task-edt-072) | Scripting | Entity.Create mit Position in 3D-Projekten nicht mehr an den Ursprung setzen |
+| [EDT-073](#task-edt-073) | Scripting | Szenenneustart: Klick-Handler der entladenen Skripte von den UI-Komponenten lösen |
+| [INP-012](#task-inp-012) | Input | Web: unsichtbaren Mauszeiger nicht in jedem Frame neu beim Browser anfordern |
+| [PERF-17](#task-perf-17) | Performance | Physikzugriff auf abgeschaltete Körper im Dist-Player nachmessen |
+| [PERF-18](#task-perf-18) | CLI | Dateisuche bei `funke validate` unter Linux und macOS nachmessen |
+| [PERF-19](#task-perf-19) | Editor | „Add Component“ nach Skript-Reload und bis zur ersten Anzeige prüfen |
+| [PERF-21](#task-perf-21) | Launcher | Blockade beim Löschen großer Projektkopien prüfen |
+| [PERF-22](#task-perf-22) | Audio | Szenenwechsel mit gehaltenen Clips und Texturen nachmessen |
+| [PERF-23](#task-perf-23) | Asset-Registry | Dateizugriffe beim Laden defekter Szenen prüfen |
+| [PERF-41](#task-perf-41) | Performance | Funke.UI: bewegte Pfade ohne neue Textur in jedem Frame zeichnen |
+| [PM-27](#task-pm-27) | Physik | Physikabfragen vor dem ersten festen Schritt einer Szene beantworten |
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 | [QAL-036](#task-qal-036) | Auslieferung | Export aus dem installierten SDK mit nativen Engine-Paketen wie Funke.UI reparieren |
 | [QAL-037](#task-qal-037) | Auslieferung | Export abbrechen, wenn Player und Engine-DLL aus verschiedenen Quellständen stammen |
 | [QAL-038](#task-qal-038) | CI und Tests | Testläufe mit fehlendem oder ungültigem Inputscript sofort mit Fehler beenden |
 | [QAL-039](#task-qal-039) | CI und Tests | Absturzbericht beim Beenden des Players von außen klären |
+| [QAL-040](#task-qal-040) | Auslieferung | Lokale Pfade und Windows-Benutzernamen aus exportierten Spielen entfernen |
+| [QAL-041](#task-qal-041) | Auslieferung | Liegengebliebene Zwischenordner abgebrochener Exporte aufräumen |
+| [QAL-042](#task-qal-042) | Auslieferung | Veraltete Objektdateien nach abgebrochenem oder überlapptem Dist-Build erkennen |
+| [QAL-043](#task-qal-043) | Plattformen | Web: PlayerPrefs beim Verlassen der Seite speichern |
+| [QAL-044](#task-qal-044) | Plattformen | Gleichzeitige Web-Exporte im gemeinsamen Cache gegeneinander absichern |
+| [QAL-045](#task-qal-045) | CI und Tests | Run.ps1: Paketabhängigkeiten auch mit dem privaten Player-Abbild auflösen |
+| [QAL-047](#task-qal-047) | Plattformen | Web: abgelehnte Maussperre und Vollbildanfragen abfangen, Audioausgabe prüfen |
 
-### K3 · Hoch (17 offen)
+### K3 · Hoch (34 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-010](#task-edt-010) | Scripting | Nativen SDK-, Inspector- und Exportablauf auf sauberer Installation abnehmen |
 | [EDT-041](#task-edt-041) | Editor | Drag-and-drop von Assets zu externen Anwendungen auf Linux und macOS ergänzen |
 | [GFX-013](#task-gfx-013) | Beleuchtung 2D | Lichtmasken und selbstleuchtende Ausschlüsse für 2D einführen |
+| [GFX-068](#task-gfx-068) | Rendering 3D | Tiefengenauigkeit in 3D durch umgekehrte Tiefe erhöhen |
 | [INP-007](#task-inp-007) | Input | Stabile Controllerzuordnung und Join-on-Press ergänzen |
 | [INP-009](#task-inp-009) | Input | Visuellen Action-Map-Editor mit Rebindingvorschau bauen |
 | [MEM-003](#task-mem-003) | Architektur und Speicher | Speicherdiagnostik auf Linux und macOS als verifizierten Weg anbieten |
 | [PERF-16](#task-perf-16) | Performance | Regressionsschwellen auf kontrollierter CPU-/GPU-Hardware kalibrieren |
+| [PERF-25](#task-perf-25) | Web · Speicher | Speicherlimit und erneute Downloads im Web-Player prüfen |
+| [PERF-26](#task-perf-26) | Web · Laufzeit | Blockierende Zugriffe bei schon laufenden Downloads prüfen |
+| [PERF-27](#task-perf-27) | Web · Laufzeit | Asynchrones Laden im Browser und lange Einzelarbeiten prüfen |
+| [PERF-28](#task-perf-28) | Web · Rendering | Ersten Einsatz neuer WebGPU-Pipelines auf Aussetzer prüfen |
+| [PERF-29](#task-perf-29) | Android · Start | APK-Update und Zeit bis zum ersten Bild auf Android prüfen |
+| [PERF-30](#task-perf-30) | Android · Rendering | Dichte 2D-Beleuchtung auf dem Pixel 9a wieder interaktiv machen |
+| [PERF-31](#task-perf-31) | macOS · Physik | Hohe Kosten für das gleichzeitige Versetzen vieler 2D-Körper aufklären |
+| [PERF-32](#task-perf-32) | Linux und macOS · Editor | Leerlaufkosten und Reaktionszeit der Dateiüberwachung prüfen |
+| [PERF-33](#task-perf-33) | Editor · Projektfenster | Vorschauaufträge und Eingabelatenz nach Assetänderungen prüfen |
+| [PERF-34](#task-perf-34) | Launcher · Tooling | Prüfaufwand vor Play bei unverändertem C#-Projekt messen |
+| [PERF-35](#task-perf-35) | Editor und CLI · Export | Zwischenkopien beim Erstellen großer Asset-Bundles reduzieren |
+| [PERF-36](#task-perf-36) | Video · Laufzeit | CPU-Konvertierung und Texturübertragung pro Videobild messen |
+| [PERF-37](#task-perf-37) | C# und Bolt | `AssetManager.FindAll` in den Skriptlaufzeiten nachmessen |
+| [PERF-38](#task-perf-38) | Player · Start | Blockierende Initialisierung der Startszene aufschlüsseln |
+| [PERF-39](#task-perf-39) | Game UI | Trefferprüfung bei großen interaktiven Oberflächen im Frame messen |
 | [PM-24](#task-pm-24) | Physik | Physikmodulvarianten auf Geräten und im Release-SDK abnehmen |
 | [QAL-008](#task-qal-008) | Plattformen | Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen |
 | [QAL-009](#task-qal-009) | Auslieferung | Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen |
@@ -47,6 +93,7 @@ Stand 23. Dezember 2026. **30 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [QAL-021](#task-qal-021) | Plattformen | Mono-Interpretergrenzen mit Messungen und Kompatibilitätstests quantifizieren |
 | [QAL-028](#task-qal-028) | Pakete | Paketupdate-Rollback und verbleibende Plattformpfade abnehmen |
 | [QAL-029](#task-qal-029) | Pakete | Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären |
+| [QAL-051](#task-qal-051) | Plattformen | Web: Bildvergleich für 2D, 3D und Nachbearbeitung über Browser hinweg aufbauen |
 
 ### K4 · Sehr hoch (3 offen)
 
@@ -55,6 +102,22 @@ Stand 23. Dezember 2026. **30 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [GFX-018](#task-gfx-018) | Rendering 3D | FBX-Import über klar begrenzten, lizenzierten Importpfad ergänzen |
 | [NET-012](#task-net-012) | Networking | NAT-Punchthrough mit definiertem Fallback prüfen und integrieren |
 | [QAL-015](#task-qal-015) | Plattformen | Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen |
+
+## Engine-Prüfung vom 27. Dezember 2026
+
+Die [Prüfmatrix der Engine](Documentation/Engine-Core/Audit-Coverage.md) zeigt je Bereich die untersuchten Fehlerfälle, ausgeführte Tests und ausstehende Prüfungen. Vor dem nächsten Durchgang mit `python scripts/dev/audit_engine.py --check` ermitteln, welche Bereiche sich seit der Prüfung geändert haben.
+
+## Performanceprüfung vom 26. Dezember 2026
+
+[Vorher-Nachher-Messungen und Rohwerte](Documentation/Engine-Core/Loading-and-Tools-Measurements-2026-12.md) für Physik, Asset-Registry, CLI, Editor, Funke.UI und Web. Die offenen Aufträge benennen die verbleibenden Zielgeräte und Prüfungen.
+
+**Zuerst prüfen** – Auf dem Pixel 9a überschreitet dichte Beleuchtung das Framebudget deutlich ([PERF-30](#task-perf-30)). Auf dem M5 Pro fällt der 2D-Abgleich bei vielen gleichzeitig versetzten Körpern auf ([PERF-31](#task-perf-31)). Auf Web sind Speicherbindung nach Levelwechseln ([PERF-25](#task-perf-25)) und Blockaden beim Nachladen ([PERF-26](#task-perf-26), [PERF-27](#task-perf-27)) getrennt zu prüfen. Für große Projekte liegt eine reproduzierbare CLI-Messung vor ([PERF-18](#task-perf-18)).
+
+**Umfang und Belege** – Quelltextsuche über 2.124 Dateien der Engine, Player, Editoren, Launcher, CLI, Skriptlaufzeiten, Pakete, Plattformen und Build-Werkzeuge bei `2c4890e8` mit lokalen Änderungen. Die Web-Tickets berücksichtigen den noch nicht eingecheckten Loader. „Codebefund“ bezeichnet einen nachvollziehbaren Arbeitsablauf mit offener Messung. P1 priorisiert die Prüfung, auch wenn die Kosten auf dem Zielgerät noch unbekannt sind.
+
+**Lokale CPU-Proben** – Windows x64, Ryzen 9 7900X, Release `3323b421b45d.dev.engine.dirty.7038219cf9b9`. [Messprogramm](../scripts/benchmarks/performance/README.md) mit `--samples 30 --warmups 5 --repeats 3`, einmal die 121 Standardfälle und separat die 20 Fälle mit `--extended --case-prefix extra-`. Angegeben ist der Median der drei Durchgangsmediane. Die Prüfsummen von Testprogramm und Engine-DLL waren vor und nach jedem Lauf identisch. Ohne Build-Manifest sind die Werte Orientierung für isolierte Aufrufe und keine CI-Referenz für den aktuellen Checkout. Für die CLI wurde wegen einer Header-Warnung im Release-Verzeichnis ein zusammenpassendes Dist-Paar verwendet.
+
+**Abnahme für PERF-18 bis PERF-39** – Den Engpass am vollständigen Ablauf bestätigen, bevor Code geändert wird. Pro Ziel Build, Gerät, Datenmenge und Einstellungen festhalten, kalt und warm getrennt messen. Mindestens drei Läufe je Variante mit Rohwerten und Streuung dokumentieren. Eine Änderung am selben Fall abwechselnd gegen die Ausgangsversion prüfen. Bei unauffälligen Kosten den Auftrag mit Messbeleg schließen. Für fehlende Zielgeräte bleibt die Messung offen.
 
 ## Arbeitsregeln
 
@@ -78,9 +141,83 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 
 - **EDT-058:** Ein Editor, der beim Engine-Rebuild schon läuft, lädt neu gebaute Paket-DLLs erst nach einem Neustart.
-- **GFX-009:** Erreicht jedes 2D-Licht jeden Occluder, braucht das Pixel 9a für 32 × 64 `dense` rund 360 ms und für 8 × 64 rund 90 ms pro Frame. Das braucht eine andere Maßnahme, etwa Beleuchtung in reduzierter Auflösung. iOS und Web sind ungeprüft.
 - **GFX-055:** Nicht gemessen ist, dass eine Szene ohne solches Material keine zusätzliche Kopie und keine Mehrkosten zeigt.
 - **GFX-066:** Die Kosten von `hdrSceneColor` auf Android sind nicht gemessen.
+
+## Aufträge mit Komplexität K1
+
+<a id="task-edt-066"></a>
+
+### EDT-066 – Überflüssige CJK-Warnung im Player und Dezimalkomma im Fehlerlog beseitigen
+
+**Komplexität:** K1 · **Status:** offen · **Priorität:** P3 · **Art:** Fehler · **Belegstatus:** bestätigt (Log und Code)
+
+**Herkunft:** Beim Bau des Spiels Fuseline gefunden (23. bis 25.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` geprüft.
+
+**Ausgangslage:**
+
+- Fehlt die CJK-Schrift, meldet der Player bei jedem Start `[warning] [Localization] CJK font not installed`, im Web immer. Das Spiel enthält keine CJK-Texte. Die Meldung stammt aus der ImGui-Schrift für Entwicklerwerkzeuge und rät zu einer Sprachauswahl, die es im Spiel nicht gibt.
+- Zusammengefasste Script-Fehler schreiben die Zeit in der Sprache des Systems (`in the last 11,8s`). Auswertungen, die einen Punkt erwarten, lesen das falsch.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Gui/ImGuiFonts.hpp`, aufgerufen in `Funke:Funke-Runtime/src/RuntimeImGuiHost.cpp`
+- `Funke:Funke-ScriptCore/Source/Funke/Interop/ScriptExceptionLog.cs` (`FormatSummary`)
+
+**Abnahme:**
+
+- [ ] Ein Spiel ohne CJK-Text startet unter Windows und im Web ohne diese Warnung. Wird eine CJK-Sprache gewählt, bleibt der Hinweis erhalten.
+- [ ] Die Zeitangabe hat unabhängig von der Systemsprache einen Punkt. Weitere Zahlen in Logtexten von ScriptCore sind mitgeprüft.
+
+<a id="task-qal-052"></a>
+
+### QAL-052 – Splash zeigt in Release-Exporten „Development“
+
+**Komplexität:** K1 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler · **Belegstatus:** bestätigt (Web), aus dem Code abgeleitet (Desktop)
+
+**Herkunft:** Beim Veröffentlichen von Sunburn Keys gefunden (28.12.2026).
+
+**Ausgangslage:** Ein Web-Export mit `funke build --release` zeigt beim Start „Funke 2026.1.0-beta.1 · Web · Development“. `SplashAssetResolve::DefaultSubtitleLine` wählt den Text über die Defines `FUNKE_BUILD_RELEASE` und `FUNKE_BUILD_DEVELOPMENT`. Beide gehören zu den Spielskripten; die Engine selbst wird im Web mit `FNK_DIST` übersetzt. Beide Zweige ohne Treffer liefern „Development“. `RuntimeApplication::GetConfiguration` macht es für den Fenstertitel richtig und liest `ActiveBuildProfile` aus dem Projekt.
+
+**Umgehung im Spiel:** `splashScreen.customText` in `project.json` setzen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Project/SplashAssetResolve.cpp`, `Funke:Funke-Runtime/src/RuntimeSplashLayer.cpp`, `Funke:Funke-UIEditor/src/SplashPreview.hpp`
+
+**Anweisungen:**
+
+1. Profil aus dem geladenen Projekt lesen, so wie beim Fenstertitel.
+2. Entscheiden, ob ein Release Engine-Version und Profil überhaupt zeigen soll. Für ausgelieferte Spiele genügt das Logo.
+
+**Abnahme:**
+
+- [ ] Release-Exporte für Windows und Web zeigen nicht „Development“, Development-Exporte weiterhin schon.
+
+<a id="task-qal-046"></a>
+
+### QAL-046 – Screenshots aus Inputscripts immer als PNG benennen
+
+**Komplexität:** K1 · **Status:** offen · **Priorität:** P3 · **Art:** Fehler · **Belegstatus:** bestätigt (Lauf)
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** Der Schritt `"screenshot": "ui.v1"` schreibt eine Datei `ui.v1` ohne Endung. Bildbetrachter und Werkzeuge erkennen sie nicht als PNG. Namen ohne Punkt sind nicht betroffen.
+
+**Umgehung im Spiel:** Keine Punkte in Screenshotnamen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/DevTools/RunAutomation.cpp`
+- `Funke:Github-Docs/Documentation/Editor/Testing.md`
+
+**Anweisungen:**
+
+1. `.png` anhängen, wenn der Name nicht bereits darauf endet.
+
+**Abnahme:**
+
+- [ ] `ui.v1` ergibt `ui.v1.png`, `ui.png` bleibt `ui.png`.
 
 ## Aufträge mit Komplexität K2
 
@@ -150,30 +287,382 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 - [ ] Press Start 2P ist in einer Box von 1,0 × Schriftgröße vollständig sichtbar.
 - [ ] Bildvergleich: Editor und Launcher bleiben mit der Standardschrift pixelgleich.
 
-<a id="task-perf-17"></a>
+<a id="task-edt-067"></a>
 
-### PERF-17 – Physikzugriff auf abgeschaltete Rigidbody3D nicht mehr mit vollem Weltabgleich beantworten
+### EDT-067 – Funke.UI: bei einem abgelehnten Widget-Baum Widget und Feld nennen
 
-**Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** bestätigt (Messung und Code)
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** bestätigt
 
-**Befund (25.12.2026, Dist-Player):** Liest oder setzt ein Script einen Laufzeitwert wie `LinearVelocity` an einem `Rigidbody3D`, dessen Entity abgeschaltet ist, gibt es keinen Körper. `PhysicsWorld3D::EnsureBody` ruft dann `Impl::Sync(scene, 0.0f)` für die ganze Welt auf, findet danach wieder keinen Körper und liefert 0. Das wiederholt sich bei jedem Zugriff, ohne Warnung. Bei elf geladenen Szenenteilen und einigen Dutzend abgeschalteten Autos lagen 66 % der Samples des Hauptthreads in diesem Weg.
+**Herkunft:** Beim Bau des Spiels Fuseline gefunden (23. bis 25.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` geprüft.
 
-| Fall | vorher | Script fragt abgeschaltete Autos nicht mehr |
-| --- | --- | --- |
-| Flug über die Stadt | 14,1 ms im Mittel, p99 17,8 ms | 6,95 ms (Bildwiederholrate), p99 8,9 ms |
-| Polizeieinsatz mit fünf Sternen | 10,0 bis 10,7 ms | 6,96 ms |
+**Ausgangslage:** Liegt ein einziger Wert außerhalb der erlaubten Grenzen, lehnt `Document::Submit` den ganzen Baum ab. C# wirft dann `ArgumentException: Invalid widget, parent, key, or value.` Die Meldung nennt weder Ansicht noch Widget, Feld oder Wert. Weil der Fehler in `OnUpdate` entsteht, fällt auch der Rest dieses Script-Updates aus, und das in jedem Frame.
 
-**Aufgabe und Abnahme:**
+**Beleg:** In Fuseline trat der Fehler in einer echten Runde auf und ließ sich 25-mal nachstellen. Auslöser war eine Markierung für einen Gegner fast genau neben der Kamera: `Camera3D.WorldToScreenPoint` liefert dort `true` und Koordinaten über 10.000.000, weil die Tiefe zwar positiv, aber fast null ist. Die Suche war nur mit Zusatzausgaben möglich. Dieselbe Meldung stand auch in Läufen von Battle Cars und MarbleSky; die Auslöser dort sind nicht geklärt.
 
-- [ ] Ohne Abgleich antworten, wenn die Entity in der Hierarchie abgeschaltet ist. Sonst höchstens einmal abgleichen, solange sich an der Szene nichts geändert hat.
-- [ ] Setzen und Kräfte an abgeschalteten Körpern: Verhalten festlegen und dokumentieren (heute gehen sie stumm verloren), im Development-Build einmal je Entity warnen.
-- [ ] Test: 1.000 Zugriffe auf einen abgeschalteten Körper lösen keinen Abgleich aus (`PhysicsSyncStats3D`); ein im selben Frame erzeugter oder eingeschalteter Körper liefert weiterhin sofort seine Werte.
-- [ ] Den gleichen Weg bei 2D-Körpern und `CharacterController3D` prüfen.
+**Weiterer Auslöser:** `Canvas.Animate` für ein Widget, das noch nicht mit `Submit` übergeben wurde, wirft dieselbe Meldung (am 26.12.2026 nachgestellt). Auch dieser Fall braucht einen eigenen Text.
+
+**Umgehung im Spiel:** Punkte näher als 0,3 m und außerhalb des Bildes werden nicht gezeichnet (`MarksView.cs`).
 
 **Dateien und Einstiegspunkte:**
 
-- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp` (`EnsureBody`)
-- `Funke:Funke-Engine/src/Scripting/ScriptBindingsPhysics3D.cpp` (`ResolveBody`)
+- `Funke:packages/Funke.UI/src/Document.cpp` (`Valid`, `Document::Submit`)
+- `Funke:packages/Funke.UI/src/Bridge.cpp` (`Funke_UI_Submit`)
+- `Funke:packages/Funke.UI.CSharp/Source/Package.cs` (`Require`)
+- `Funke:Funke-ScriptCore/Source/Funke/Scene/Components3D.cs` (`WorldToScreenPoint`)
+
+**Anweisungen:**
+
+1. Bei Ablehnung Index, Key, Feldname und Wert des ersten ungültigen Widgets merken und in die Ausnahme aufnehmen, möglichst mit dem Namen der Ansicht. Der Normalfall darf nicht langsamer werden.
+2. Ungültiges Elternteil, doppelten Key und ungültigen Wert als verschiedene Ursachen melden.
+3. In der Beschreibung von `WorldToScreenPoint` darauf hinweisen, dass Punkte nahe der Kameraebene beliebig große Werte liefern, und auf `TryWorldToScreenPoint` mit `ScreenPointStatus.Visible` verweisen.
+
+**Abnahme:**
+
+- [ ] Je ein Test für einen zu großen Wert, NaN und ein fehlendes Elternteil prüft, dass die Meldung Widget und Feld beziehungsweise die Ursache nennt.
+- [ ] Der zuletzt gültige Baum bleibt bei einer Ablehnung unverändert.
+
+<a id="task-edt-068"></a>
+
+### EDT-068 – Ungültige Werte in project.json melden, statt sie still zu ersetzen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler · **Belegstatus:** bestätigt
+
+**Herkunft:** Beim Bau des Spiels Fuseline gefunden (23. bis 25.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` geprüft.
+
+**Ausgangslage:** Die Projektdatei von Fuseline enthielt `"volumetricFog": "Medium"`. Diese Stufe gibt es nicht, nur Off, Low und High. Die Engine nimmt dafür ohne Hinweis `High`, also die teuerste Stufe, und `funke validate` meldet 0 Fehler und 0 Warnungen. Beim nächsten Speichern steht `High` in der Datei. Die Umwandlungen für Partikel, Schatten, Umgebungsverdeckung, Spiegelungen, weiche Schatten und Vollbildmodus verhalten sich genauso.
+
+**Zusätzlich:** `funke package add` schreibt die ganze Datei neu. An einer Kopie nachgestellt mit `funke package add Funke.Physics2D`: andere Reihenfolge der Schlüssel, `collisionMasks` von 7 auf 64 Einträge ergänzt und Zahlen wie `1.4` als `1.399999976158142` geschrieben. Inhaltlich ändert das nichts, macht aber jeden Vergleich in Git unlesbar.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Project/FunkeProjectSerialization.cpp` (`...FromString`)
+- `Funke:Funke-Engine/src/Project/FunkeProject.cpp` (`FullscreenModeFromString`)
+- `Funke:Funke-Engine/src/Serialization/Json.cpp` (Ausgabe von Zahlen)
+
+**Anweisungen:**
+
+1. Unbekannte Werte beim Laden einmal mit Schlüssel, Wert und erlaubten Werten melden und in `funke validate` als Fehler oder Warnung ausgeben.
+2. Werte vom Typ `float` in der kürzesten Form schreiben, die beim Lesen denselben `float` ergibt. Szenen und Prefabs auf dasselbe Verhalten prüfen.
+3. Vorhandene Schlüssel beim Speichern an ihrer Stelle lassen und neue anhängen.
+
+**Abnahme:**
+
+- [ ] `funke validate` meldet `"volumetricFog": "Medium"` mit Schlüssel und erlaubten Werten.
+- [ ] `funke package add` ändert in einer Projektdatei mit `1.4` und eigener Reihenfolge nur die Module oder Pakete und fehlende Standardwerte.
+
+<a id="task-edt-069"></a>
+
+### EDT-069 – LoadScene aus OnUpdate: sofortiges Entladen des aufrufenden Scripts klären
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** Verhalten bestätigt, Sollverhalten offen
+
+**Herkunft:** Beim Bau des Spiels Fuseline gefunden (23. bis 25.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` geprüft.
+
+**Ausgangslage:** Aus `OnFixedUpdate` und Physik-Callbacks wird ein Szenenwechsel bis zum Ende des Schritts aufgeschoben (`Scenes.md`). Aus `OnUpdate` läuft `SceneManager.LoadScene` sofort: Die alte Szene samt aufrufendem Script wird zerstört, `OnDestroy` läuft, danach geht der Code hinter dem Aufruf weiter. In Fuseline führte das an zwei Stellen zu `ObjectDisposedException: WidgetCanvas` in `OnUpdate`. Die Dokumentation beschreibt nur den Fall aus dem festen Schritt.
+
+**Umgehung im Spiel:** Der Aufruf, der die Szene wechseln kann, steht als letzter in `OnUpdate`. In automatischen Läufen ohne Ladebildschirm tritt die Ausnahme noch einmal je Matchstart auf, ohne sichtbare Folge. Im normalen Spiel mit `LoadSceneAsync` wurde sie nicht beobachtet.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Scripting/ScriptBindingsScene.cpp`
+- `Funke:Github-Docs/Documentation/Engine-Core/Scenes.md` (Abschnitt „From a fixed step“)
+- `Funke:Skills/funke/scripting/` (Skill `funke-script-scenes`)
+
+**Anweisungen:**
+
+1. Entscheiden, ob einzelne Szenenwechsel aus allen Script-Callbacks bis zum Ende der Script-Updates warten sollen. Code, der den Rückgabewert oder die neue Szene direkt danach nutzt, muss dabei berücksichtigt werden.
+2. Bleibt es beim sofortigen Wechsel, das in Dokumentation, API-Beschreibung und Skill nennen.
+
+**Abnahme:**
+
+- [ ] Ein Test ruft `LoadScene` aus `OnUpdate` auf, greift danach auf eine Komponente des Scripts zu und belegt das festgelegte Verhalten.
+- [ ] Dokumentation und Skill beschreiben `OnUpdate` und den festen Schritt.
+
+<a id="task-edt-070"></a>
+
+### EDT-070 – Fehlende Modell- und Materialverweise in Szenen melden
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** bestätigt (Lauf und Code)
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** Ein `MeshRenderer`, dessen `customMesh` und `material` auf nicht vorhandene GUIDs zeigen, zeichnet nichts. `funke validate` meldet dafür 0 Fehler und 0 Warnungen, und auch das Log des Players bleibt leer. In Battle Cars waren so mehrmals ganze Fahrzeugteile unsichtbar, nachdem neue `.glb`-Dateien von einem anderen Prozess eine zufällige GUID bekommen hatten.
+
+**Ursache:** `CheckReferences` prüft nur Schlüssel, die auf `Asset` enden, und `PrefabGUID`. `customMesh`, `material` und andere Verweise mit eigenem Namen, etwa `skyboxMaterial`, `texture` und `particleMesh`, fallen durch.
+
+**Umgehung im Spiel:** Der Generator vergleicht die `.meta`-Dateien selbst mit den erwarteten GUIDs.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-CLI/src/Commands/AssetCommands.cpp` (`CheckReferences`, `KnownGuid`)
+- `Funke:Funke-Engine/src/Graphics/` (Auflösung von Mesh und Material zur Laufzeit)
+
+**Anweisungen:**
+
+1. Verweisfelder aus der Komponentenbeschreibung ableiten statt aus der Endung des Schlüssels. Eingebaute Assets und Prefab-Overrides mitprüfen.
+2. Im Player und Editor je fehlender GUID einmal warnen, mit Entity und Feld. Dabei keine wiederholte Neuindizierung auslösen, siehe [PERF-23](#task-perf-23).
+
+**Abnahme:**
+
+- [ ] `funke validate` meldet jedes fehlende Verweisfeld mit Datei, Entity und Feldname.
+- [ ] Der Player schreibt genau eine Warnung je fehlender GUID.
+- [ ] Bestehende Beispielprojekte erzeugen keine falschen Meldungen.
+
+<a id="task-edt-071"></a>
+
+### EDT-071 – Funke.UI: Skalierung einer Pose auf Text und Kinder anwenden
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler · **Belegstatus:** bestätigt (Bild und Code)
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** `Canvas.Animate` mit `Scale = 2` verdoppelt nur den Kasten des Widgets. Die Schrift darin und alle Kinder behalten ihre Größe. Rotation und Deckkraft gelten dagegen auch für die Kinder. Einblendungen, bei denen eine Karte samt Inhalt wächst, sind so nicht möglich.
+
+**Ursache:** `Document.cpp` multipliziert `n.Bounds` mit `pose.Scale`. Die Schriftgröße (`n.Size`) und die Anordnung der Kinder übernehmen den Faktor nicht.
+
+**Umgehung im Spiel:** Größe, Schriftgröße und Lage werden in jedem Frame einzeln berechnet.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:packages/Funke.UI/src/Document.cpp` (Anwendung von `n.Transform`)
+- `Funke:packages/Funke.UI.CSharp/Source/Package.cs` (`WidgetPose`)
+
+**Anweisungen:**
+
+1. Festlegen, ob `Scale` den ganzen Teilbaum skaliert oder ein eigener Kanal dafür nötig ist. Editor und fertige Bedienelemente nutzen `Scale` bereits, etwa `CircularSlider`.
+2. Klickflächen, Clipping, Eckradien, Umrisse und Filter im selben Maß skalieren.
+3. Bis zur Lösung in der Beschreibung von `WidgetPose` angeben, dass nur der Kasten skaliert.
+
+**Abnahme:**
+
+- [ ] Eine Karte mit Text und Kindern wächst als Ganzes, und Klicks treffen die sichtbare Fläche.
+- [ ] Bildvergleich: Editor, Launcher und vorhandene Bedienelemente bleiben unverändert.
+
+<a id="task-edt-072"></a>
+
+### EDT-072 – Entity.Create mit Position in 3D-Projekten nicht mehr an den Ursprung setzen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P3 · **Art:** Fehler · **Belegstatus:** bestätigt (Lauf und Code)
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** `Entity.Create(name, position)` nimmt einen `Vector3` an, legt aber immer ein `Transform2D` an. Ohne das Modul `Funke.2D` entsteht eine Entity mit `Transform3D` im Ursprung, die Position geht verloren. Das Log nennt nur eine nicht näher bezeichnete Funke.2D-API, nicht `Entity.Create`. Ist `Funke.2D` aktiv, setzt der Aufruf laut Code ohne Meldung eine 2D-Entity in die 3D-Szene. Die Beschreibung verweist auf `Create3D`, die Signatur legt das Gegenteil nahe.
+
+**Umgehung im Spiel:** Überall `Entity.Create3D` verwenden.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-ScriptCore/Source/Funke/Scene/Entity.cs` (Überladungen von `Create` mit Position)
+- `Funke:Funke-ScriptCore.Analyzers`
+
+**Anweisungen:**
+
+1. Die Überladungen mit `Vector3` als veraltet markieren und auf `Create2D` und `Create3D` verweisen, oder per Analyzer warnen.
+2. Die Fehlermeldung für fehlende Module um den aufgerufenen Namen ergänzen.
+
+**Abnahme:**
+
+- [ ] Ein Aufruf in einem 3D-Projekt ergibt eine Warnung beim Kompilieren.
+- [ ] Bestehende 2D-Projekte kompilieren weiter.
+
+<a id="task-edt-073"></a>
+
+### EDT-073 – Szenenneustart: Klick-Handler der entladenen Skripte von den UI-Komponenten lösen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler · **Belegstatus:** bestätigt (Lauf und Code)
+
+**Herkunft:** Beim Spiel Sandbox (Projekt LooseMatter) am 28.12.2026 gefunden, Stand `3150c87d` mit lokalen Änderungen.
+
+**Ausgangslage:** Lädt sich die laufende Szene selbst neu (`SceneManager.LoadScene` mit dem eigenen Namen), behalten `Button`, `Interactable` und die übrigen C#-Wrapper ihre Ereignisabonnenten. Beim nächsten Klick laufen zuerst die Handler der entladenen Skripte. Greift einer davon auf eine Komponente zu, bricht der Klick mit `UIEventDispatcher.Tick failed: … is no longer attached to a live entity` ab, und die Handler der neuen Szene werden nicht aufgerufen. Der Button wirkt tot. Mit einem Wechsel über eine andere Szene tritt der Fehler nicht auf.
+
+**Ursache laut Code:** Beim Neustart tragen alte und neue Kopie dieselben UUIDs. `NotifyScriptsEntityDestroyed` entwertet deshalb den Wrapper der alten Entity nicht (`IsPersistentIdLiveInOtherScene`), und die neuen Skripte abonnieren dasselbe Wrapper-Objekt zusätzlich.
+
+**Umgehung im Spiel:** Über eine andere Szene laden oder die Ereignisse in `OnDestroy` abmelden.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Scene/SceneEntityDestruction.cpp` (`IsPersistentIdLiveInOtherScene`)
+- `Funke:Funke-Engine/src/Scene/SceneManagerLoad.cpp` (`UnloadAllScenesInternal`, danach `AwakeDeferredScripts`)
+- `Funke:Funke-ScriptCore/Source/Funke/Scene/Entity.cs` (`s_ManagedComponentStore`)
+
+**Anweisungen:**
+
+1. Zwischen dem Entladen der alten Kopie und `AwakeDeferredScripts` die Wrapper der neu geladenen UUIDs entwerten oder ihre Abonnenten entfernen. Bereits an die neue Szene vergebene Wrapper dürfen dabei nicht ungültig werden.
+2. Prüfen, ob ein fehlschlagender Handler die übrigen Handler und Widgets desselben Frames weiter blockieren soll.
+
+**Abnahme:**
+
+- [ ] Ein Test lädt eine Szene mit einem Button über ihren eigenen Namen neu: Ein Klick ruft genau einmal den Handler des neuen Skripts auf, im Log steht kein Fehler.
+- [ ] Der Neustart ruft weiterhin `OnAwake` aller Skripte vor dem ersten `OnStart` auf.
+
+<a id="task-inp-012"></a>
+
+### INP-012 – Web: unsichtbaren Mauszeiger nicht in jedem Frame neu beim Browser anfordern
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P3 · **Art:** Fehler · **Belegstatus:** Verhalten bestätigt, Ursache vermutet
+
+**Herkunft:** Beim Bau des Spiels Fuseline gefunden (23. bis 25.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` geprüft.
+
+**Ausgangslage:** Setzt ein Spiel `Cursor.Visible` oder `Cursor.Mode` in jedem Frame auf denselben Wert, ruft die Web-Version jedes Mal `requestPointerLock` auf, solange der Browser die Sperre nicht gewährt. In den Messungen von Fuseline (Chrome ohne Fenster, auf ein Viertel gedrosselte CPU) kostete das 2,3 bis 3,7 % der Rechenzeit und füllte die Konsole mit Fehlern. Auf Touch-Geräten ergibt die Anforderung keinen Sinn.
+
+**Vermutete Ursache:** `Window::SetCursorMode` prüft nicht, ob sich etwas geändert hat. SDL nimmt sein Merkmal für den relativen Modus zurück, wenn der Browser ablehnt, und versucht es deshalb beim nächsten Aufruf wieder.
+
+**Umgehung im Spiel:** Bei Touch-Bedienung bleibt der Zeiger sichtbar.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Core/Window.cpp` (`SetCursorMode`, `ApplyCursorMode`)
+- `Funke:External/SDL/src/video/emscripten/SDL_emscriptenmouse.c` (`Emscripten_SetRelativeMouseMode`)
+
+**Abnahme:**
+
+- [ ] Hundert Aufrufe mit demselben Wert lösen höchstens eine Anforderung aus.
+- [ ] Nach einem Klick wird die Sperre erteilt, auch wenn die erste Anforderung vor dem Klick abgelehnt wurde oder Escape sie aufgehoben hat.
+- [ ] Ohne Maus fordert ein Touch-Gerät keine Sperre an.
+
+<a id="task-perf-17"></a>
+
+### PERF-17 – Physikzugriff auf abgeschaltete Körper im Dist-Player nachmessen
+
+**Komplexität:** K2 · **Status:** teilweise erledigt · **Priorität:** P1 · **Art:** Fehler
+
+[Messung und Verhalten](Documentation/Engine-Core/Loading-and-Tools-Measurements-2026-12.md#disabled-3d-bodies) · Windows Release, 1.024 aktive Körper, regulärer Abgleich und 32 Zugriffe auf abgeschaltete Körper **1,2523 → 0,0377 ms**. Die zusätzliche Prüfung kostet bei 100.000 aktiven Einzelabfragen 0,182 ms. Bei 32 aktiven Abfragen samt Abgleich lag der Unterschied in der Streuung.
+
+`EnsureBody` und die Skriptbindungen überspringen abgeschaltete Besitzer sofort. Schreibzugriffe verfallen, Entwicklungsbuilds warnen einmal pro Entity. Tests decken 1.000 Wiederholungen, Eltern, neue und erneut aktivierte Körper sowie Stapelzugriffe ab. 2D-Körper und `CharacterController3D` verwenden keinen solchen Weltabgleich.
+
+- [ ] Dieselben Skripte mit beiden Dist-Playern vergleichen. Flug über die Stadt und Polizeieinsatz mit fünf Sternen bei elf geladenen Szenenteilen erneut aufzeichnen, inklusive p99 und Hauptthreadprofil. Die Messung vom 25.12. mit geändertem Spielskript (Flug 14,1 → 6,95 ms, p99 17,8 → 8,9 ms) ist kein Nachweis für die Engine-Änderung.
+
+[Jolt-Kapazitätsgrenze unter Windows](Documentation/Engine-Core/Physics-and-Asset-Queries-2026-12.md#jolt-capacity) · Bei 65.536 belegten Plätzen und 4.096 wartenden Körpern sank der reguläre Abgleich mit Release-Logging von **35,257 auf 0,090 ms**. Ein Test prüft 1.000 Zugriffe, die Freigabe eines Platzes durch eine andere Szene und die erneute Erzeugung beim nächsten Abgleich.
+
+<a id="task-perf-18"></a>
+
+### PERF-18 – Dateisuche bei `funke validate` unter Linux und macOS nachmessen
+
+**Komplexität:** K2 · **Priorität:** P1 · **Status:** teilweise erledigt
+
+[Windows Release und Testdaten](Documentation/Engine-Core/Loading-and-Tools-Measurements-2026-12.md#cli-validation) · Der Validator verwendet für fünf Prüfungen eine gemeinsame sortierte Dateiliste. Shaderdiagnostik läuft parallel. Bei 5.000 zusätzlichen Assets sank die gesamte Prozesszeit von **972,42 auf 607,91 ms**, bei 500 von **200,28 auf 171,75 ms**. Ohne Zusatzdateien kein belastbarer Unterschied. Die CLI-Tests prüfen unter anderem Reihenfolge, fehlende und verwaiste Metas, Schreibschutz, JSON und `--strict`.
+
+- [ ] Unter Linux und macOS mit denselben Projekten wiederholen. Kaltstart, Sortierung und Lesen der Metadaten getrennt aufschlüsseln. Bei defekten Shadern und gemischter Groß-/Kleinschreibung Ausgabe und Exitcode mit der Ausgangsversion vergleichen.
+
+<a id="task-perf-19"></a>
+
+### PERF-19 – „Add Component“ nach Skript-Reload und bis zur ersten Anzeige prüfen
+
+**Komplexität:** K2 · **Priorität:** P2 · **Status:** teilweise erledigt · Desktop
+
+[Windows Release, 20.000 Dateien](Documentation/Engine-Core/Sliced-Loading-and-Tools-2026-12.md#add-component) · Zehnmalige Vorbereitung der Menüzeilen bei 100 C#-Dateien **244,01 → 47,87 ms**, bei 2.000 **1.403,57 → 159,15 ms**. Die Dateizugriffe auf C#-Quellen sanken von 20.000 auf 2.000. Die Dateiüberwachung erkannte neue, umbenannte und gelöschte Klassen vor der Kompilierung.
+
+- [ ] Zeit vom Klick bis zur ersten bedienbaren Zeile messen. Bei 2.000 Skripten benötigt bereits die erste Vorbereitung noch 152 ms. Neue, umbenannte und gelöschte Klassen nach echtem C#-Reload prüfen, einschließlich der Zuordnung zur Quelldatei.
+
+<a id="task-perf-21"></a>
+
+### PERF-21 – Blockade beim Löschen großer Projektkopien prüfen
+
+**Komplexität:** K2 · **Priorität:** P2 · **Status:** offen · **Beleg:** Codebefund · beide Desktop-Launcher
+
+`Funke-UILauncher/src/Dialogs.cpp` und `Funke-Launcher/src/Systems/LauncherLayerProjectDialogs.cpp` rufen nach der letzten Bestätigung `DeleteProjectFromDisk` direkt auf. `LauncherLayerProjectTasks.cpp` führt `remove_all` vor der Rückkehr zur Oberfläche aus.
+
+- [ ] Nur eigens erzeugte Wegwerfprojekte mit 1.000 / 50.000 Dateien verwenden. Längste Eingabepause und Gesamtdauer messen, auch mit gesperrter Datei. Bei Verlagerung auf einen Worker beide Bestätigungen, Pfadprüfung, Fehleranzeige und Registerpflege erhalten. Gleichzeitiges Öffnen oder erneutes Löschen desselben Projekts ausschließen.
+
+<a id="task-perf-22"></a>
+
+### PERF-22 – Szenenwechsel mit gehaltenen Clips und Texturen nachmessen
+
+**Komplexität:** K2 · **Priorität:** P2 · **Status:** teilweise erledigt · **Beleg:** [Windows Release mit Miniaudio und D3D12](Documentation/Engine-Core/Platform-Loading-Measurements-2026-12.md#scene-cleanup)
+
+Die Sammelfreigabe durchsucht Pfadaliase und Sound-Slots einmal. Ohne explizit gehaltene Assets entfällt die GUID-Suche für die Freigabe. Bei 100 / 1.000 / 5.000 Clips mit je zwei Pfaden sank der Median von 7,97 / 80,19 / 478,06 auf 0,165 / 1,54 / 8,60 ms. Bei 500 Texturen sank er von 20,24 auf 0,53 ms. Mit einer gehaltenen Textur blieben es rund 20 ms.
+
+- [ ] Bei echten Szenenwechseln den längsten Frame und die GUID-Suchen mit einzelnen gehaltenen Assets messen. Den Aufwand bei der Freigabe anderer Assets senken. Aliase, ausgetauschte Dateien, aktive Stimmen, wartende Anfragen und mehrfaches Halten absichern.
+
+<a id="task-perf-23"></a>
+
+### PERF-23 – Dateizugriffe beim Laden defekter Szenen prüfen
+
+**Komplexität:** K2 · **Priorität:** P1 · **Status:** teilweise erledigt
+
+[Windows Release, 10.000 Assets](Documentation/Engine-Core/Loading-and-Tools-Measurements-2026-12.md#missing-asset-references) · Für 100 unterschiedliche fehlende IDs innerhalb eines `PrefabReadScope` **100 → 1 Neuindizierung**, **5.301,74 → 54,58 ms**. Eine einzelne neue ID benötigte 51,87 → 53,96 ms. Verschachtelte Lesevorgänge teilen den Scan. Außerhalb des Lesevorgangs bleibt die Nachsuche erhalten. Tests prüfen explizite Änderungen und Dateien vor dem Watcher-Ereignis.
+
+[Szenenstart unter Windows](Documentation/Engine-Core/Startup-and-Prefab-Measurements-2026-12.md#startup-scenes) · Bei 100 fehlenden Textur-IDs bis zum ersten vollständigen Frame genau ein weiterer Verzeichnisdurchlauf in Editor und Player. Der Player erreichte diesen Frame mit der neuen Metadatenverarbeitung nach 418 ms, der Editor nach 549 ms. Tests decken verschobene und im Manifest fehlende Prefabs sowie geänderte Projektwurzeln ab. Bei abweichender Schreibweise des absoluten Projektpfads fällt die Auflösung nur einmal pro Frame an.
+
+[Asynchrones Laden unter Windows](Documentation/Engine-Core/Sliced-Loading-and-Tools-2026-12.md#sliced-recovery) · Bei 32 fehlenden Audio-IDs und 10.501 Assets mit einer Entity pro Aufruf **32 → 1 Neuindizierung**, **1.908,52 → 58,27 ms**. Bei acht Entities pro Aufruf **234,19 → 57,83 ms**. Änderungen, explizite Synchronisierung und zwischenzeitliche Neuindizierungen erlauben eine erneute Suche.
+
+[Verbleibender Verzeichnisdurchlauf](Documentation/Engine-Core/Physics-and-Asset-Queries-2026-12.md#recovery-scans) · Bei einem fest zugewiesenen CPU-Kern und einer Entity pro Aufruf **61,21 → 51,62 ms**. Ohne feste Zuweisung streuten die Ergebnisse stark, bei acht Entities pro Aufruf gab es auch eine Verschlechterung.
+
+[Metadaten und fehlende IDs unter Windows](Documentation/Engine-Core/Registry-and-Script-Startup-2026-12.md#recovery) · Bei 10.501 Assets sank die Zeit für eine fehlende ID direkt nach dem Ungültigmachen des Index von **89,93 auf 37,60 ms** (ein statt zwei Durchläufe). Die erneute Suche nach anderen fehlenden IDs dauerte **48,66 → 39,77 ms**, mit fester CPU-Zuweisung **45,56 → 38,95 ms**. Bei 100 fehlenden Textur-IDs erreichte der Editor den ersten vollständigen Frame nach 475 statt zuvor 512 ms. Im Player blieb die Änderung innerhalb der Streuung.
+
+[Verzeichnisaufteilung und Snapshot unter Windows](Documentation/Engine-Core/Registry-Scan-and-Snapshot-2026-12.md#recovery) · Bei 10.501 Assets dauerte die erneute Suche nach einer fehlenden ID **37,85 → 13,13 ms**, direkt nach dem Ungültigmachen **37,46 → 13,06 ms**. Von 42 einzelnen Suchen überschritten noch 4 statt 42 die Grenze von 16,67 ms. Auf einer logischen CPU dauerte die Suche **40,32 → 37,77 ms**, der erste vollständige Player-Frame bei 100 fehlenden Textur-IDs ohne Splash **421 → 406 ms**. Die Ordner werden parallel gelesen. Die Reihenfolge für die Vergabe doppelter GUIDs bleibt erhalten.
+
+[10.000 Dateien in einem Unterordner](Documentation/Engine-Core/Flat-Registry-Scans-2026-12.md#registry-operations) · Unter Windows sank die Dauer der erneuten Suche nach einer fehlenden ID von **23,60 auf 15,96 ms**. Von 54 Suchen überschritten noch 25 statt 54 die Grenze von 16,67 ms. Mit zwei logischen CPUs sank die Dauer von **20,17 auf 14,69 ms**. Die erste Synchronisierung ohne Snapshot dauerte **207,54 → 184,44 ms**, davon entfielen noch 149,26 ms auf Metadaten. Der Player ohne Splash nahm die erste simulierte Eingabe nach **466,88 statt 485,70 ms** an.
+
+- [ ] Die verbleibende Suche über mehrere Frames verteilen. Einzelne Dateizugriffe bis zur ersten angenommenen Eingabe auf einem Gerät mit wenigen Kernen und kaltem Dateisystem-Cache erfassen. Änderungen während des Suchlaufs und die Reihenfolge bei doppelten GUIDs prüfen.
+
+<a id="task-perf-41"></a>
+
+### PERF-41 – Funke.UI: bewegte Pfade ohne neue Textur in jedem Frame zeichnen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** Codebefund
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** Ändert sich die Form, Größe oder Farbe eines `Kind.Path` in jedem Frame, rastert die CPU ihn jedes Mal neu und legt eine neue Textur an. In Battle Cars gehörten solche Pfade zu den größten Kosten der Oberfläche; die Einzelwerte sind hier nicht festgehalten. Einzelne Kreisbögen zeichnet seit dem 23.12.2026 die GPU direkt, alle anderen Pfade nicht.
+
+**Umgehung im Spiel:** Bewegte Pfade sind durch einfache Kästen, Kreisbögen und feste Formen ersetzt.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:packages/Funke.UI/src/PackageEntry.cpp` (Pfad-Cache, `CreateRuntimeTexture`)
+- `Funke:packages/Funke.UI/src/PathShape.cpp` (`Rasterize`)
+
+**Anweisungen:**
+
+1. Kosten eines Pfads messen, der sich in jedem Frame ändert: CPU-Zeit, Texturen und Speicher.
+2. Nur bei nachgewiesenem Bedarf vorhandene Texturen gleicher Größe wiederverwenden oder reine Farbwechsel ohne Neurastern zeichnen.
+3. Die Grenze in der Funke.UI-Dokumentation nennen.
+
+**Abnahme:**
+
+- [ ] Messwerte vorher und nachher liegen vor, oder der Auftrag ist mit Messbeleg geschlossen.
+- [ ] Bildvergleich: Pfade sehen unverändert aus.
+
+<a id="task-pm-27"></a>
+
+### PM-27 – Physikabfragen vor dem ersten festen Schritt einer Szene beantworten
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** bestätigt (Lauf und Code)
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** Eine Szene mit einem `BoxCollider3D` als Boden, darüber ein Script, das mit `Physics3D.Raycast` senkrecht nach unten misst (`--fixed-step 60`):
+
+| Zeitpunkt | `LoadScene` | `PreloadSceneAsync` und `ActivateAsync` |
+| --- | --- | --- |
+| `OnAwake` | kein Treffer | kein Treffer |
+| `OnStart` | Treffer | **kein Treffer** |
+| erstes `OnUpdate` | Treffer | **kein Treffer** |
+| sechstes `OnUpdate` | Treffer | Treffer |
+
+Es gibt keine Warnung. Wer Figuren in `OnStart` auf den Boden setzt, bekommt nur nach dem Vorladen falsche Positionen.
+
+**Ursache:** Die Körper entstehen erst in `PhysicsSystem3D::FixedUpdateLoadedScenes`. `FindQueryWorld` legt für eine Abfrage weder eine Welt an noch gleicht es sie ab. Ohne vorherigen festen Schritt findet die Abfrage deshalb nichts.
+
+**Umgehung im Spiel:** Der Boden wird erst nach dem ersten festen Schritt abgefragt.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Physics3D/PhysicsSystem3D.cpp` (`FindQueryWorld`, `GetWorld`)
+- `Funke:Funke-Engine/src/Scripting/ScriptBindingsPhysics3D.cpp` (`FindActiveQueryWorld`)
+- `Funke:Funke-Engine/src/Scene/SceneManagerAsync.cpp` (`ActivatePreloadedScene`)
+
+**Anweisungen:**
+
+1. Die Welt einer aktivierten Szene einmal abgleichen, bevor `OnStart` läuft, oder bei der ersten Abfrage. Nicht bei jeder Abfrage neu abgleichen, siehe [PERF-17](#task-perf-17).
+2. Verhalten in `OnAwake` festlegen und dokumentieren.
+3. 2D-Physik auf denselben Ablauf prüfen; sie wurde hier nicht getestet.
+
+**Abnahme:**
+
+- [ ] Nach `LoadScene`, additivem Laden und Vorladen trifft derselbe Raycast in `OnStart`.
+- [ ] Ein Test deckt eine vorgeladene Szene mit reinen Collidern ohne `Rigidbody3D` ab.
 
 <a id="task-qal-030"></a>
 
@@ -335,6 +824,221 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 
 - [ ] Der Aufrufer von `abort()` ist benannt und das Ergebnis dokumentiert oder behoben.
 
+<a id="task-qal-040"></a>
+
+### QAL-040 – Lokale Pfade und Windows-Benutzernamen aus exportierten Spielen entfernen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** bestätigt
+
+**Herkunft:** Beim Bau des Spiels Fuseline gefunden (23. bis 25.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` geprüft.
+
+**Ausgangslage:** Ein Release-Export enthält absolute Pfade des Build-Rechners und damit den Windows-Benutzernamen. Wer ein Spiel weitergibt, gibt ihn mit weiter. Im Windows-Release von Fuseline (25.12.2026) betrifft das sechs Dateien:
+
+| Datei | Verschiedene Pfade | Beispiel |
+| --- | ---: | --- |
+| `Funke-Engine.dll` | 425 | Quelldateien von Dawn |
+| `<Spiel>.exe` | 5 | `EntryPoint.hpp` |
+| `SDL3.dll` | 3 | `SDL_gpu.c` |
+| `Pkg.Funke.UI.Native.dll` | 2 | `ComponentUtils.hpp` |
+| `Funke-ScriptCore.dll` | 1 | PDB-Pfad |
+| `<Spiel>.dll` | 1 | PDB-Pfad im Projektordner des Entwicklers |
+
+Der Web-Export ist ebenfalls betroffen. Im Repository fand sich keine Einstellung, die solche Pfade kürzt. `Funke-ScriptCore.csproj` erzeugt auch für Release ein PDB.
+
+Auch Bilder können betroffen sein: In Battle Cars trugen 166 von Blender geschriebene PNGs den Pfad der `.blend`-Datei als Textblock, und der Export übernimmt sie unverändert (`Tools/plain_pictures.py` entfernt sie dort).
+
+**Umgehung im Spiel:** Nur für die Web-Seite ersetzt `Tools/web/pack.py` den Namen und berechnet die Prüfsummen neu. Der Windows-Export enthält ihn weiterhin.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Directory.Build.props`, `Funke:premake5.lua`, Build von Dawn und SDL
+- `Funke:Funke-ScriptCore/Funke-ScriptCore.csproj` und die Projektvorlage für Spiele
+- `Funke:Funke-EditorCore/src/Build/GameBuilder.cpp`, `Funke:platforms/Funke.Platform.Web/Builder/build.py`
+
+**Anweisungen:**
+
+1. C#: `PathMap` für Dist und Exporte setzen. C++: `__FILE__` und PDB-Pfad kürzen (MSVC `/d1trimfile` und `/PDBALTPATH`, Clang `-ffile-prefix-map`). Stacktraces und Crash-Dumps müssen sich mit den PDBs weiter auflösen lassen.
+2. Vorgebaute Bibliotheken wie Dawn mit denselben Einstellungen neu bauen.
+3. Nach dem Export alle Dateien auf den Pfad des Repositorys, des Projekts und des Benutzerordners prüfen und Treffer mit Dateinamen melden, in ASCII und UTF-16.
+
+**Abnahme:**
+
+- [ ] Release-Exporte für Windows, Web und Android enthalten keinen dieser Pfade.
+- [ ] Ein Test schlägt fehl, wenn ein Pfad wieder auftaucht.
+- [ ] Ein absichtlich ausgelöster Absturz lässt sich mit den aufbewahrten PDBs auflösen.
+
+<a id="task-qal-041"></a>
+
+### QAL-041 – Liegengebliebene Zwischenordner abgebrochener Exporte aufräumen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P3 · **Art:** Fehler · **Belegstatus:** bestätigt
+
+**Herkunft:** Beim Bau des Spiels Fuseline gefunden (23. bis 25.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` geprüft.
+
+**Ausgangslage:** Der Export baut in `Builds/.<Name>.staging-<Zahl>` und löscht den Ordner im Destruktor von `BuildStagingDirectory`. Wird der Prozess beendet, läuft dieser nicht, und kein späterer Export räumt auf. Am 26.12.2026 lagen in vier Projekten fünf solche Ordner mit zusammen rund 190 MB, der älteste vom 21.10.2026. Bei Fuseline blieb einmal ein Ordner mit 313 MB zurück.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-EditorCore/src/Build/GameBuilder.cpp` (`BuildStagingDirectory`)
+
+**Anweisungen:**
+
+1. Vor einem Export verwaiste Zwischenordner desselben Ziels löschen. Ein Ordner gilt nur als verwaist, wenn er die Kennung des Exports enthält und kein laufender Export ihn benutzt, etwa über eine gesperrte Datei oder Prozess-ID mit Startzeit.
+2. Ordner mit `backup` nicht ungeprüft löschen: Bricht der Austausch am Ende ab, enthalten sie die einzige fertige Version. Fehlt das Ziel, diese Version zurückholen.
+
+**Abnahme:**
+
+- [ ] Nach einem beendeten Export entfernt der nächste den alten Zwischenordner.
+- [ ] Zwei gleichzeitige Exporte in verschiedene Ziele desselben Projekts stören sich nicht.
+- [ ] Ordner ohne Kennung bleiben unangetastet.
+
+<a id="task-qal-042"></a>
+
+### QAL-042 – Veraltete Objektdateien nach abgebrochenem oder überlapptem Dist-Build erkennen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** Folge bestätigt, Auslöser vermutet
+
+**Herkunft:** Beim Bau des Spiels Fuseline gefunden (23. bis 25.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` geprüft.
+
+**Ausgangslage:** Am 24.12.2026 meldete der Export Erfolg, das Spiel blieb aber am Splash stehen. 40 von 345 Objektdateien der Dist-Engine waren älter als eine Änderung an `Time.hpp`, von der sie abhängen. Weitere Exporte kompilierten sie nicht neu, daher blieb der Fehler auch in der nächsten Version. Testläufe benutzen den Release-Player und zeigten ihn nicht. Nach dem Löschen von `Microsoft.Build.CPPTasks.CL.read.1.tlog` und `...write.1.tlog` und einem neuen Build lief das Spiel.
+
+**Vermutete Auslöser:** Ein zuvor abgebrochener `funke build` hat die Abhängigkeitslisten unvollständig hinterlassen (18 Objektdateien hatten gar keinen Eintrag), oder eine andere Sitzung änderte den Header während des Kompilierens. Beides wurde nicht gezielt nachgestellt. QAL-037 deckt den Fall nicht ab, weil dort Player und DLL verglichen werden, hier aber Dateien innerhalb der DLL auseinanderliefen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Tooling/src/Project/FunkeProjectBuild.cpp` (MSBuild-Aufruf)
+- `Funke:Funke-EditorCore/src/Build/GameBuilder.cpp`
+- `Funke:Funke-Tooling/src/Project/PackageBuildCache.hpp` (liest diese Listen bereits für Pakete)
+- `Funke:scripts/dev/Build.ps1`
+
+**Anweisungen:**
+
+1. Beide vermuteten Auslöser in einem eigenen Buildordner nachstellen.
+2. Vor dem Linken prüfen, ob jede Objektdatei einen Eintrag hat und neuer ist als ihre Abhängigkeiten. Betroffene Dateien neu kompilieren und das im Log nennen.
+3. Einen Abbruch markieren, damit der nächste Build diese Prüfung sicher ausführt.
+
+**Abnahme:**
+
+- [ ] Nach einem Abbruch mitten im Kompilieren und einer Header-Änderung liefert der nächste Export ein lauffähiges Spiel ohne Handarbeit.
+- [ ] Ein Build ohne Änderungen wird durch die Prüfung nicht spürbar langsamer (Messwert angeben).
+
+<a id="task-qal-043"></a>
+
+### QAL-043 – Web: PlayerPrefs beim Verlassen der Seite speichern
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** Codebefund, im Browser nicht eigens nachgestellt
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** `PlayerPrefs` werden beim Beenden, beim Pausieren und bei `PlayerPrefs.Save` geschrieben. Ein Browser-Tab wird geschlossen, ohne dass das Spiel endet. `WebMain.cpp` ruft bei `pagehide` nur `FS.syncfs` auf; das sichert bereits geschriebene Dateien, aber keine Werte, die noch im Speicher stehen. Einstellungen können so nach dem Schließen verloren sein. Die Dokumentation verspricht, dass `PlayerPrefs` ein Neuladen überstehen.
+
+**Umgehung im Spiel:** Auf Web ruft das Spiel einmal pro Sekunde `PlayerPrefs.Save` auf (`SceneFlow.cs`).
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:platforms/Funke.Platform.Web/Native/WebMain.cpp` (`FunkeWeb_MountStorage`)
+- `Funke:Funke-Engine/src/Core/Application.cpp` (`EnterBackground`)
+- `Funke:Funke-ScriptCore/Source/Funke/Interop/ScriptInstanceManager.Events.cs` (`RaiseApplicationPaused`)
+
+**Anweisungen:**
+
+1. Zuerst nachstellen: Wert setzen, Tab schließen, Seite neu öffnen.
+2. Bei `visibilitychange` auf `hidden` und bei `pagehide` das Pausenereignis auslösen und danach `FS.syncfs` starten. IndexedDB schreibt asynchron, deshalb nicht allein auf `pagehide` verlassen.
+3. `OnApplicationPaused` auf Web dokumentieren.
+
+**Abnahme:**
+
+- [ ] Ein ohne `Save` gesetzter Wert ist nach Schließen und erneutem Öffnen vorhanden, geprüft in Chrome und Safari.
+- [ ] Ein Tabwechsel löst das Pausenereignis genau einmal aus.
+
+<a id="task-qal-044"></a>
+
+### QAL-044 – Gleichzeitige Web-Exporte im gemeinsamen Cache gegeneinander absichern
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler · **Belegstatus:** bestätigt (einmal aufgetreten, Code geprüft)
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** Zwei Web-Exporte verschiedener Projekte liefen gleichzeitig. Einer brach mit `ninja: error: failed recompaction: Permission denied` und `CMake configure (web, C#) failed` ab. Ein späterer Lauf allein war erfolgreich.
+
+**Ursache:** `build.py` leitet den Buildordner aus Toolchain, Engine-Schlüssel, Konfiguration und Modulen ab. Zwei Projekte mit gleichen Modulen teilen sich also denselben Ordner im `PlatformCache`. Eine Sperre fand sich weder im Builder noch im Platform-SDK.
+
+**Umgehung:** Web-Exporte nacheinander starten.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:platforms/Funke.Platform.Web/Builder/build.py` (`build_dir`)
+- `Funke:scripts/platform/funke_platform_sdk/cache.py`
+
+**Anweisungen:**
+
+1. Eine Sperre je Buildordner einführen, die auf den anderen Export wartet und das meldet. Sie muss nach einem Absturz von selbst frei werden.
+2. Android- und iOS-Builder sowie das erste Bauen von SDL und Dawn auf denselben Fall prüfen.
+
+**Abnahme:**
+
+- [ ] Zwei gleichzeitig gestartete Web-Exporte verschiedener Projekte werden beide fertig.
+- [ ] Ein abgebrochener Export blockiert den nächsten nicht.
+
+<a id="task-qal-045"></a>
+
+### QAL-045 – Run.ps1: Paketabhängigkeiten auch mit dem privaten Player-Abbild auflösen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler · **Belegstatus:** bestätigt (Vergleich zweier Läufe)
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** Ein Projekt listet nur `Funke.UI.CSharp`. Der Player aus `bin` lädt die Abhängigkeit mit (`Also loading dependencies not listed in project.json: Funke.UI`). Startet `Run.ps1` dasselbe Projekt mit seinem Player-Abbild, steht im Log nur `Loaded 0 package(s).`, und erst das Script scheitert mit `The Funke.UI native package is not loaded`. Dasselbe Projekt läuft also normal und scheitert im Testlauf.
+
+**Vermutete Ursache:** Das Abbild liegt unter `bin-int/_agent/run/players`, und von dort findet der Player den Engine-Ordner mit den Paketmanifesten nicht. `LogResolutionIssues` übergeht angeforderte Pakete ohne Manifest ohne Meldung, weil das in ausgelieferten Spielen normal ist.
+
+**Umgehung im Spiel:** `Funke.UI` und `Funke.UI.CSharp` stehen beide in `project.json`.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:scripts/dev/Run.ps1` (`$playerSnapshot`)
+- `Funke:Funke-Engine/src/Core/PackageHost.cpp` (`LogResolutionIssues`, `DiscoverPackageManifests`)
+- `Funke:Funke-Engine/src/Project/FunkeProject.cpp` (`ResolveEngineRoot`)
+
+**Anweisungen:**
+
+1. Dem Abbild den Engine-Ordner mitgeben.
+2. Wenn ein Projekt Pakete anfordert und keines davon geladen oder gefunden wurde, eine Warnung mit den Namen schreiben. Ausgelieferte Spiele dürfen dadurch keine falschen Warnungen bekommen.
+
+**Abnahme:**
+
+- [ ] Beide Startwege laden dieselben Pakete.
+- [ ] Ein Projekt mit einem nicht auffindbaren Paket nennt es im Log.
+
+<a id="task-qal-047"></a>
+
+### QAL-047 – Web: abgelehnte Maussperre und Vollbildanfragen abfangen, Audioausgabe prüfen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P3 · **Art:** Prüfauftrag · **Belegstatus:** im Browser beobachtet, Ursache nicht verfolgt
+
+**Herkunft:** Beim Bau des Spiels Battle Cars gefunden (22. bis 24.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` mit lokalen Änderungen geprüft.
+
+**Ausgangslage:** Beim Web-Export von Battle Cars in Chrome ohne sichtbares Fenster traten auf:
+
+- Lehnt der Browser Maussperre oder Vollbild ab, erscheint eine nicht abgefangene Ausnahme, zum Beispiel `The root document of this element is not valid for pointer lock.` Das Spiel lief weiter. In eingebetteten Seiten ist eine Ablehnung ein normaler Fall.
+- Chrome warnt bei jedem Start `The ScriptProcessorNode is deprecated. Use AudioWorkletNode instead.` Die Einstellungen des Web-Builds aktivieren kein AudioWorklet. Bei einer Umstellung den [Test für die Audioausgabe beim Beenden](Documentation/Engine-Core/Web-Rendering.md#device-loss-and-shutdown) mit und ohne Klick wiederholen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Core/Window.cpp` (`SDL_SetWindowFullscreen`, `SDL_SetWindowRelativeMouseMode`)
+- `Funke:Funke-Engine/src/Audio/Backends/MiniaudioImplementation.cpp`
+- `Funke:platforms/Funke.Platform.Web/Native/CMakeLists.txt`
+
+**Anweisungen:**
+
+1. Beide Ablehnungen in einem `iframe` ohne passende Rechte nachstellen. Danach den Fehler abfangen und dem Spiel den tatsächlichen Zustand melden.
+2. Voraussetzungen für AudioWorklet klären. Mit gemeinsamem Speicher verlangt es eine isolierte Seite, und C#-Spiele werden heute ohne Threads gebaut. Umstellen nur, wenn es ohne diese Einschränkung geht.
+
+**Abnahme:**
+
+- [ ] Eine Ablehnung erzeugt keine nicht abgefangene Ausnahme, und die Abfrage des Zustands liefert den echten Wert.
+- [ ] Für die Audioausgabe liegt eine begründete Entscheidung vor.
+
 ## Aufträge mit Komplexität K3
 
 <a id="task-edt-010"></a>
@@ -447,6 +1151,36 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 - [ ] Dieselbe Prüfung auf iOS und Veröffentlichung der beiden Pakete.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/src/LightingShader.hpp)
+
+<a id="task-gfx-068"></a>
+
+### GFX-068 – Tiefengenauigkeit in 3D durch umgekehrte Tiefe erhöhen
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** bestätigt (Bild, Rechnung und Code)
+
+**Herkunft:** Beim Bau des Spiels Fuseline gefunden (23. bis 25.12.2026), am 26.12.2026 gegen den Stand `2c4890e8` geprüft.
+
+**Ausgangslage:** Die 3D-Szene zeichnet mit `Depth24PlusStencil8` und gewöhnlicher Tiefe (nah 0, fern 1). Mit einer Nahebene von 0,02 m, wie sie eine Ego-Kamera mit Händen und Waffe braucht, lassen sich rechnerisch erst Abstände von etwa 5 mm auf 40 m und 17 mm auf 75 m unterscheiden. In Fuseline flimmerten deshalb Plakate und Schilder, im Zielfernrohr deutlich sichtbar.
+
+**Umgehung im Spiel:** Nahebene auf 0,05 m erhöht, Schilder dicker gebaut und flache Auflagen weiter von der Wand gesetzt. Der Kamera-Skill nennt als Regel `far / near` bis etwa 10.000.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Components/Graphics/Camera3DComponent.cpp` (`GetProjectionMatrix`)
+- `Funke:Funke-Engine/src/Graphics/Framebuffer.cpp`, `Renderer3DPipelines.cpp`, `Renderer3DAmbientOcclusion.cpp`, `Renderer3DSceneInputs.cpp`
+- Alle Shader, die Tiefe lesen: Umgebungsverdeckung, Spiegelungen, Nebel, weiche Partikel, eigene Effekte der Spiele
+
+**Anweisungen:**
+
+1. Fließkomma-Tiefe (`Depth32Float`, mit Stencil `Depth32FloatStencil8`) mit umgekehrter Tiefe umsetzen. Umgekehrte Tiefe bringt nur zusammen mit dem Fließkommaformat etwas. Unterstützung auf Android und im Web vorher prüfen.
+2. Löschwert, Vergleich, Tiefenversatz, Gizmos und Umrisse gemeinsam umstellen. Schattenkarten getrennt betrachten.
+3. Eigene Shader, die Tiefe lesen, nicht still brechen: Hilfsfunktionen anbieten und den Wechsel dokumentieren.
+
+**Abnahme:**
+
+- [ ] Zwei Flächen mit 5 mm Abstand sind bei Nahebene 0,02 m auf 75 m stabil getrennt, unter Windows, auf dem Pixel 9a und im Web.
+- [ ] Bestehende 3D-Beispiele sehen bis auf verschwundenes Flimmern gleich aus.
+- [ ] Bildzeit und Speicher sind vorher und nachher gemessen.
 
 <a id="task-inp-007"></a>
 
@@ -567,6 +1301,226 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 - [ ] Die Referenzfälle aus PRF-002 (erledigt) auf einem kontrollierten Runner wiederholen. Build, Workload, Treiber und Geräteklasse binden, Rohdaten und Streuung auswerten.
 - [ ] Relative und absolute Schwellen sowie Mindeststichprobe mit einem kontrollierten Rückschritt und unveränderten Wiederholungen prüfen. Baseline- und Hardwarewechsel im CI-Artefakt mit Grund festhalten.
+
+<a id="task-perf-25"></a>
+
+### PERF-25 – Speicherlimit und erneute Downloads im Web-Player prüfen
+
+**Komplexität:** K3 · **Priorität:** P1 · **Status:** teilweise erledigt · **Beleg:** [Chrome mit Web-Loader](Documentation/Engine-Core/Platform-Loading-Measurements-2026-12.md#web-pack-cache) · Web ohne Threads, `onDemandAssets`
+
+Nach 16 Leveln belegten die Paketpuffer mit `assetPackCacheMiB=64` noch 64 statt 128 MiB. Zehn gleichzeitig aktive Level durften 80 MiB behalten. Auf der gesamten Strecke mit Rückweg und additivem Laden stieg das Datenvolumen ohne HTTP-Cache von 128 auf 208 MiB. Der Wert 0 behält alle Pakete.
+
+- [ ] Im vollständigen Export dieselbe Strecke mit und ohne HTTP-Cache durchlaufen. Browser-RSS, Wasm, GPU-Speicher, Netzbytes und längsten Frame erfassen. Aktive und vorgeladene Szenen, geteilte Pakete und dynamische synchrone Wiederzugriffe mit [PERF-26](#task-perf-26) verfolgen.
+
+**Voraussetzungen und Abhängigkeiten:** Lauffähiger Export mit dem lokal vorliegenden Web-Loader, Desktop- und Mobilbrowser.
+
+<a id="task-perf-26"></a>
+
+### PERF-26 – Blockierende Zugriffe bei schon laufenden Downloads prüfen
+
+**Komplexität:** K3 · **Priorität:** P1 · **Status:** teilweise erledigt · Web ohne Threads, `onDemandAssets`
+
+[Chrome, 2 MiB pro Paket](Documentation/Engine-Core/Loading-and-Tools-Measurements-2026-12.md#web-pack-reads) · Ein synchroner Zugriff im selben JavaScript-Aufruf erfüllt die vorgemerkte asynchrone Anfrage mit. **2 → 1 HTTP-Abruf**, bei 20 ms Serververzögerung **57,05 → 35,85 ms**, bei 150 ms **317,05 → 166,45 ms**. Nach abgeschlossenem Preload in beiden Varianten 0,30 ms ohne synchronen Netzabruf.
+
+- [ ] Im vollständigen Wasm-Player die Zeit bis zum ersten sichtbaren Bild messen. Für reguläre Szenenwechsel null synchrone Netzabrufe nachweisen. Bei bereits laufendem Fetch gab es weiterhin zwei Abrufe und rund 312 ms Pause bei 150 ms Serververzögerung. Aufrufer ermitteln und Vorladen abwarten, wo der synchrone Zugriff vermeidbar ist.
+
+**Voraussetzungen und Abhängigkeiten:** Web-Loader aus dem Arbeitsstand, Export mit tatsächlich ausgelagertem Asset und leerem Browsercache.
+
+<a id="task-perf-27"></a>
+
+### PERF-27 – Asynchrones Laden im Browser und lange Einzelarbeiten prüfen
+
+**Komplexität:** K3 · **Priorität:** P1 · **Status:** teilweise erledigt
+
+[Kooperativer Ladepfad unter Windows](Documentation/Engine-Core/Loading-and-Tools-Measurements-2026-12.md#cooperative-texture-loading) · Mit 500 lokalen PNGs und 2 ms Budget **501 → 252 Pump-Aufrufe**. Der Loader schätzt vor einer weiteren Dekodierung die verbleibende Zeit anhand der bisherigen Kosten. p99 je Aufruf stieg von **1,04 auf 1,97 ms**. Ohne Framepausen blieb die Gesamtdauer gleich. Eine große Textur blockierte weiterhin rund 10 ms.
+
+[Szenenvorbereitung ohne Threads unter Windows](Documentation/Engine-Core/Scene-Preparation-and-Editor-Previews-2026-12.md#threadless-scene-preparation) · Bei 2 ms Budget sank der Median des längsten Aufrufs für 64 Szenendateien von **18,82 auf 2,28 ms** und für 256 parallele Prefab-Verweise von **51,49 auf 2,24 ms**. Dafür stieg die Zahl der Aufrufe von 2 auf 11 bzw. 9 auf 32. Bei 64 verschachtelten Prefabs sank sie von **66 auf 9**.
+
+[PNG-Dekodierung mit vorliegenden Bytes](Documentation/Engine-Core/Texture-Decoding-and-Preview-Dependencies-2026-12.md#png-decoding) · In WebAssembly unter Node sank die Dekodierzeit eines RGBA-Bildes mit 2.048 × 2.048 Pixeln ohne Zeilenfilter von **3,56 auf 1,64 ms**, mit Paeth-Filter von **30,80 auf 21,43 ms**. Die beiden Pixelpuffer belegen ohne vertikale Spiegelung zusammen nur noch rund 16 statt 32 MiB. Die synchrone Paeth-Dekodierung überschreitet das Budget. Browser-Frames und GPU-Upload sind in diesen Zahlen nicht enthalten.
+
+[Große PNGs in Teilschritten](Documentation/Engine-Core/Texture-Loader-Slices-2026-12.md) · Bei 2 ms Budget sank der Median des längsten Pump-Aufrufs unter Windows ohne Threads bei 2.048² RGBA mit Paeth von **16,90 auf 2,72 ms** (5 → 12 Aufrufe, insgesamt 22,98 → 23,30 ms). Bei unkomprimierten Deflate-Blöcken sank er durch Dekodierung, gestückeltes Lesen und Zusammenfügen der Bilddaten von **10,68 über 7,89 und 2,49 auf 2,43 ms**. In WebAssembly unter Node sank das längste Paeth-Intervall von **24,48 auf 2,10 ms**. Die synchrone Dekodierung dauerte bei Paeth und wechselnden Filtern 1,32 bzw. 0,99 ms länger.
+
+[Einzelne große Szenen ohne Threads](Documentation/Engine-Core/Single-Scene-Preparation-2026-12.md) · Bei 5.000 Entities mit verschachtelten Skriptfeldern sank der Median des längsten Aufrufs in 13 Windows-Vergleichspaaren für JSON von **59,85 auf 2,31 ms**, für Binärdaten von **33,36 auf 2,16 ms**. Die 55.001 Verweise ergaben 169 unterschiedliche IDs. Bis zur Ladebereitschaft brauchte JSON 59 → 35 Aufrufe, der Abbruch danach 1 → 5 (längster Aufruf 9,20 → 2,07 ms). Bei 12.000 einfacheren Entities stieg die Zahl der Aufrufe für JSON von 15 auf 23. In WebAssembly unter Node sank das längste reine JSON-Parseintervall bei 5.000 Entities von 22,02 auf 2,12 ms.
+
+[Große Prefabs und fehlerhafte Dateien](Documentation/Engine-Core/Threadless-Prefabs-2026-12.md) · Bei 2 ms Budget sank der Median des längsten Aufrufs im Windows-Lader ohne Threads für ein Prefab mit 5.000 Entities von **64,18 auf 2,35 ms**, mit geladenem Prefab von **10,76 auf 2,06 ms**. Bei einer fehlerhaften Szene sank er von **11,13 auf 2,32 ms**. Die Fehlermeldung traf nach 62,78 statt 52,10 ms ein. In Chrome mit Wasm und vorliegenden Bytes sank die längste Unterbrechung für Parsen und Verweissuche von **43,15 auf 2,23 ms**. Mit einem Aufruf pro Animationsframe stieg die Dauer bis zum Abschluss von **43,17 auf 140,68 ms**.
+
+[Eine Entity mit 25.000 Skripteinträgen](Documentation/Engine-Core/Nested-Scene-Data-2026-12.md) · Bei 2 ms Budget sank der Median des längsten Aufrufs unter Windows ohne Threads für JSON von **32,58 auf 2,41 ms**, für Binärdaten von **14,32 auf 2,17 ms**. Die Verweissuche im geladenen JSON-Prefab sank von **6,88 auf 2,14 ms** je längstem Aufruf. Bei einer fehlerhaften JSON-Szene verkürzte das schrittweise Aufräumen den längsten Aufruf nach den anderen Änderungen von **6,77 auf 2,45 ms**. In Chrome mit Wasm und vorliegenden JSON-Daten sank der längste Abstand zwischen Animationsframes von **32,70 auf 7,00 ms**. Bei einem Aufruf pro Frame stieg die Gesamtdauer von **41,97 auf 119,18 ms**.
+
+- [ ] Web ohne Threads mit und ohne C# prüfen. Bei vorliegenden Bytes Pumpen, p99 des Frames, Zeit bis `Ready` und Abbruch für 500 kleine Texturen, eine große Textur, eine große Szene, viele Szenendateien sowie breite und tiefe Prefab-Strukturen messen. Fortschritt und identische Szene prüfen.
+- [ ] Restliche Überschreitungen bei GPU-Allokation und Upload, Bundle-Zugriff sowie Fallback-Dekodierung messen. Mehrkosten der synchronen Web-Dekodierung prüfen.
+- [ ] Im vollständigen Web-Player große Entities in JSON und im Binärformat, verschachtelte Prefabs, ungültige Daten und den Abbruch während des Einlesens prüfen. Bei einem Aufruf pro Frame die Wartezeit des nächsten Auftrags und die Zeit bis zur ersten bedienbaren Ansicht messen. Verbleibende Überschreitungen bei langen Zeichenketten, Speicherreservierungen und dem Ersetzen großer doppelter JSON-Werte untersuchen.
+
+<a id="task-perf-28"></a>
+
+### PERF-28 – Ersten Einsatz neuer WebGPU-Pipelines auf Aussetzer prüfen
+
+**Komplexität:** K3 · **Priorität:** P2 · **Status:** offen · **Beleg:** Codebefund · WebGPU im Browser
+
+In `Funke-Engine/src/Graphics/Backend/PipelineBatch.cpp` liefert `IsSupported` auf Web `false`. `Renderer3DPipelines.cpp` überspringt damit `PrepareFramePipelines`, die direkten Erzeugungsaufrufe bleiben. Auch `PipelineDiskCache::Initialize` ist dort aus. Browser und Treiber können eigene Caches nutzen oder Arbeit bis zum ersten Draw verschieben.
+
+- [ ] Kalt und warm erstmals Materialvarianten, Schatten und Bildschirmeffekte aktivieren. Pipeline-Erzeugungen, Zeit bis zur ersten Verwendung, Browser-Long-Tasks und Frame-Spitzen getrennt messen. Gezieltes Vorbereiten nur bei nachweisbarem Gewinn testen, Startzeit und korrekten ersten Frame mitprüfen.
+
+**Voraussetzungen und Abhängigkeiten:** WebGPU-fähiger Browser, reproduzierbarer Profilzustand und identische Grafikeinstellungen.
+
+<a id="task-perf-29"></a>
+
+### PERF-29 – APK-Update und Zeit bis zum ersten Bild auf Android prüfen
+
+**Komplexität:** K3 · **Priorität:** P1 · **Status:** teilweise erledigt · **Beleg:** [Pixel 9a mit Android 17](Documentation/Engine-Core/Platform-Loading-Measurements-2026-12.md#android-payload)
+
+Mit einem 128-KiB-Puffer sank der Spitzen-RSS beim Entpacken eines synthetischen 64-MiB-Bundles von 189,87 auf 62,05 MiB. Die Extraktion dauerte beim Erststart 120,84 statt 276,32 ms und bei einem geänderten Manifest 134,72 statt 246,86 ms. Der Test nutzte zwei Manifeste in einer APK. Unveränderte Installationen lesen weiterhin nur das Manifest.
+
+- [ ] Im Player mit zwei APK-Versionen die Zeit bis zum ersten Bild, Spitzen-PSS und geschriebene Bytes messen. Auch bei einer kleinen Änderung wird das ganze Bundle ersetzt. Abbruch und vollen Gerätespeicher mit anschließendem Neustart prüfen.
+
+**Voraussetzungen und Abhängigkeiten:** Physisches Android-Gerät mit begrenztem RAM und zwei APK-Versionen derselben App. Die Fehlerfälle anhand der [Android-Installation](Documentation/Editor/Building-and-Shipping.md#android-payload-installation) prüfen.
+
+<a id="task-perf-30"></a>
+
+### PERF-30 – Dichte 2D-Beleuchtung auf dem Pixel 9a wieder interaktiv machen
+
+**Komplexität:** K3 · **Priorität:** P1 · **Status:** offen · **Beleg:** Bestandsmessung · Restpunkt GFX-009
+
+[Android-Messreihe](Documentation/Editor/Performance-Load-Scenes-2026-12.md#android-pixel-9a) auf dem Pixel 9a mit Vulkan bei 2424 × 1080. Erreicht jedes Licht jeden Schattenwerfer, benötigt Variante B bei 8 × 64 **91,96–92,01 ms**, bei 32 × 64 **385,59–386,97 ms** pro Frame. Bei räumlicher Trennung sind es für 32 × 64 nur 11,24–11,28 ms. Die Werte sind ganze Frames, je zwei vollständige Läufe pro Variante. Die geplante Serie brach wegen USB-Ausfällen ab.
+
+- [ ] Aktuelle Paketversion mit `sparse` und `dense` sowie ohne Beleuchtung abwechselnd messen, Temperatur und Auflösung binden. Kosten der Licht- und Schattenberechnung isolieren. Kandidaten gegen ein vorab festgelegtes Framebudget und Referenzbilder prüfen. Eine reduzierte Auflösung nur als getrennte Qualitätsoption auswerten. Web und iOS separat nachmessen.
+
+**Voraussetzungen und Abhängigkeiten:** Externes Paket `Funke.Lighting2D`, dessen `Examples/create_showcase.py --bench` und echte Zielgeräte.
+
+<a id="task-perf-31"></a>
+
+### PERF-31 – Hohe Kosten für das gleichzeitige Versetzen vieler 2D-Körper aufklären
+
+**Komplexität:** K3 · **Priorität:** P1 · **Status:** teilweise erledigt · **Beleg:** Bestandsmessung auf macOS · lokale Windows-Probe
+
+Auf dem [M5 Pro](Documentation/Engine-Core/Mac-M5-Pro-Measurements.md) kostete `physics-2d-sync-2048-changed-100` am 10.12. **7,686 ms** im Median und 8,751 ms p95. Der gewöhnliche Simulationsschritt mit bewegten Körpern lag bei rund 0,11 ms. Im lokalen Windows-Test lagen die Mediane bei 0 / 1 / 100 % versetzten Körpern bei **0,074 / 0,053 / 0,970 ms**. Die Builds unterscheiden sich. Der Test umfasst Transformänderungen und Editor-Abgleich, keine vollständigen Frames.
+
+[Windows-Profil mit 2.048 Körpern](Documentation/Engine-Core/Physics-and-Asset-Queries-2026-12.md#box2d-profile) · Bei 0 / 1 / 100 % Positionsänderungen **0,048 / 0,054 / 0,706 ms**. Im dritten Durchlauf entfielen im Mittel 0,586 von 0,667 ms Abgleich auf die Schleife mit `SetTransform`.
+
+[Gruppentransformationen unter Windows](Documentation/Engine-Core/Compound-Physics-2026-12.md) · Bei 1.024 Boxen an einem gemeinsamen Körper sank die Zeit pro Verschiebung der Kinder von **25,97 auf 0,75 ms**, beim Skalieren von **26,02 auf 0,74 ms**. Das Aktivieren von Compound Children dauerte **2,54 statt 53,44 ms**, das Deaktivieren **2,04 statt 14,76 ms**. 2.048 unabhängige Körper blieben bei rund **0,72 ms**. Gemessen wurde der Abgleich ohne Rendering.
+
+[Besitzerwechsel unter Windows](Documentation/Engine-Core/Compound-Ownership-2026-12.md#ownership-changes) · Bei expliziter Masse dauerte der Wechsel von 1.024 Boxen zwischen zwei Körpern **65,98 → 1,56 ms**, das Zusammenführen **54,86 → 1,54 ms**, das Trennen **14,76 → 1,51 ms**. Bei 512 Boxen zwischen rotierenden Körpern **17,09 → 10,24 ms**. Die erfassten Zustände stimmten in 12.240 Messungen überein. Bei den [Kontrollmessungen](Documentation/Engine-Core/Compound-Ownership-2026-12.md#independent-bodies) mit 2.048 unabhängigen Körpern blieb der Simulationsschritt ohne feste CPU-Zuweisung uneinheitlich.
+
+- [ ] Auf Apple Silicon und Windows mit demselben Quellstand `--case-prefix physics-2d-` vergleichen. Für unabhängige Körper `SyncWithTransform`, `SetTransform` und Box2D intern getrennt messen. [PERF-17](#task-perf-17) betrifft abgeschaltete Körper.
+- [ ] Gruppentransformationen im laufenden Editor mit Kontakten und schlafenden Körpern bestätigen. Beim Verschieben von 512 Kindern relativ zu einem rotierenden Körper bleiben 6,63 ms für den Abgleich. Die Kosten pro Schwerpunktänderung aufschlüsseln.
+- [ ] [Kontrollmessungen](Documentation/Engine-Core/Compound-Physics-2026-12.md#independent-bodies-and-controls) aufklären. Bei fester CPU-Zuordnung kosteten 2.048 Raycasts 0,403 → 0,434 ms und der Simulationsschritt mit 2.048 bewegten Körpern 0,250 → 0,272 ms. Ohne feste Zuordnung schwankte der Unterschied beim Simulationsschritt.
+
+**Voraussetzungen und Abhängigkeiten:** Release auf Apple Silicon und Windows, identische Box2D-Konfiguration.
+
+<a id="task-perf-32"></a>
+
+### PERF-32 – Leerlaufkosten und Reaktionszeit der Dateiüberwachung prüfen
+
+**Komplexität:** K3 · **Priorität:** P2 · **Status:** offen · **Beleg:** Codebefund · Linux, macOS und Windows-Ersatzpfad
+
+`Funke-Engine/src/Serialization/FileWatcher.cpp` nutzt native Benachrichtigungen nur auf Windows. `WorkerMain` erstellt sonst wiederholt vollständige Snapshots, bei Ruhe mit bis zu fünf Sekunden Wartezeit. `Funke-UIEditor/src/ProjectPanel.cpp` beobachtet denselben Assetbaum für Lokalisierung und allgemeine Änderungen getrennt.
+
+- [ ] Bei 1.000 / 50.000 Dateien zwei Minuten Leerlauf, eine Änderung nach Ruhe und einen Import messen. Verzeichnisbesuche, CPU, Aufweckvorgänge und Zeit bis zum Reload erfassen. Gemeinsamen Snapshot oder native Ereignisse mit Wiederherstellung nach Überlauf prüfen. Lokalisierung muss während Play aktualisieren, andere Änderungen dürfen bis Stop warten.
+
+**Voraussetzungen und Abhängigkeiten:** Je ein Linux- und macOS-Host, Windows mit und ohne nativen Watcher als Kontrolle.
+
+<a id="task-perf-33"></a>
+
+### PERF-33 – Vorschauaufträge und Eingabelatenz nach Assetänderungen prüfen
+
+**Komplexität:** K3 · **Priorität:** P1 · **Status:** teilweise erledigt
+
+[Projektfenster unter Windows](Documentation/Engine-Core/Loading-and-Tools-Measurements-2026-12.md#project-panel) · `ReloadAssets` behält den Baum, wenn alle betroffenen Elternordner bekannt und noch vorhanden sind. Bei 10.000 Dateien sank die Zeit für den Austausch einer Textur von **25,22 auf 0,58 ms**. Ordnerumbenennung und Import in einen neuen Ordner lösten weiterhin den nötigen Aufbau aus. Die Baumprüfung im Editor bestand, die Zeit dieser beiden Fälle änderte sich nicht eindeutig.
+
+[Vorschauaufträge unter Windows](Documentation/Engine-Core/Scene-Preparation-and-Editor-Previews-2026-12.md#project-preview-jobs) · Nach einer WAV-Änderung sanken die Renderaufträge von **24 auf 0**, die Vorschauzeit über 18 Frames von **31,75 auf 0,26 ms**. Bei einer verknüpften PNG-Datei wurden noch ein betroffenes Modell und alle zwölf Prefabs gerendert. Manuelles Aktualisieren erneuert weiterhin alle Vorschauen.
+
+[Abhängigkeiten der Prefab-Vorschauen](Documentation/Engine-Core/Texture-Decoding-and-Preview-Dependencies-2026-12.md#prefab-preview-dependencies) · Bei zwölf Prefabs und zwölf Modellen sank die Vorschauzeit über 18 Frames nach Änderung eines Basis-Prefabs von **17,24 auf 3,59 ms**, bei einem OBJ von **20,11 auf 4,42 ms**. Das Basis-Prefab und seine Variante bzw. das Modell und das betroffene Prefab wurden aktualisiert. Der teuerste einzelne Aufruf blieb ähnlich lang.
+
+[Vorschauen für Texturen, Materialien und verknüpfte Prefabs](Documentation/Engine-Core/Project-Preview-Dependencies-2026-12.md) · Bei 32 angeforderten Kacheln unter Windows sank die Vorschauzeit über 24 Updates für eine verknüpfte PNG-Datei von **35,61 auf 10,86 ms** (21 auf 5 Aufträge), für ein Material mit einem Prefab von **32,59 auf 4,29 ms** (20 auf 2). Bei einer gleichnamigen Datei in einem anderen Ordner entfielen alle sechs Aufträge. Varianten und verschachtelte Instanzen wurden aktualisiert. Der nächste Update-Aufruf folgte weiterhin nach rund 7,3 ms. Manuelles Aktualisieren kostete über 24 Updates rund 2–3 ms mehr.
+
+[Projektbaum und Dateiliste unter Windows](Documentation/Engine-Core/Project-Folder-Refresh-2026-12.md) · Bei 1.109 Knoten sank der erste Baumaufbau von **171,95 auf 28,92 ms**, das vollständige Aktualisieren von **145,45 auf 25,85 ms**. Die Dateiliste mit 1.024 PNGs und bereits gelesenen Metadaten benötigte **42,67 → 2,97 ms**. Bei 10.000 Dateien im offenen Ordner dauerte die Verarbeitung einer gemeldeten Markdown-Änderung **32,37 → 22,08 ms**, bis zum nächsten Update **33,55 → 23,35 ms**. Reihenfolge, Auswahl, aufgeklappter Zweig und leere Ordner blieben erhalten.
+
+[Suche und Dateiänderungen im Projektfenster](Documentation/Engine-Core/Project-Search-Refresh-2026-12.md) · Bei 1.000 PNG-Treffern sank die Zeit bis zur aktualisierten Liste nach einer Markdown-Meldung von **118,46 auf 12,49 ms**, bei einer neuen Suche von **62,18 auf 12,55 ms**. Mit 10.000 Einträgen im offenen Ordner dauerte die Verarbeitung einer Markdown-Meldung aus einem anderen Ordner **22,75 → 0,53 ms**, eine lokale Metadatenänderung **21,86 → 17,49 ms**. Die periodische Prüfung bei 1.024 PNGs benötigte in der Wiederholung jeweils 1,14 ms. Sieben Vergleichspaare unter Windows, ohne Ereigniszustellung und tatsächliche Bildausgabe.
+
+[Suche, Baum und Dateiliste unter Windows](Documentation/Engine-Core/Project-Panel-Search-and-Listings-2026-12.md#results) · Bei einem einzelnen Treffer sank die Zeit bis zur Ergebnisliste von **72,75 auf 34,46 ms**, davon **66,91 → 28,53 ms** im Hintergrund. Vollständiges Aktualisieren dauerte **29,19 → 20,07 ms**, eine lokale Metadatenmeldung bei 10.000 Einträgen **20,08 → 13,44 ms**. Dabei überschritten 4 statt 28 von 28 Aufrufen die Grenze von 16,67 ms. Die Reihenfolge blieb bei allen 2.904 Aufrufen erhalten.
+
+- [ ] Latenz bis zur tatsächlichen Anzeige und Verteilung der periodischen Prüfungen über längere Sitzungen messen. Vollständiges Aktualisieren und der Neuaufbau von 10.000 Kacheln (17,61 ms) überschreiten weiter das Framebudget. Kalte Metadaten, Bildinhalte nach Änderungen, fehlende Verknüpfungen, Änderungen während eines laufenden Suchauftrags und andere Plattformen prüfen. Zustellung der Ereignisse separat unter [PERF-32](#task-perf-32) messen.
+
+<a id="task-perf-34"></a>
+
+### PERF-34 – Prüfaufwand vor Play bei unverändertem C#-Projekt messen
+
+**Komplexität:** K3 · **Priorität:** P2 · **Status:** offen · **Beleg:** Codebefund · Desktop
+
+`Funke-Launcher/src/Systems/LauncherLayerLaunch.cpp` ruft vor der Entscheidung über `dotnet build` immer `ScriptBuildStamp::Inputs` auf, wenn C# samt Projektdatei vorhanden ist. Bei unterstützten Projekten durchsucht `Funke-Tooling/src/Project/ScriptBuildStamp.hpp` Assets und Paket-Binärdateien. `PackageBuildCache::Inventory::Tree` erfasst im Paketbaum auch reguläre Nicht-Code-Dateien außerhalb von `.git`. `Store` prüft nach dem Build erneut.
+
+- [ ] Kleines und großes Projekt bei gleich vielen Skripten mit 100 / 20.000 Paketdateien vergleichen. Play bis zum ersten Bild, Dateianzahl und Zeiten für `Inputs`, `Outputs`, Paketprüfung und Build trennen. Im warmen Fall das Überspringen des Builds im Log belegen. Änderungen an Skripten, SDK, Defines, Paketreferenzen sowie parallele Änderungen müssen weiter zum korrekten Neubau führen.
+
+**Voraussetzungen und Abhängigkeiten:** Unterstütztes C#-Projekt mit gültigem Build-Stamp, Windows sowie mindestens ein weiterer Desktop-Host.
+
+<a id="task-perf-35"></a>
+
+### PERF-35 – Zwischenkopien beim Erstellen großer Asset-Bundles reduzieren
+
+**Komplexität:** K3 · **Priorität:** P2 · **Status:** offen · **Beleg:** Codebefund · lokale und plattformspezifische Exporte mit `BundleAssets`
+
+`Funke-EditorCore/src/Build/GameBuilder.cpp` optimiert die bereitgestellten Dateien und kopiert eingebaute Assets. `FinishStaging` ruft `BundleStagedAssets` auf, das beide Bäume erneut durchläuft, über `AssetBundle::Write` einliest und anschließend die gebündelten Einzeldateien entfernt. `StreamingAssets` bleibt getrennt.
+
+- [ ] Kalt und inkrementell ein Projekt mit vielen kleinen Dateien und eines mit großen Medien exportieren. Staging, Konvertierung, Kompression, Aufräumen, Spitzenplatz und tatsächlich gelesene bzw. geschriebene Bytes messen. Unveränderte Eingaben direkt oder aus einem geprüften Snapshot bündeln, sofern messbar schneller. Dateiliste, Overrides, Metadaten, Prüfsummen, lose Streaming-Dateien, Abbruch und konsistenten Export bei parallelen Änderungen testen.
+
+**Voraussetzungen und Abhängigkeiten:** Identische Profile für Editor und CLI. Plattform-Builder und Signierung zeitlich getrennt ausweisen.
+
+<a id="task-perf-36"></a>
+
+### PERF-36 – CPU-Konvertierung und Texturübertragung pro Videobild messen
+
+**Komplexität:** K3 · **Priorität:** P2 · **Status:** offen · **Beleg:** Codebefund · Windows, Android, iOS und visionOS-Vorschau
+
+`Funke-Engine/src/Video/VideoDecoderWindows.cpp` (`CopyFrame`), `VideoDecoderAndroid.cpp` (`ConvertImage`) und `platforms/Funke.Platform.iOS/Native/UIKitVideo.mm` (`ReadVideo`) schreiben dekodierte Pixel in RGBA-Puffer. `VideoPlayers.cpp` überträgt das fällige Bild mit `UpdateRuntimeTexture`. Bei 1920 × 1080 und 60 tatsächlich hochgeladenen Bildern pro Sekunde ergeben sich rechnerisch 474,6 MiB/s allein an RGBA-Nutzdaten.
+
+- [ ] 720p30 und 1080p60 auf jedem unterstützten Decoder vergleichen. CPU-Zeit für Umwandlung, hochgeladene Bytes, verworfene Frames, Warteschlangentiefe und Tonversatz erfassen. Optimierungen mit Farbreferenz, unterschiedlichen Zeilenabständen, Pause, Sprung und Schleife prüfen. Übertragene und vor dem Upload verworfene Bilder getrennt zählen.
+
+**Voraussetzungen und Abhängigkeiten:** Jeweils reale Hardware und identische Clips. visionOS separat mit nativem Projekt prüfen. Bei Sprüngen die [Bildbereitschaft nach dem Positionswechsel](Documentation/Scripting/Scripting.md#video-seeking) prüfen.
+
+<a id="task-perf-37"></a>
+
+### PERF-37 – `AssetManager.FindAll` in den Skriptlaufzeiten nachmessen
+
+**Komplexität:** K3 · **Priorität:** P2 · **Status:** teilweise erledigt · Script-Laufzeit
+
+[Gemeinsame native Bindung unter Windows](Documentation/Engine-Core/Physics-and-Asset-Queries-2026-12.md#script-findall) · Bei 10.000 Einträgen und 5.000 Materialreferenzen nach Ablauf der Pfadgültigkeit **277,98 → 11,38 ms**, bei direkter Wiederholung **294,33 → 2,55 ms**. Größenabfrage und Kopie teilen sich die Suche. Gruppen von Dateien im selben Verzeichnis werden gemeinsam geprüft. Tests decken Sortierung, Präfix, Typfilter, Änderungen zwischen Aufrufen, kurze Puffer und gelöschte Dateien ab.
+
+- [ ] Mit 0 / 100 / 5.000 Treffern direkt aus C# und Bolt messen. Allokationen, JSON-Verarbeitung und Dekodierung von Texturen oder DataAssets getrennt ausweisen. Selten belegte Verzeichnisse und gebündelte Assets einbeziehen.
+
+**Voraussetzungen und Abhängigkeiten:** Desktop sowie C# in Web und Android. Interpreter und `precompileScripts` gemäß [QAL-021](#task-qal-021) getrennt ausweisen.
+
+<a id="task-perf-38"></a>
+
+### PERF-38 – Blockierende Initialisierung der Startszene aufschlüsseln
+
+**Komplexität:** K3 · **Priorität:** P1 · **Status:** teilweise erledigt · **Beleg:** [Windows Release, D3D12](Documentation/Engine-Core/Startup-and-Prefab-Measurements-2026-12.md#startup-scenes)
+
+Mit 10.501 Assets ohne Registry-Snapshot sank die Zeit vom Prozessstart bis zum ersten vollständigen Szenenframe durch parallele Metadatenlesevorgänge im Player von **861 auf 569 ms**, im Editor von **935 auf 688 ms**. Mit vorhandenem Snapshot kein belastbarer Gewinn. Das Bündeln der Mipmap-Berechnung bei 500 Texturen brachte keinen Vorteil und wurde verworfen.
+
+[Texturkosten im Windows-Player](Documentation/Engine-Core/Texture-Decoding-and-Preview-Dependencies-2026-12.md#player-texture-creation) · Bei 500 Texturpfaden und neun Standardtexturen dauerte die Erzeugung einschließlich Pipeline-Abfrage **291,87 ms**, die Übertragung der Basisstufe **7,63 ms**, die Mipmap-Erzeugung **53,06 ms**. CPU-Mipmaps verkürzten die letzte Stufe auf 4,89 ms. In zwei von fünf Paaren dauerte der Start länger, deshalb wurde der Versuch verworfen.
+
+[Skriptkatalog und Startzeit unter Windows](Documentation/Engine-Core/Registry-and-Script-Startup-2026-12.md#startup) · Bei 10.000 Header-Dateien sank die Zeit bis zum ersten vollständigen Frame im Editor von **708 auf 473 ms**, im Player von **378 auf 335 ms**. Der Editor sortierte die Skriptliste dreimal. Dafür benötigte er zusammen 9,73 statt 229,57 ms. Reihenfolge und Anzahl der IDs blieben gleich. Die Messung erfasst die Suche nach Skripten ohne Kompilierung.
+
+[Kleine Szenentexturen unter D3D12](Documentation/Engine-Core/Scene-Texture-Startup-2026-12.md) · Bei 500 unterschiedlichen 16 × 16-PNGs sank die Zahl der GPU-Texturallokationen inklusive neun Standardtexturen von **509 auf 75**. Die Erzeugung im Player dauerte **210,09 → 33,26 ms**. Bis zum ersten abgeschlossenen Frame benötigte der Player **658 → 426 ms**, der Editor **714 → 522 ms**. Bei 1.000 Bildern unterschiedlicher Größe im Player **1.029 → 663 ms**. Ein einzelnes Bild und 500 Verweise auf dasselbe Bild blieben innerhalb weniger Millisekunden. Die Messung umfasst die synchrone Initialisierung ohne Splash und Spielskripte.
+
+[Registry beim Szenenstart unter Windows](Documentation/Engine-Core/Registry-Scan-and-Snapshot-2026-12.md#startup) · Bei 100 fehlenden Textur-IDs und 10.501 Assets ohne Spielskripte dauerte es bis zum ersten vollständigen Frame im Player ohne Splash **368 → 327 ms**, im Editor **463 → 413 ms**. Mit Standard-Splash kein belastbarer Gewinn im Player (1.520 → 1.509 ms). Die Messung endet vor der Prüfung der Eingabebereitschaft.
+
+[Erste angenommene Eingabe im Windows-Player](Documentation/Engine-Core/Flat-Registry-Scans-2026-12.md#first-accepted-input) · Bei 100 fehlenden Textur-IDs ohne Snapshot und ohne Splash erkannte der Player den simulierten Tastendruck nach **485,70 → 466,88 ms**, mit zwei logischen CPUs nach **546,75 → 517,31 ms**. Mit Standard-Splash stieg der Median ohne Snapshot von **1.481 auf 1.496 ms**, mit Snapshot von **1.503 auf 1.522 ms**. Der Test lief im Hintergrund ohne Spielskripte.
+
+- [ ] Mit Splash und Skripten den ersten sichtbaren und bedienbaren Frame erfassen. Schrittweises Laden gegen Gesamtdauer prüfen. Größere Bilder, GPU-Speicher bei teilweise freigegebenen Texturschichten sowie andere Backends messen. Lifecycle-Reihenfolge, Fehler und Headless-Start absichern.
+
+**Voraussetzungen und Abhängigkeiten:** Gleiche Szene im Desktop-Player, Browser und auf Android bzw. iOS. [PERF-27](#task-perf-27) betrifft den asynchronen Pfad, [PERF-29](#task-perf-29) die vorgelagerte Extraktion.
+
+<a id="task-perf-39"></a>
+
+### PERF-39 – Trefferprüfung bei großen interaktiven Oberflächen im Frame messen
+
+**Komplexität:** K3 · **Priorität:** P2 · **Status:** offen · **Beleg:** Lokale CPU-Probe · Windows
+
+`extra-hit-5000-mode-0` brauchte **0,590 ms** im Median der drei Durchgänge (0,454–0,591 ms). Die Probe ruft `UIEventSystem::PickInteractable` für 5.000 überlappende Rechtecke auf. In `Funke-Engine/src/Systems/UIEventSystem.cpp` baut die Ereignisverarbeitung die Zeichenreihenfolge beim ersten benötigten Treffer des Aufrufs auf und nutzt sie für weitere Zeiger desselben Aufrufs.
+
+- [ ] `--extended --case-prefix extra-hit-` mit Spielmenü und Scrollliste abgleichen. `UIEvent.DrawOrder`, `UIEvent.HitTest` und Frame-p95 mit ruhendem und bewegtem Zeiger sowie mehreren gleichzeitigen Berührungen erfassen. Nur bei relevantem Anteil Reihenfolge wiederverwenden. Sichtbarkeit, Sortierung, Clipping, Welt-UI, Popup-Vorrang und Berührungsziele prüfen.
+
+**Voraussetzungen und Abhängigkeiten:** Release-Player auf Desktop und Touch-Gerät. Diese Probe betrifft das eingebaute UI-System. Für die Paket-Widgets gibt es [separate Auswahlmessungen](Documentation/Engine-Core/Loading-and-Tools-Measurements-2026-12.md#large-selections-in-funkeui).
 
 <a id="task-pm-24"></a>
 
@@ -834,7 +1788,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Voraussetzungen:** Laufzeitmessungen benötigen echte Zielbrowser/iOS-Geräte und repräsentative Gerätehardware. Keine Smartphone-/Desktop-Zeiten erfinden; fehlende Ziele bleiben unvermessen. Wiederholte Messläufe zusätzlich.
 
-**Ausgangslage:** iOS und Web verwenden laut Dokumentation interpretiertes C#; kultursensitive Formatierung nutzt außerhalb des Desktops invariante Regeln. Der Audit liefert keine belastbaren plattformspezifischen Geschwindigkeitswerte.
+**Stand 24.12.2026:** [Web-AOT mit `precompileScripts`](Documentation/Scripting/Mono-Interpreter-Measurements-2026-12.md#ahead-of-time-compilation-on-the-web) lief in Chrome in vier Durchgängen je Variante. Ein `OnUpdate` mit Transform-Zugriff kostete pro Entity im Interpreter 0,97 µs und vorkompiliert 0,39 µs. Bei den noch offenen Browsermessungen beide Varianten und deren Downloadgrößen getrennt ausweisen. iOS verwendet weiter den Interpreter.
 
 **Dateien und Einstiegspunkte:**
 
@@ -938,6 +1892,20 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [ ] Keine automatisch erfundene Rechteübertragung oder pauschale Aussage vollständiger rechtlicher Unbedenklichkeit.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/THIRD_PARTY_LICENSES.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Runtime/FunkeAssets/Fonts/LICENSES.md) · [Beleg 3](https://github.com/Ben-Scr/Funke-AssetLibrary/blob/555cc0fdae1f015fba9517ee197260c11a7bf403/index.json)
+
+<a id="task-qal-051"></a>
+
+### QAL-051 – Web: Bildvergleich für 2D, 3D und Nachbearbeitung über Browser hinweg aufbauen
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Prüfauftrag
+
+**Abhängigkeiten:** Desktop-Referenz, weitere Browser-Engine mit WebGPU und mobiles Testgerät
+
+Der [automatische Bildvergleich](Documentation/Engine-Core/Web-Rendering.md#automated-image-comparisons) deckt Compute, Sprites, Himmel, Glas, Wasser, Lichtsonden und die animierte 3D-Szene ab. Die fünf auffälligen Pixel unter SwiftShader mit MSAA4x liegen an zwei Modellkanten. Drei davon verschwanden beim Abschalten der CPU-Partikel. Die bisherigen Windows-Tests mit Firefox und WebKit lieferten keinen nutzbaren WebGPU-Adapter.
+
+- [ ] Die Tests um Text und UI, Kameratexturen, Tiefenkanten, Farbpalette, bewegten Palettennebel und Schatten bei Größenwechsel erweitern. Mit festen Zeitschritten, Kamera und Licht auch Desktop-Referenzen vergleichen.
+- [ ] Für FXAA, HDR und Bloom, AO und indirektes Licht, volumetrischen Kameranebel sowie Bildschirmreflexionen passende Bildbereiche und Toleranzen festlegen. Bei SSR Perspektive und Orthografie vergleichen. Die vorhandenen Glas- und Wasserszenen um Desktop-Referenzen ergänzen.
+- [ ] Auf mindestens einer weiteren Browser-Engine und einem mobilen Gerät prüfen. Hardware- und Softwareadapter getrennt auswerten. Fehlende Kombinationen offen ausweisen.
 
 ## Aufträge mit Komplexität K4
 

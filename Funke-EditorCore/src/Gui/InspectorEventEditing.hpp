@@ -1,5 +1,6 @@
 #pragma once
 #include "Components/UI/InspectorEventBinding.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Scene/Scene.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include <algorithm>
@@ -111,7 +112,7 @@ namespace Funke::EventEditing {
 	}
 	inline uint64_t DecodeUInt64(const std::string& s, uint64_t fallback = 0) {
 		if (s.empty()) return fallback;
-		try { return std::stoull(s); } catch (...) { return fallback; }
+		return Json::ParseDecimalId(s).value_or(fallback);
 	}
 	inline std::array<float, 2> DecodeVec2(const std::string& s) {
 		std::array<float, 2> out{ 0.0f, 0.0f };

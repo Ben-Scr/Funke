@@ -893,6 +893,8 @@ TEST_CASE("Bolt advanced jobs share native ECS data and unwind suspended tasks" 
     } app;
     REQUIRE(app.BeginRun());
     const FinishHeadlessRun finish{app};
+    REQUIRE(app.RunFrame());
+    REQUIRE(app.RunFrame());
     const auto dir=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "Fixtures/BoltScripts";
     constexpr uint64_t guid=0xab04722026011306ull;
     AssetRegistry::RegisterBuiltInAsset(Path::ToUtf8(dir/"MotionData.bolt"),guid+1,AssetKind::Script);

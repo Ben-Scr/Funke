@@ -144,6 +144,8 @@ namespace Funke {
 			static TextureHandle FindTextureByPath(const std::string& path, Filter filter, Wrap u, Wrap v);
 			static TextureHandle FindTextureByPath(const std::string& path);
 			static void LoadDefaultTextures();
+			static TextureHandle UploadImage(const std::string& path, const ImageData& image,
+				Filter filter, Wrap u, Wrap v, std::string canonicalKey);
 
             static std::array<std::string, 9> s_DefaultTextures;
             static std::vector<TextureEntry> s_Textures;

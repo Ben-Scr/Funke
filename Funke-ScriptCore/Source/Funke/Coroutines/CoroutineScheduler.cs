@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 
 namespace Funke.Coroutines;
@@ -21,11 +22,12 @@ internal static class CoroutineScheduler
         public float SecondsRemaining;
     }
 
-    private sealed class ConditionEntry
+    internal sealed class ConditionEntry
     {
         public Action Continuation = null!;
         public CancellationToken Token;
         public Func<bool> Predicate = null!;
+        public ExceptionDispatchInfo? Error;
     }
 
     private sealed class FixedEntry
@@ -77,16 +79,12 @@ internal static class CoroutineScheduler
     }
 
     public static void RegisterCondition(Action continuation, CancellationToken token, Func<bool> predicate)
+        => RegisterCondition(continuation, new ConditionEntry { Predicate = predicate, Token = token });
+
+    internal static void RegisterCondition(Action continuation, ConditionEntry entry)
     {
-        lock (s_Lock)
-        {
-            s_ConditionEntries.Add(new ConditionEntry
-            {
-                Continuation = continuation,
-                Token = token,
-                Predicate = predicate,
-            });
-        }
+        entry.Continuation = continuation;
+        lock (s_Lock) s_ConditionEntries.Add(entry);
     }
 
     public static void RegisterFixedUpdate(Action continuation, CancellationToken token)
@@ -110,7 +108,7 @@ internal static class CoroutineScheduler
         }
         try
         {
-            FunkeSynchronizationContext.Instance.Pump();
+            // A wait started by a posted callback belongs to the next tick.
             int generation;
             lock (s_Lock)
             {
@@ -120,6 +118,7 @@ internal static class CoroutineScheduler
                 (s_ConditionEntries, s_ConditionWork) = (s_ConditionWork, s_ConditionEntries);
             }
 
+            FunkeSynchronizationContext.Instance.Pump();
             ProcessFrameEntries(generation);
             ProcessSecondsEntries(generation, deltaTime);
             ProcessConditionEntries(generation);
@@ -226,7 +225,7 @@ internal static class CoroutineScheduler
             try { ready = entry.Predicate(); }
             catch (Exception ex)
             {
-                Log.Error($"[Coroutine] WaitUntil predicate threw: {ex}");
+                entry.Error = ExceptionDispatchInfo.Capture(ex);
                 ready = true;
             }
             if (generation != Volatile.Read(ref s_Generation)) break;

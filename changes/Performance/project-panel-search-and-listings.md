@@ -1,0 +1,2 @@
+- In the Project panel, a single-result search across 21,000 assets fell from 72.75 to 34.46 ms and a full refresh fell from 29.19 to 20.07 ms on Windows x64 Release with a Ryzen 9 7900X and Radeon RX 7800 XT.
+- In an open folder with 10,000 files, processing a metadata notification fell from 20.08 to 13.44 ms and rebuilding the file grid fell from 20.23 to 17.61 ms on the same Windows system.

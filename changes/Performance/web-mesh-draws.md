@@ -1,0 +1,1 @@
+- Web builds now send each direct 3D mesh draw list to JavaScript in one call. In Marble Ride gameplay at 800×450, median CPU time per frame to encode six WebGPU passes fell from 130 to 103 µs on Strand1 and from 280 to 171 µs on Wald4. The tests used three Release runs per build in Chrome 159 on a Ryzen 9 7900X and Radeon RX 7800 XT. Overall FPS varied by scene and resolution.

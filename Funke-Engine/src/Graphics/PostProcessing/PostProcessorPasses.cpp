@@ -371,9 +371,7 @@ namespace Funke {
 			desc.multisample.count = 1;
 			desc.multisample.mask = 0xFFFFFFFFu;
 
-			wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr;
-			impl.CustomPipelines.emplace(key, pipeline);
-			return pipeline;
+			return layout ? CustomShaderGpu::CreateCachedPipeline(impl.CustomPipelines, key, desc, program) : nullptr;
 		}
 
 		void RunCustomEffectPass(PostProcessor::Impl& impl, uint64_t materialGuid, const Material* material,

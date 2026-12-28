@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Physics/PhysicsLayers.hpp"
+#include "Physics/CompoundMass2D.hpp"
 #include "Scene/Scene.hpp"
 #include <Components/Physics/Collider2D.hpp>
 #include <Components/General/Transform2DComponent.hpp>
@@ -86,7 +87,9 @@ namespace Funke {
 		const b2ShapeId* extra = nullptr;
 		const int extraCount = GetExtraShapes(extra);
 		ForEachExtra(extra, extraCount, [&](b2ShapeId s) { b2Shape_SetDensity(s, m_Density, false); });
-		b2Shape_SetDensity(m_ShapeId, m_Density, true);
+		// Box2D skips an unchanged density. Preserve any pending mass override in that case.
+		if (b2Shape_GetDensity(m_ShapeId) != m_Density)
+			b2Shape_SetDensity(m_ShapeId, m_Density, !DeferCompoundMass2D(m_BodyId));
 	}
 	float Collider2D::GetDensity() const {
 		if (!b2Shape_IsValid(m_ShapeId)) return m_Density;
@@ -195,7 +198,7 @@ namespace Funke {
 		}
 
 		if (b2Shape_IsValid(m_ShapeId)) {
-			b2DestroyShape(m_ShapeId, updateBodyMass);
+			b2DestroyShape(m_ShapeId, updateBodyMass && !DeferCompoundMass2D(m_BodyId));
 		}
 
 		m_ShapeId = b2_nullShapeId;

@@ -84,8 +84,8 @@ public struct Color : System.IEquatable<Color>
     public static Color Lerp(Color a, Color b, float t)
     {
         t = Mathf.Clamp01(t);
-        return new Color(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t,
-                         a.B + (b.B - a.B) * t, a.A + (b.A - a.A) * t);
+        return new Color(Mathf.LerpUnclamped(a.R, b.R, t), Mathf.LerpUnclamped(a.G, b.G, t),
+                         Mathf.LerpUnclamped(a.B, b.B, t), Mathf.LerpUnclamped(a.A, b.A, t));
     }
 
     // ── Hex ─────────────────────────────────────────────────────

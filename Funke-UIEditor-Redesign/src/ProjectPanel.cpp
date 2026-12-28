@@ -25,6 +25,7 @@
 #include "Core/Platform.hpp"
 #include "Core/Window.hpp"
 #include "Editor/ExternalEditor.hpp"
+#include "Editor/ProjectFolders.hpp"
 #include "Graphics/CustomShader.hpp"
 #include "Graphics/GltfImporter.hpp"
 #include "Graphics/Material.hpp"
@@ -83,16 +84,6 @@ namespace Funke::UIEditor {
 
 		constexpr Key k_Column = k_ProjectFirst, k_Fold = k_ProjectFirst + 1;
 
-		bool IsHidden(const fs::path& path) {
-			const std::string name = Path::ToUtf8(path.filename());
-			if (name.empty() || name[0] == '.') return true;
-			const std::string extension = Path::ToUtf8(path.extension());
-			return extension == ".corrupt" || AssetRegistry::IsMetaFilePath(name);
-		}
-
-		bool IsPicture(std::string_view extension) {
-			return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".tga" || extension == ".bmp";
-		}
 
 		// To the Recycle Bin where the platform has one, so a deleted asset can be brought back; elsewhere removed.
 		bool MoveToTrash(const fs::path& path, std::string& error) {
@@ -415,7 +406,7 @@ namespace Funke::UIEditor {
 				WatchAssets();
 				if (!m_Host.IsPanelShown("Project")) return;
 				PumpSearch();
-				if (m_SliceEpoch != GetSpriteSliceEpoch() && m_Scanned) ListFolder(m_Grid.Path());
+				if (!m_SearchJob && m_Scanned && m_SliceEpoch != GetSpriteSliceEpoch()) ListFolder(m_Grid.Path());
 				UpdatePreviews(m_Poll <= dt);
 				// Tiles get icons made for their size: the zoom slider makes them again.
 				if (m_Scanned && TileArt() != m_TileArt) ListFolder(m_Grid.Path());
@@ -575,15 +566,11 @@ namespace Funke::UIEditor {
 				root.IconColor = color;
 				root.Expanded = true;
 				const fs::path assets = Path::FromUtf8(m_Host.Context().GetPaths().Assets);
-				std::error_code error;
-				std::vector<fs::path> dirs;
-				for (fs::recursive_directory_iterator it(assets, fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error)) {
-					if (IsHidden(it->path())) { if (it->is_directory(error)) it.disable_recursion_pending(); continue; }
-					if (it->is_directory(error)) dirs.push_back(it->path());
-				}
+				auto dirs = ListProjectFolders(assets);
 				std::sort(dirs.begin(), dirs.end());
 				for (const fs::path& dir : dirs) {
-					std::string key = "Assets/" + Path::ToUtf8(fs::relative(dir, assets, error));
+					// Keys follow the spelling in the listing, including directory links.
+					std::string key = "Assets/" + Path::ToUtf8(dir.lexically_relative(assets));
 					std::replace(key.begin(), key.end(), '\\', '/');
 					const std::string parent = key.substr(0, key.rfind('/'));
 					Kit::TreeNode& node = folders.Add(key, Path::ToUtf8(dir.filename()), parent, FileIcon({}, true, palette, color, folders.IconSize));
@@ -627,9 +614,12 @@ namespace Funke::UIEditor {
 
 			void ReloadAssets(const std::vector<std::string>& paths) {
 				std::unordered_map<std::string, bool> textures;
+				std::unordered_set<fs::path> parents;
 				bool content = false, registry = false;
+				ProjectPreviewChanges previews;
 				for (const auto& changed : paths) {
 					auto file = Path::FromUtf8(changed);
+					if (m_Scanned) parents.insert(file.parent_path());
 					auto extension = Path::ToUtf8(file.extension());
 					auto lower = [](std::string value) {
 						for (char& ch : value) ch = char(std::tolower(static_cast<unsigned char>(ch)));
@@ -638,8 +628,10 @@ namespace Funke::UIEditor {
 					const bool meta = lower(extension) == ".meta";
 					if (meta) file.replace_extension();
 					const auto path = Path::ToUtf8(file);
-					registry |= AssetRegistry::RefreshAssetPathIncremental(path, meta);
+					uint64_t asset = 0;
+					registry |= AssetRegistry::RefreshAssetPathIncremental(path, meta, asset);
 					extension = lower(Path::ToUtf8(file.extension()));
+					previews.Include(extension, meta, asset);
 					if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tga")
 						textures[path] |= !meta;
 					else if (!meta && extension != ".json") content = true;
@@ -652,20 +644,57 @@ namespace Funke::UIEditor {
 					SkyAmbient::ClearCache();
 					NotifySpriteSliceEpochBumped();
 				}
-				if (TextureManager::ResolveMissingSceneTextures() || registry || content) PrefabTemplateCache::Get().InvalidateAll();
+				const bool resolved = TextureManager::ResolveMissingSceneTextures();
+				if (resolved || registry || content) PrefabTemplateCache::Get().InvalidateAll();
 				if (content) {
 #if FUNKE_WITH_AUDIO
 					AudioManager::ReloadChangedFromDisk();
 #endif
-					FontManager::ReloadChangedFromDisk();
-					if (ScriptEngine::IsInitialized()) DataAssetManager::ReloadChangedFromDisk();
-					MaterialLibrary::ReloadChangedFromDisk();
-					AnimationClipLibrary::ReloadChangedFromDisk();
-					AnimatorControllerLibrary::ReloadChangedFromDisk();
+					previews.Visual |= FontManager::ReloadChangedFromDisk() != 0;
+					if (ScriptEngine::IsInitialized()) previews.Visual |= DataAssetManager::ReloadChangedFromDisk() != 0;
+					std::vector<uint64_t> reloaded;
+					MaterialLibrary::ReloadChangedFromDisk(&reloaded);
+					previews.VisualAssets.insert(reloaded.begin(), reloaded.end());
+					previews.Visual |= AnimationClipLibrary::ReloadChangedFromDisk() != 0;
+					previews.Visual |= AnimatorControllerLibrary::ReloadChangedFromDisk() != 0;
 				}
 				// Imported models own decoded images, including ones supplied after the model was dropped.
-				if (content || !textures.empty()) MeshLibrary::ReloadChangedFromDisk();
-				if (m_Scanned) RefreshProject();
+				if (content || !textures.empty()) previews.Meshes |= MeshLibrary::ReloadChangedFromDisk() != 0;
+				if (m_Scanned) {
+					if (registry || resolved || previews.Metadata) {
+						m_Prefabs.MarkAllStale();
+						m_Models.MarkAllStale();
+					}
+					else {
+						if (previews.Visual) m_Prefabs.MarkAllStale();
+						else if (previews.HasPrefabChanges() || previews.HasVisualChanges())
+							m_Prefabs.MarkSourcesStale(previews);
+						if (previews.HasVisualChanges()) m_Models.MarkReloadedAssetsStale(previews);
+					}
+					// The watcher reports files, including old and new paths on directory renames.
+					// Keep the tree if each affected folder still exists under its original key.
+					const auto root = Path::FromUtf8(m_Host.Context().GetPaths().Assets);
+					const bool rebuild = std::any_of(parents.begin(), parents.end(), [&](const fs::path& dir) {
+						std::error_code error;
+						return !fs::is_directory(dir, error) || (dir != root && !m_Grid.Folders().Find(AssetKey(Path::ToUtf8(dir))));
+					});
+					if (rebuild) ScanFolders();
+					const auto shown = ToDisk(m_Grid.Path());
+					if (!m_Grid.Search().empty()) {
+						// PumpSearch publishes the refreshed matches. Don't rebuild the
+						// previous results just before replacing them.
+						std::error_code error;
+						m_Stamp = fs::last_write_time(shown, error);
+						StartSearch();
+					}
+					else if (rebuild || ProjectFolderNeedsRefresh(shown, m_Stamp, parents)) {
+						ListFolder(m_Grid.Path(), !rebuild);
+					}
+					else if (m_Previews.empty()) {
+						// A folder without pictures has no sprite sheets to refresh.
+						m_SliceEpoch = GetSpriteSliceEpoch();
+					}
+				}
 				m_Host.Invalidate();
 			}
 
@@ -762,14 +791,6 @@ namespace Funke::UIEditor {
 				ListFolder(m_Grid.Path());
 			}
 
-			// The search covers all of Assets, so the folder walk runs on a worker.
-			struct SearchJob {
-				std::atomic<bool> Cancel = false, Done = false;
-				std::string Query;
-				std::vector<fs::directory_entry> Found;
-				bool Truncated = false;
-			};
-
 			void StopSearch() {
 				if (m_SearchJob) m_SearchJob->Cancel = true;
 				if (m_SearchThread.joinable()) m_SearchThread.join();
@@ -790,32 +811,14 @@ namespace Funke::UIEditor {
 			void StartSearch() {
 				if (m_SearchJob) m_SearchJob->Cancel = true;
 				if (m_SearchThread.joinable()) m_SearchThread.join();
-				auto job = std::make_shared<SearchJob>();
+				auto job = std::make_shared<ProjectAssetSearch>();
 				job->Query = m_Grid.Search();
 				m_SearchJob = job;
 				m_SearchThread = std::thread([job, root = Path::FromUtf8(m_Host.Context().GetPaths().Assets)] {
-					try { FindAssets(root, *job); }
+					try { job->Run(root); }
 					catch (const std::exception& e) { FNK_CORE_ERROR_TAG("UIEditor", "Asset search failed: {}", e.what()); }
 					job->Done = true;
 				});
-			}
-
-			static void FindAssets(const fs::path& root, SearchJob& job) {
-				constexpr size_t k_MaxFound = 1000;
-				const auto same = [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
-				std::error_code error;
-				for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error)) {
-					if (job.Cancel) return;
-					std::error_code ec;
-					if (IsHidden(it->path())) {
-						if (it->is_directory(ec)) it.disable_recursion_pending();
-						continue;
-					}
-					const std::string name = Path::ToUtf8(it->path().filename());
-					if (std::search(name.begin(), name.end(), job.Query.begin(), job.Query.end(), same) == name.end()) continue;
-					if (job.Found.size() == k_MaxFound) { job.Truncated = true; return; }
-					job.Found.push_back(*it);
-				}
 			}
 
 			void PumpSearch() {
@@ -843,10 +846,27 @@ namespace Funke::UIEditor {
 			}
 
 			// The folder's entries, or the last search result while the search field has text.
-			void ListFolder(const std::string& path) {
+			void ListFolder(const std::string& path, bool reloading = false) {
 				const fs::path disk = ToDisk(path);
 				std::error_code error;
 				m_Stamp = fs::last_write_time(disk, error);
+				ProjectFolderListing listing;
+				if (m_Found) {
+					listing.AddSearchResults(*m_Found);
+				} else {
+					for (fs::directory_iterator it(disk, error), end; !error && it != end; it.increment(error))
+						listing.Add(*it);
+				}
+				// Folders first, then by name.
+				listing.Sort();
+				// For a watcher notification, keep a plain grid only after checking
+				// the entire fresh listing. Preview tiles still need their own updates.
+				if (reloading && !m_Found && m_Previews.empty() && m_TileArt == TileArt()
+					&& m_Grid.Folders().Selected() == path && listing.MatchesTiles(m_Grid.Items, path)) {
+					m_SliceEpoch = GetSpriteSliceEpoch();
+					return;
+				}
+
 				// A new scene or a file change can shift the sorted tiles under the selection.
 				std::unordered_map<std::string, size_t> selected;
 				for (int index : m_Grid.Selection()) {
@@ -864,30 +884,17 @@ namespace Funke::UIEditor {
 				m_Grid.Items.clear();
 				m_VisiblePreviews.clear();
 				m_Previews.clear();
-				std::vector<fs::directory_entry> entries;
-				if (m_Found) {
-					for (const auto& entry : *m_Found) if (fs::exists(entry.path(), error)) entries.push_back(entry);
-				} else {
-					for (fs::directory_iterator it(disk, error), end; !error && it != end; it.increment(error))
-						if (!IsHidden(it->path())) entries.push_back(*it);
-				}
-				// Folders first, then by name.
-				std::sort(entries.begin(), entries.end(), [](const fs::directory_entry& a, const fs::directory_entry& b) {
-					std::error_code e;
-					const bool da = a.is_directory(e), db = b.is_directory(e);
-					return da != db ? da : a.path().filename() < b.path().filename();
-				});
 				const Kit::Palette& palette = m_Host.Palette();
 				m_TileArt = TileArt();
-				for (const fs::directory_entry& entry : entries) {
+				for (auto& entry : listing.Entries) {
 					Kit::AssetItem& item = m_Grid.Items.emplace_back();
-					item.Folder = entry.is_directory(error);
-					item.Name = Path::ToUtf8(entry.path().filename());
-					item.Path = m_Found ? AssetKey(Path::ToUtf8(entry.path())) : path + "/" + item.Name;
+					item.Folder = entry.Folder;
+					item.Name = std::move(entry.Label);
+					item.Path = m_Found ? AssetKey(Path::ToUtf8(entry.SearchPath)) : path + "/" + item.Name;
 					if (auto it = selected.find(item.Path); it != selected.end()) restored[it->second] = int(m_Grid.Items.size()) - 1;
-					item.Glyph = FileIcon(entry.path(), item.Folder, palette, item.IconColor, TileArt());
+					item.Glyph = FileIcon(entry.Name, item.Folder, palette, item.IconColor, TileArt());
 					if (item.Folder) continue;
-					std::string extension = Path::ToUtf8(entry.path().extension());
+					std::string extension = Path::ToUtf8(entry.Name.extension());
 					std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return char(std::tolower(c)); });
 					if (IsForeignShader(extension)) {
 						item.Note = "Source only";
@@ -898,12 +905,12 @@ namespace Funke::UIEditor {
 					const bool video = IsVideoFileExtension(extension);
 					if (video || extension == ".prefab" || extension == k_MaterialExtension || IsMeshFileExtension(extension)) {
 						const auto type = video ? PreviewKind::Video : extension == ".prefab" ? PreviewKind::Prefab : PreviewKind::Model;
-						m_Previews.push_back({ m_Grid.Items.size() - 1, Path::ToUtf8(entry.path()), type });
+						m_Previews.push_back({ m_Grid.Items.size() - 1, entry.DiskPath(disk), type });
 						item.Tag = m_Previews.size();
 					} else if (IsPicture(extension)) {
-						m_Previews.push_back({ m_Grid.Items.size() - 1, Path::ToUtf8(entry.path()), PreviewKind::Picture });
+						m_Previews.push_back({ m_Grid.Items.size() - 1, entry.DiskPath(disk), PreviewKind::Picture });
 						item.Tag = m_Previews.size();
-						const auto meta = AssetRegistry::ReadTextureMeta(Path::ToUtf8(entry.path()));
+						const auto meta = listing.ReadTexture(m_Previews.back().Path, item.Name);
 						if (meta.Sprites.empty()) continue;
 						m_Sheets.insert(int(m_Grid.Items.size() - 1));
 						const auto parent = item.Path;
@@ -1983,7 +1990,7 @@ namespace Funke::UIEditor {
 			std::vector<PreviewTile> m_Previews;
 			std::vector<size_t> m_VisiblePreviews;
 			bool m_Restoring = false, m_EndingSearch = false;
-			std::shared_ptr<SearchJob> m_SearchJob;
+			std::shared_ptr<ProjectAssetSearch> m_SearchJob;
 			std::thread m_SearchThread;
 			fs::path m_SelectWhenFound;
 			std::optional<std::vector<fs::directory_entry>> m_Found;

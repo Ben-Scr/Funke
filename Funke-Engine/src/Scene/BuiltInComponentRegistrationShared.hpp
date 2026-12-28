@@ -5,6 +5,7 @@
 // split across one TU per category, and why the call order there must not change.
 
 #include "Collections/Color.hpp"
+#include "Serialization/JsonId.hpp"
 #include "Components/Graphics/ImageComponent.hpp"
 #include "Components/UI/InspectorEventBinding.hpp"
 #include "Core/UUID.hpp"
@@ -15,7 +16,6 @@
 #include "Serialization/Json.hpp"
 #include "Serialization/EntityReferenceSerialization.hpp"
 
-#include <charconv>
 #include <cstdint>
 #include <string>
 
@@ -114,12 +114,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 
 	// Asset GUIDs are written as decimal strings: JSON doubles cannot hold 64 bits, and build pruning finds digit runs.
 	inline uint64_t ReadGuid(const Json::Value* v) {
-		if (!v) return 0;
-		if (v->IsNumber()) return v->AsUInt64Or(0);
-		const std::string text = v->AsStringOr();
-		uint64_t guid = 0;
-		const auto result = std::from_chars(text.data(), text.data() + text.size(), guid);
-		return result.ec == std::errc() ? guid : 0;
+		return v ? Json::ReadId(*v).value_or(0) : 0;
 	}
 
 	inline uint64_t ReadGuid(const Json::Value& v, const char* key) {
@@ -131,10 +126,8 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 		return Json::Value(std::to_string(static_cast<uint64_t>(uuid)));
 	}
 	inline UUID UIUuidFromJson(const Json::Value& v, UUID fallback) {
-		if (!v.IsString()) return fallback;
-		const std::string s = v.AsStringOr("");
-		if (s.empty()) return fallback;
-		try { return UUID(std::stoull(s)); } catch (...) { return fallback; }
+		if (const auto id = Json::ParseDecimalId(v.AsStringOr())) return UUID(*id);
+		return fallback;
 	}
 
 	inline Json::Value UIEntityHandleToJson(const Entity& owner, EntityHandle h) {
@@ -190,11 +183,8 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			row.AddMember("argKind", Json::Value(static_cast<int>(b.ArgumentKind)));
 			std::string argument = b.ArgumentValue;
 			if (b.ArgumentKind == InspectorEventArgKind::EntityRef && !argument.empty()) {
-				try {
-					std::size_t end = 0;
-					const uint64_t id = std::stoull(argument, &end);
-					if (end == argument.size()) argument = std::to_string(Detail::MapWrittenEntityReference(id));
-				} catch (...) {}
+				if (const auto id = Json::ParseDecimalId(argument))
+					argument = std::to_string(Detail::MapWrittenEntityReference(*id));
 			}
 			row.AddMember("argValue", Json::Value(argument));
 			array.Append(std::move(row));
@@ -236,10 +226,8 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 						b.TargetEntityUUID = s->TranslateEntityRef(b.TargetEntityUUID);
 					}
 					if (b.ArgumentKind == InspectorEventArgKind::EntityRef && !b.ArgumentValue.empty()) {
-						try {
-							const uint64_t argId = std::stoull(b.ArgumentValue);
-							if (argId != 0) b.ArgumentValue = std::to_string(s->TranslateEntityRef(argId));
-						} catch (...) {}
+						if (const auto id = Json::ParseDecimalId(b.ArgumentValue); id && *id != 0)
+							b.ArgumentValue = std::to_string(s->TranslateEntityRef(*id));
 					}
 				}
 			});

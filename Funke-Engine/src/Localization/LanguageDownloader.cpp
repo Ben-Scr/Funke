@@ -4,6 +4,7 @@
 #include "Core/Log.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Serialization/Path.hpp"
+#include "Serialization/StagedFile.hpp"
 #include "Utils/Hash.hpp"
 #include "Utils/PackageToolPath.hpp"
 #include "Utils/Process.hpp"
@@ -118,9 +119,9 @@ namespace Funke::Localization {
 		std::error_code ec;
 		std::filesystem::create_directories(item.TargetPath.parent_path(), ec);
 
-		std::filesystem::path tempPath = item.TargetPath;
-		tempPath += ".dl.tmp";
-		std::filesystem::remove(tempPath, ec);
+		StagedFile download(item.TargetPath);
+		download.Close();
+		const auto& tempPath = download.GetPath();
 
 		// Process::Run decodes arguments as UTF-8; path::string() would hand it the ANSI code page.
 		std::vector<std::string> command;
@@ -137,7 +138,6 @@ namespace Funke::Localization {
 
 		const Process::Result result = Process::Run(command, {}, std::chrono::minutes(2));
 		if (!result.Succeeded()) {
-			std::filesystem::remove(tempPath, ec);
 			outError = "PackageTool exited with code " + std::to_string(result.ExitCode);
 			FNK_CORE_WARN_TAG("Localization", "Download failed for {}: {}", item.Url, result.Output);
 			return false;
@@ -146,7 +146,6 @@ namespace Funke::Localization {
 		if (item.ExpectedSizeBytes > 0) {
 			const std::uintmax_t actual = std::filesystem::file_size(tempPath, ec);
 			if (ec || actual != item.ExpectedSizeBytes) {
-				std::filesystem::remove(tempPath, ec);
 				outError = "Size mismatch (expected " + std::to_string(item.ExpectedSizeBytes)
 					+ ", got " + (ec ? std::string("unreadable") : std::to_string(actual)) + ")";
 				return false;
@@ -156,18 +155,12 @@ namespace Funke::Localization {
 		if (!item.ExpectedSha256.empty()) {
 			std::string verifyError;
 			if (!VerifySha256(tempPath, item.ExpectedSha256, verifyError)) {
-				std::filesystem::remove(tempPath, ec);
 				outError = verifyError;
 				return false;
 			}
 		}
 
-		std::filesystem::remove(item.TargetPath, ec);
-		std::filesystem::rename(tempPath, item.TargetPath, ec);
-		if (ec) {
-			outError = "Rename to target failed: " + ec.message();
-			return false;
-		}
+		download.Publish(item.TargetPath);
 
 		FNK_CORE_INFO_TAG("Localization", "Downloaded '{}' ({})",
 			Path::ToUtf8(item.TargetPath), item.Url);

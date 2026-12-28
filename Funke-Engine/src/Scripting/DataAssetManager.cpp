@@ -12,6 +12,7 @@
 #endif
 #include "Core/Log.hpp"
 
+#include <algorithm>
 #include <mutex>
 #include <unordered_map>
 #include <utility>
@@ -23,9 +24,12 @@ namespace Funke {
 		constexpr int k_DataAssetVersion = 1;
 
 		std::mutex s_Mutex;
-		std::unordered_map<uint64_t, std::string> s_LoadedTypes; // guid -> C# type name
-
 		using FieldList = std::vector<std::pair<std::string, std::string>>;
+		struct LoadedAsset {
+			std::string Type;
+			FieldList Defaults;
+		};
+		std::unordered_map<uint64_t, LoadedAsset> s_Loaded;
 
 		// The editor writes in the project's "Asset format" setting; a standalone
 		// runtime always writes binary. Reads auto-detect either way.
@@ -43,14 +47,7 @@ namespace Funke {
 #endif
 		}
 
-		// Read + parse a .dataasset file into its C# type and name->value field map
-		// (values in the scripting wire format). False if missing or malformed.
-		bool ReadFile(uint64_t guid, std::string& outType, FieldList& outFields) {
-			const std::string path = AssetRegistry::ResolvePath(guid);
-			if (path.empty())
-				return false;
-
-			KnownFileStamps::Record(path);
+		bool ReadDocument(const std::string& path, std::string& outType, FieldList* outFields) {
 			// ReadRootFromFile auto-detects JSON vs the binary container.
 			std::string error;
 			Json::Value root;
@@ -64,16 +61,44 @@ namespace Funke {
 			if (outType.empty())
 				return false;
 
-			if (const Json::Value* fields = root.FindMember("fields"); fields && fields->IsObject()) {
-				for (const auto& [name, value] : fields->GetObject())
-					outFields.emplace_back(name, value.AsStringOr(""));
+			const auto* fields = root.FindMember("fields");
+			if (!fields) return true;
+			if (!fields->IsObject()) {
+				FNK_CORE_ERROR_TAG("DataAsset", "Expected a fields object in '{}'", path);
+				return false;
+			}
+			for (const auto& [name, value] : fields->GetObject()) {
+				if (!value.IsString()) {
+					FNK_CORE_ERROR_TAG("DataAsset", "Expected a string for field '{}' in '{}'", name, path);
+					return false;
+				}
+				if (outFields) outFields->emplace_back(name, value.AsStringOr());
 			}
 			return true;
 		}
 
+		bool ReadFile(uint64_t guid, std::string& outType, FieldList& outFields) {
+			const std::string path = AssetRegistry::ResolvePath(guid);
+			if (path.empty()) return false;
+			KnownFileStamps::Record(path);
+			return ReadDocument(path, outType, &outFields);
+		}
+
 		void MarkLoaded(uint64_t guid, const std::string& type) {
+			// Capture constructor values before replay, including fields absent from a new file.
+			LoadedAsset asset{ type, {} };
+			Json::Value fields;
+			const char* json = ScriptEngine::GetDataAssetFields(guid);
+			if (json && Json::TryParseUnique(json, fields) && fields.IsArray()) {
+				for (const auto& field : fields.GetArray()) {
+					const auto* name = field.FindMember("name");
+					const auto* value = field.FindMember("value");
+					if (name && name->IsString() && value && value->IsString())
+						asset.Defaults.emplace_back(name->AsStringOr(), value->AsStringOr());
+				}
+			}
 			std::lock_guard<std::mutex> lock(s_Mutex);
-			s_LoadedTypes[guid] = type;
+			s_Loaded.emplace(guid, std::move(asset));
 		}
 
 		void ReplayFields(uint64_t guid, const FieldList& fields) {
@@ -105,7 +130,7 @@ namespace Funke {
 			return false;
 		{
 			std::lock_guard<std::mutex> lock(s_Mutex);
-			if (s_LoadedTypes.find(guid) != s_LoadedTypes.end())
+			if (s_Loaded.find(guid) != s_Loaded.end())
 				return true;
 		}
 		return Instantiate(guid);
@@ -114,7 +139,7 @@ namespace Funke {
 	void DataAssetManager::Unload(uint64_t guid) {
 		{
 			std::lock_guard<std::mutex> lock(s_Mutex);
-			if (s_LoadedTypes.erase(guid) == 0)
+			if (s_Loaded.erase(guid) == 0)
 				return;
 		}
 		ScriptEngine::DestroyDataAssetInstance(guid);
@@ -122,16 +147,18 @@ namespace Funke {
 
 	void DataAssetManager::DropAll() {
 		std::lock_guard<std::mutex> lock(s_Mutex);
-		s_LoadedTypes.clear();
+		s_Loaded.clear();
 	}
 
 	void DataAssetManager::ReloadAll() {
 		std::vector<uint64_t> guids;
 		{
 			std::lock_guard<std::mutex> lock(s_Mutex);
-			guids.reserve(s_LoadedTypes.size());
-			for (const auto& [guid, type] : s_LoadedTypes)
+			guids.reserve(s_Loaded.size());
+			for (const auto& [guid, type] : s_Loaded)
 				guids.push_back(guid);
+			// The assembly swap discarded the instances. Publish only successful replacements.
+			s_Loaded.clear();
 		}
 
 		struct Pending { uint64_t Guid; std::string Type; FieldList Fields; };
@@ -141,19 +168,14 @@ namespace Funke {
 		for (uint64_t guid : guids) {
 			Pending p;
 			p.Guid = guid;
-			if (ReadFile(guid, p.Type, p.Fields) && ScriptEngine::DataAssetClassExists(p.Type)) {
+			if (ReadFile(guid, p.Type, p.Fields) && ScriptEngine::DataAssetClassExists(p.Type)
+				&& ScriptEngine::CreateDataAssetInstance(p.Type, guid) != 0) {
+				MarkLoaded(guid, p.Type);
 				pending.push_back(std::move(p));
-			} else {
-				std::lock_guard<std::mutex> lock(s_Mutex);
-				s_LoadedTypes.erase(guid); // file or type gone — can't re-hydrate
 			}
 		}
 
-		// Create every instance first so cross-asset references resolve during replay.
-		for (const Pending& p : pending) {
-			if (ScriptEngine::CreateDataAssetInstance(p.Type, p.Guid) != 0)
-				MarkLoaded(p.Guid, p.Type);
-		}
+		// Replay after all instances exist so references between assets can resolve.
 		for (const Pending& p : pending)
 			ReplayFields(p.Guid, p.Fields);
 	}
@@ -162,7 +184,8 @@ namespace Funke {
 		std::vector<std::pair<uint64_t, std::string>> loaded;
 		{
 			std::lock_guard<std::mutex> lock(s_Mutex);
-			loaded.assign(s_LoadedTypes.begin(), s_LoadedTypes.end());
+			loaded.reserve(s_Loaded.size());
+			for (const auto& [guid, asset] : s_Loaded) loaded.emplace_back(guid, asset.Type);
 		}
 
 		size_t reloaded = 0;
@@ -178,7 +201,17 @@ namespace Funke {
 				continue;
 
 			if (type == loadedType) {
-				// Replay onto the live instance so script references to it stay valid.
+				// Undo and external edits can remove fields. Preserve the instance held by scripts.
+				FieldList defaults;
+				{
+					std::lock_guard<std::mutex> lock(s_Mutex);
+					const auto it = s_Loaded.find(guid);
+					if (it == s_Loaded.end()) continue;
+					defaults = it->second.Defaults;
+				}
+				for (auto& field : defaults)
+					if (std::none_of(fields.begin(), fields.end(), [&](const auto& f) { return f.first == field.first; }))
+						fields.emplace_back(std::move(field));
 				ReplayFields(guid, fields);
 			}
 			else {
@@ -192,19 +225,18 @@ namespace Funke {
 	}
 
 	const char* DataAssetManager::GetFields(uint64_t guid) {
-		Load(guid);
-		return ScriptEngine::GetDataAssetFields(guid);
+		return Load(guid) ? ScriptEngine::GetDataAssetFields(guid) : nullptr;
 	}
 
 	void DataAssetManager::SetField(uint64_t guid, const std::string& fieldName, const std::string& value) {
-		Load(guid);
+		if (!Load(guid)) return;
 		ScriptEngine::SetDataAssetField(guid, fieldName.c_str(), value.c_str());
 	}
 
 	std::string DataAssetManager::GetTypeName(uint64_t guid) {
 		std::lock_guard<std::mutex> lock(s_Mutex);
-		auto it = s_LoadedTypes.find(guid);
-		return it != s_LoadedTypes.end() ? it->second : std::string();
+		auto it = s_Loaded.find(guid);
+		return it != s_Loaded.end() ? it->second.Type : std::string();
 	}
 
 	bool DataAssetManager::Save(uint64_t guid) {
@@ -212,25 +244,34 @@ namespace Funke {
 		if (path.empty() || !Load(guid))
 			return false;
 
+		// A rejected external edit leaves the previous instance live. Check the file even before the next reload.
+		std::string diskType;
+		if (!ReadDocument(path, diskType, nullptr) || diskType != GetTypeName(guid))
+			return false;
+
 		// GetDataAssetFields returns the inspector field array [{name,type,value,...}];
 		// persist only the name->value pairs (metadata comes from the class attributes).
 		const char* fieldsJson = ScriptEngine::GetDataAssetFields(guid);
-		Json::Value parsed = Json::Parse(fieldsJson ? fieldsJson : "[]");
+		Json::Value parsed;
+		if (!fieldsJson || !Json::TryParseUnique(fieldsJson, parsed) || !parsed.IsArray()) {
+			FNK_CORE_ERROR_TAG("DataAsset", "Could not read live fields for '{}'", path);
+			return false;
+		}
 
 		Json::Value root = Json::Value::MakeObject();
 		root.AddMember("version", Json::Value(k_DataAssetVersion));
-		root.AddMember("type", Json::Value(GetTypeName(guid)));
+		root.AddMember("type", Json::Value(diskType));
 
 		Json::Value fields = Json::Value::MakeObject();
-		if (parsed.IsArray()) {
-			for (const Json::Value& field : parsed.GetArray()) {
-				if (!field.IsObject())
-					continue;
-				const Json::Value* name = field.FindMember("name");
-				const Json::Value* value = field.FindMember("value");
-				if (name && value)
-					fields.AddMember(name->AsStringOr(""), Json::Value(value->AsStringOr("")));
+		for (const Json::Value& field : parsed.GetArray()) {
+			const Json::Value* key = field.FindMember("name");
+			const Json::Value* value = field.FindMember("value");
+			const std::string name = key ? key->AsStringOr() : std::string();
+			if (name.empty() || fields.FindMember(name) || !value || !value->IsString()) {
+				FNK_CORE_ERROR_TAG("DataAsset", "Invalid live field for '{}'", path);
+				return false;
 			}
+			fields.AddMember(name, *value);
 		}
 		root.AddMember("fields", std::move(fields));
 
@@ -263,6 +304,6 @@ namespace Funke {
 namespace Funke {
     size_t DataAssetManager::GetLoadedCount() {
         std::lock_guard<std::mutex> lock(s_Mutex);
-        return s_LoadedTypes.size();
+        return s_Loaded.size();
     }
 }

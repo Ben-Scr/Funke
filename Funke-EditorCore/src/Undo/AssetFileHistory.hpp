@@ -57,6 +57,8 @@ namespace Funke {
 		uint64_t GetUsedBytes() const;
 		// What the budget cost since the last call, for the status bar; empty when no step was dropped.
 		std::string TakeNotice() { return std::exchange(m_Notice, {}); }
+		// Move one file without replacing an existing destination or moving a .meta sidecar.
+		static void RenameExclusive(const std::filesystem::path& from, const std::filesystem::path& to);
 		static bool MoveAsset(const std::filesystem::path& from, const std::filesystem::path& to);
 		static bool DestinationAvailable(const std::filesystem::path& path);
 	private:

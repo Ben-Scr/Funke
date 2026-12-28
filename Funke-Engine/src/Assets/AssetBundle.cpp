@@ -1,6 +1,8 @@
 #include "pch.hpp"
 #include "Assets/AssetBundle.hpp"
+#include "Assets/ObjBundleDecoder.hpp"
 #include "Serialization/Path.hpp"
+#include "Serialization/StagedFile.hpp"
 #include "../../../vendor/zstd/zstd.h"
 
 #define LZ4LIB_VISIBILITY
@@ -16,6 +18,10 @@
 #include <memory>
 #include <mutex>
 #include <string_view>
+#if defined(__EMSCRIPTEN__)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace Funke {
 	namespace {
@@ -218,8 +224,6 @@ namespace Funke {
 			error = "Unsupported asset bundle compression";
 			return false;
 		}
-		auto temporary = destination;
-		temporary += ".tmp";
 		try {
 			std::vector<std::string> names;
 			for (const auto& file : relativeFiles) {
@@ -230,7 +234,9 @@ namespace Funke {
 			std::sort(names.begin(), names.end());
 			if (names.size() > 1000000) throw std::runtime_error("Too many bundle entries");
 			std::unordered_map<std::string, bool> unique;
-			std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+			StagedFile temporary(destination);
+			temporary.Close();
+			std::ofstream out(temporary.GetPath(), std::ios::binary | std::ios::trunc);
 			out.exceptions(std::ios::badbit | std::ios::failbit);
 			out.write(k_Magic.data(), k_Magic.size());
 			WriteNumber(out, static_cast<std::uint32_t>(names.size()));
@@ -332,12 +338,10 @@ namespace Funke {
 			out.seekp(12);
 			WriteNumber(out, indexOffset);
 			out.close();
-			std::filesystem::rename(temporary, destination);
+			temporary.Publish(destination);
 			return true;
 		} catch (const std::exception& ex) {
 			error = ex.what();
-			std::error_code cleanup;
-			std::filesystem::remove(temporary, cleanup);
 			return false;
 		}
 	}
@@ -369,7 +373,8 @@ namespace Funke {
 					|| !ReadNumbers(in, entry.Offset, entry.Size, entry.StoredSize, entry.Checksum, entry.Codec)
 					|| entry.Offset != nextOffset || entry.Offset > indexOffset || entry.StoredSize > indexOffset - entry.Offset
 					|| entry.Size > k_MaxEntrySize || entry.Size > k_MaxBundleDecodedSize - totalDecodedSize
-					|| entry.Codec > static_cast<std::uint32_t>(AssetBundleCompression::Zstd)
+					|| entry.Codec > ObjBundle::Codec
+					|| (entry.Codec == ObjBundle::Codec && (entry.Size > ObjBundle::MaxText || !entry.Path.ends_with(".obj")))
 					|| (entry.Codec == 0 && entry.StoredSize != entry.Size)
 					|| (entry.Codec != 0 && (entry.StoredSize == 0 || entry.StoredSize >= entry.Size
 						|| !CompressionRatioAllowed(entry.Size, entry.StoredSize))))
@@ -399,12 +404,22 @@ namespace Funke {
 			const auto found = m_Entries.find(Key(relativePath));
 			if (found == m_Entries.end()) throw std::runtime_error("Asset is not in the bundle");
 			const auto& entry = found->second;
-			const auto readBytes = entry.Codec == 0 ? entry.Size : entry.Size + entry.StoredSize;
+			auto readBytes = entry.Codec == 0 ? entry.Size : entry.Size + entry.StoredSize;
+			if (entry.Codec == ObjBundle::Codec) readBytes += ObjBundle::MaxFrame;
 			ReadBudgetReservation reservation(readBytes);
+			std::vector<std::uint8_t> stored(static_cast<size_t>(entry.StoredSize));
+#if defined(__EMSCRIPTEN__)
+			// A buffered stream reads past the entry and may synchronously download the next level.
+			const int fd = open(m_Path.c_str(), O_RDONLY);
+			if (fd < 0) throw std::runtime_error("Could not open asset bundle");
+			const auto count = pread(fd, stored.data(), stored.size(), static_cast<off_t>(entry.Offset));
+			close(fd);
+			if (count != static_cast<ssize_t>(stored.size()))
+#else
 			std::ifstream in(m_Path, std::ios::binary);
 			in.seekg(static_cast<std::streamoff>(entry.Offset));
-			std::vector<std::uint8_t> stored(static_cast<size_t>(entry.StoredSize));
 			if (!in.read(reinterpret_cast<char*>(stored.data()), static_cast<std::streamsize>(stored.size())))
+#endif
 				throw std::runtime_error("Could not read bundle payload");
 			if (entry.Codec == 0) bytes = std::move(stored);
 			else {
@@ -413,6 +428,13 @@ namespace Funke {
 					if (LZ4_decompress_safe(reinterpret_cast<const char*>(stored.data()), reinterpret_cast<char*>(bytes.data()),
 						static_cast<int>(stored.size()), static_cast<int>(bytes.size())) != static_cast<int>(bytes.size()))
 						throw std::runtime_error("Invalid LZ4 bundle payload");
+				} else if (entry.Codec == ObjBundle::Codec) {
+					const auto length = ZSTD_getFrameContentSize(stored.data(), stored.size());
+					if (length < 28 || length > ObjBundle::MaxFrame || !CompressionRatioAllowed(length, entry.StoredSize))
+						throw std::runtime_error("Invalid OBJ bundle frame");
+					std::vector<std::uint8_t> frame(static_cast<size_t>(length));
+					if (ZSTD_decompress(frame.data(), frame.size(), stored.data(), stored.size()) != frame.size()
+						|| !ObjBundle::Decode(frame, bytes)) throw std::runtime_error("Invalid OBJ bundle payload");
 				} else {
 					const auto size = ZSTD_decompress(bytes.data(), bytes.size(), stored.data(), stored.size());
 					if (ZSTD_isError(size) || size != bytes.size()) throw std::runtime_error("Invalid Zstandard bundle payload");

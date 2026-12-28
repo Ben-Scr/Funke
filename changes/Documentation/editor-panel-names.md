@@ -1,0 +1,1 @@
+- User docs and agent skills now use the editor's current panel names **Entities**, **Project** and **Log** instead of Hierarchy, Asset Browser and Console.

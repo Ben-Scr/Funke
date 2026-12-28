@@ -1,0 +1,1 @@
+- Editing a linked PNG in the Project panel reduced preview renders from 21 to 5 and preview time over 24 updates from 35.61 to 10.86 ms on Windows x64 Release with a Ryzen 9 7900X and Radeon RX 7800 XT.

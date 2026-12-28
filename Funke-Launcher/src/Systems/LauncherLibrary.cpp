@@ -529,7 +529,7 @@ namespace Funke {
 			// and LauncherRegistry must only be mutated on the thread that iterates it.
 			if (!finalName.empty()) {
 				m_Registry.AddProject(finalName, targetPath);
-				m_Registry.Save();
+				SaveRegistry();
 			}
 			// Refresh the registry view so the new project shows up under
 			// My Projects without restarting. Don't auto-switch tabs. Completion

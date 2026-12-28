@@ -209,7 +209,7 @@ public static class Application
             ToPathSegment(product, DefaultProductFolder));
 
     internal static string WithPrefsProfile(string dataPath, string? profile)
-        => string.IsNullOrWhiteSpace(profile) ? dataPath : Path.Combine(dataPath, "Profiles", ToPathSegment(profile, "Test"));
+        => string.IsNullOrEmpty(profile) ? dataPath : Path.Combine(dataPath, "Profiles", ToPathSegment(profile, "Test"));
 
     internal static string ToPathSegment(string? value, string fallback)
     {

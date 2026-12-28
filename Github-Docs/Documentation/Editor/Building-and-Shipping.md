@@ -15,6 +15,10 @@ Before exporting:
 
 The output directory defaults to `<project>/Builds/<Platform>`. While its last folder is a platform name (`Windows`, `Linux`, `MacOS`, `Android`, `Web`, ...), it follows the active profile's platform; any other folder name is kept as typed.
 
+On Windows, the editor and CLI preserve Unicode names in project folders, asset paths, build destinations and executable paths. The same ownership checks apply to every destination. Choose an empty folder or reuse a previous Funke build folder.
+
+Enter plain text for the app name and version. The Android manifest and the iOS and visionOS property lists escape XML characters such as `&` automatically. For example, enter `R&D` directly. Android keeps text such as `@ORIENTATION@` in a label literally.
+
 The build profile's **Rendering API** applies to the exported game, including **Build and Play**. It can differ from the editor's API: building leaves the editor's rendering setting unchanged and does not request an editor reload. Change the editor's API separately in **Project Settings**.
 
 What the build produces:
@@ -48,7 +52,7 @@ The output folder (default `Builds/Linux`) receives:
 
 - `<Name>-linux-x86_64.tar.gz`: the game. It stays packed because a Windows drive cannot keep the execute permission. Unpack it on Linux.
 - `artifact.sha256`: the hash of every file in it, for `sha256sum --check` after unpacking.
-- `worker-build.json`: engine, .NET and compiler versions of the worker, the project's and the archive's hash, and whether the game ran there.
+- `worker-build.json` records the worker's engine, .NET and compiler versions, the project and archive hashes, and whether the game ran there. The `build` object includes the selected runtime variant and .NET trim result.
 
 The project folder is only read. The worker gets no credentials; packages that are not in the project's `Packages` folder have to be reachable from the worker. macOS games need a Mac: open the project there.
 
@@ -63,6 +67,22 @@ The build is fail-closed: invalid paths, missing scenes, incomplete scripting ar
 Do not remove files from the result. The executable depends on the adjacent engine, SDL3, .NET host, ScriptCore, project assembly, package libraries, project configuration, assets, and license folders produced by the build.
 
 List the packages your project uses in its `packages` array. The package resolver includes transitive dependencies and loads them before their dependents; missing or incompatible dependencies prevent the affected packages from loading. See [Versions and dependencies](../Packages/Package-System.md#versions-and-dependencies).
+
+### Saving and replacing files
+
+Default profile creation adds only missing Windows, Linux and macOS profiles. Repeating it preserves existing `.build` files, including under Unicode project paths in Windows hosts using a legacy system code page.
+
+`File::WriteAllText` and `File::WriteAllBytes` create an exclusive temporary file in the destination directory. They replace the destination only after writing and closing the file successfully. A failed write leaves the previous version and unrelated files such as `<name>.tmp` intact. When two writes to the same path succeed, the last replacement wins with one complete version. On Windows, the final replacement retries a sharing or access conflict up to three times. If the destination remains locked, the save fails.
+
+Editor preferences, layouts, scene copies, package metadata, exported PNGs and worker reports use these checks. A failed layout save remains eligible for retry. Asset bundles, language downloads and Roslyn outputs also use separate temporary files for each write. These guarantees apply to individual files.
+
+### Android payload installation
+
+The player reads the APK manifest `funke-payload.txt` at startup. It writes the versioned `.payload-hash` marker only after successfully closing and installing every listed file. A file or marker failure stops startup. The next launch retries extraction. Older unversioned markers trigger a one-time reinstall because they could indicate incomplete data.
+
+An unchanged payload skips extraction. A changed payload hash still replaces all game data on the next launch, including unchanged bundles. Only the manifest is read into a string. The installer streams APK entries through one 128 KiB buffer into staged files. It checks each entry against its uncompressed size before publishing it. Keep enough free space for the entire extracted payload.
+
+Filter Android logs by the `Funke` tag for `Installed game payload` or `Game payload is current`. See the [Pixel 9a extraction measurements](../Engine-Core/Platform-Loading-Measurements-2026-12.md#android-payload).
 
 ## Which assets ship
 
@@ -159,7 +179,8 @@ scripts/benchmarks/MeasureLeanExports.ps1 -ProbeScript
 Compare the first launch separately from repeat launches. The script leaves system and shader caches intact. `FrameMs` runs from process creation through submission of the first gameplay frame. `PrivateMiB` samples private committed memory about one second later. `MinimizedCorePercent` measures CPU time over two seconds as a percentage of one logical core. The script probe exercises C# scene dispatch and a reflection-based JSON round trip. Only size and functional checks gate CI because hardware and background load affect timing and memory.
 
 - The first trimmed export needs the .NET SDK and downloads the runtime pack from NuGet once. The result is cached in `.funke/build/dotnet-trim`, so later exports of unchanged scripts take seconds.
-- If trimming fails, the export ships the full runtime and logs why.
+- If trimming fails, Release stops before publishing the new export. Check the SDK and runtime pack, or turn off **Trim .NET Runtime** to ship the full framework deliberately. Development and Debug warn and use the full framework.
+- `funke build --json` reports `dotNetTrimStatus` (`trimmed`, `failed`, `fullFallback` or `notRequested`) and `dotNetTrimError`. After trimming, `frameworkBytesBefore` and `frameworkBytesAfter` measure the shared framework only.
 - Scripts that reach .NET types only by name or reflection (`Type.GetType("System...")`, `Activator.CreateInstance` on framework types the game never names) can find them missing. The common collections (`List`, `Dictionary`, `HashSet`, `Queue`, `Stack`) are always kept. If an export fails in such a way, turn the option off.
 
 The player explicitly loads that private runtime, including after moving the game folder or the macOS `.app`. A damaged private runtime fails instead of silently switching to a machine-wide version. Turn the option off for smaller downloads when an installer supplies .NET separately; without an installed runtime that build shows a download prompt. Windows still needs the Visual C++ Redistributable; this option bundles .NET only.
@@ -182,6 +203,10 @@ Additional tools depend on the work:
 Premake and the package authoring scripts are included in `EngineSDK`.
 
 Installed desktop exports select the declared Development or Release runtime directly. An available prebuilt module variant is used when compatible; otherwise the declared full runtime is used without invoking an engine build. Missing configurations and damaged declared runtimes fail explicitly. Cross-platform builders that compile the engine still require a complete source checkout and the target toolchain.
+
+Linux CI includes two smaller 2D Release players with C# and Bolt, one with Physics2D and one without. Both omit text shaping. For a custom SDK, build each Dist variant first and pass its ID to `scripts/CopyEngineSdk.py` with `--release-variant` for each one. The script ignores unlisted builds in `bin/`.
+
+Linux Release and Dist builds use GNU binutils to separate symbols before copying binaries or recording package fingerprints. Keep `bin/PrivateSymbols/Linux/.build-id/` with the matching release. In GDB, point `set debug-file-directory` at the parent of `.build-id`. Debug builds keep symbols in the binaries. The Linux Dawn build optimizes for size and retains Vulkan and OpenGL.
 
 Use [Standalone Verification](Standalone-Verification.md) for the automated Launcher/create/edit/play/export/player gate and the separate Windows Sandbox recipe. A restricted host run is recorded separately from a clean-machine result.
 

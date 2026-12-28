@@ -1,10 +1,10 @@
 # Prefab variants
 
-In the Asset Browser, right-click a `.prefab` and choose **Create Variant**. The
+In the Project panel, right-click a `.prefab` and choose **Create Variant**. The
 new sibling file receives an available `Variant` name (numbered on collision),
 its own GUID and the base prefab's GUID as `PrefabRef`. File-history Undo/Redo
 includes the metadata file, preserving identity. Renaming the base through the
-Asset Browser keeps the reference valid.
+Project panel keeps the reference valid.
 
 The Prefab Inspector opens the expanded variant and shows the base filename.
 Native components are marked **Inherited** or **Local override**; the reset icon restores
@@ -33,9 +33,11 @@ source without rewriting disk/cache data. The existing recovery path stages and
 validates replacements before publishing scene changes. In-memory prefab template
 invalidation also follows transitive inheritance dependencies.
 
+Repeated spawns can use cached templates for `MeshRenderer` and `SkinnedMeshRenderer`. Each instance owns its material overrides, clip, root bone and morph weights. Playback and animator bindings start fresh. Prefabs requiring internal entity-reference fixups still use the regular loading path. See the [3D prefab measurements](../Engine-Core/Startup-and-Prefab-Measurements-2026-12.md#prefab-spawning).
+
 An already open detached variant whose base changed refuses to save against its
 stale baseline. Reopen the variant against the new base; preserve any unsaved work
-before closing it. This rejection is logged in the Console. In play mode, saving
+before closing it. This rejection is logged in the Log panel. In play mode, saving
 assets does not hot-propagate changes into the running scene.
 
 `PrefabVariantAuthoringTests` covers root/child overrides, deleted base components,

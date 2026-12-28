@@ -6,16 +6,19 @@
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
+#include "Serialization/StreamText.hpp"
 
 #include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <mutex>
 
 namespace Funke::ScriptPreferences {
     namespace {
+        struct UnsupportedFormat {};
         struct Store {
             Json::Value Values = Json::Value::MakeObject();
             bool Dirty = false;
@@ -24,25 +27,30 @@ namespace Funke::ScriptPreferences {
         std::map<std::string, Store> s_Stores;
 
         Store& Open(const std::string& path) {
-            auto [it, added] = s_Stores.try_emplace(path);
-            Store& store = it->second;
-            if (!added || !File::Exists(path)) return store;
+            if (auto it = s_Stores.find(path); it != s_Stores.end()) return it->second;
+            const auto file = Path::FromUtf8(path);
+            if (!std::filesystem::exists(file)) return s_Stores.try_emplace(path).first->second;
+
+            // Publish a store only after a complete read or a successful recovery.
+            std::ifstream input(file, std::ios::binary);
+            if (!input) throw std::runtime_error("Cannot open player preferences");
+            const auto contents = ReadStreamText(input);
+            if (input.bad() || !input.eof()) throw std::runtime_error("Cannot read player preferences");
+            input.close();
             Json::Value root;
-            if (Json::TryParse(File::ReadAllText(path), root)) {
+            if (Json::TryParse(contents, root)) {
+                // Files without a version predate the versioned format.
+                if (const auto* version = root.FindMember("version"); version &&
+                    (!version->IsNumber() || version->GetNumberKind() == Json::Value::NumberKind::Double || version->AsIntOr(0) != 1))
+                    throw UnsupportedFormat{};
                 if (auto* values = root.FindMember("values"); values && values->IsObject()) {
-                    store.Values = std::move(*values);
-                    return store;
+                    return s_Stores.emplace(path, Store{ std::move(*values) }).first->second;
                 }
             }
             const auto backup = path + ".corrupt-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
-            std::error_code error;
-            std::filesystem::rename(Path::FromUtf8(path), Path::FromUtf8(backup), error);
-            if (error) {
-                s_Stores.erase(it);
-                throw std::runtime_error("Cannot preserve unreadable player preferences");
-            }
+            std::filesystem::rename(file, Path::FromUtf8(backup));
             FNK_CORE_WARN_TAG("PlayerPrefs", "Unreadable preferences moved to {}", backup);
-            return store;
+            return s_Stores.try_emplace(path).first->second;
         }
 
         bool Flush(const std::string& path, Store& store) {
@@ -107,7 +115,8 @@ namespace Funke::ScriptPreferences {
             store.Values.AddMember(name, std::move(typed));
             store.Dirty = true;
             return 0;
-        } catch (...) { return -2; }
+        } catch (const UnsupportedFormat&) { return UnsupportedVersion; }
+        catch (...) { return -2; }
     }
 
     void SavePending() noexcept {
@@ -162,7 +171,7 @@ namespace Funke::ScriptPreferences {
             auto directory = root / Path::FromUtf8(DataPathSegment(read(api.Application_GetCompanyBuffer), "DefaultCompany"))
                 / Path::FromUtf8(DataPathSegment(read(api.Application_GetNameBuffer), "UntitledGame"));
             const auto profile = temporary ? std::string{} : read(api.Application_GetPrefsProfileBuffer);
-            if (profile.find_first_not_of(" \t\r\n") != profile.npos)
+            if (!profile.empty())
                 directory = directory / "Profiles" / Path::FromUtf8(DataPathSegment(profile, "Test"));
             return directory;
         }

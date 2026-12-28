@@ -10,7 +10,7 @@ ScrollView   RectTransform, Image, Interactable, Scroll Rect
 │  └─ Content  RectTransform (top anchor, pivot top), Vertical Layout Group, Content Size Fitter
 │     └─ rows
 └─ Scrollbar Vertical  RectTransform, Image, Interactable, Scrollbar
-   └─ Handle
+   └─ Handle  RectTransform, Image, Interactable
 ```
 
 **UI > Scroll View** in the editor's create-entity menu creates this hierarchy and fills in every reference. A shorter form also works: put the Mask on the scroll view itself and make **Content** its direct child. The scroll view then acts as its own viewport.
@@ -26,6 +26,10 @@ ScrollView   RectTransform, Image, Interactable, Scroll Rect
 | Horizontal / Vertical Scrollbar | The child named `Scrollbar Horizontal` / `Scrollbar Vertical`. |
 
 Content never resolves to the scroll view or to the viewport. A saved reference to either one is cleared and resolved again. Before this fix, a reference saved by the older lookup could leave both fields on the same rectangle. C# `ScrollRect.Content` and `ScrollRect.Viewport` return the resolved entities, including in `OnStart`.
+
+## Scrollbars
+
+The scrollbar and the content move each other: scrolling places the handle, and dragging the handle or clicking the track above or below it scrolls the content. The handle needs its own Interactable to be dragged. **Direction** decides where **Value** 0 is, not where the handle stands. With *Top To Bottom*, 0 is the start of the list; with *Bottom To Top*, 1 is. The same applies to *Left To Right* and *Right To Left*, and to the scrollbar of a multiline Input Field.
 
 ## Sizes
 

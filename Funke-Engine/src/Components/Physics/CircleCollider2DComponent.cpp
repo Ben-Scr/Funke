@@ -1,4 +1,6 @@
 #include <pch.hpp>
+#include "Physics/CompoundMass2D.hpp"
+#include "Components/Physics/RestoreColliderProperties2D.hpp"
 #include <Components/Physics/CircleCollider2DComponent.hpp>
 #include <Components/Physics/Rigidbody2DComponent.hpp>
 #include <Components/General/Transform2DComponent.hpp>
@@ -35,7 +37,7 @@ namespace Funke {
 		const Vec2 scale = GetShapeScale(tr);
 		b2Circle circle{ ToBodyFrame(center), ComputeWorldRadius(scale, m_LocalRadius) };
 		b2Shape_SetCircle(m_ShapeId, &circle);
-		b2Body_ApplyMassFromShapes(m_BodyId);
+		if (!DeferCompoundMass2D(m_BodyId)) b2Body_ApplyMassFromShapes(m_BodyId);
 		ApplyBodyMass(scene);
 		m_LastAppliedScale = scale;
 		m_LastAppliedLocalRadius = m_LocalRadius;
@@ -56,7 +58,6 @@ namespace Funke {
 			return;
 		}
 
-		const float localRadius = GetLocalRadius(scene);
 		const Vec2 center = GetCenter();
 		const float friction = GetFriction();
 		const float bounciness = GetBounciness();
@@ -71,7 +72,6 @@ namespace Funke {
 		m_ShapeId = PhysicsSystem2D::GetMainPhysicsWorld().CreateShape(m_EntityHandle, scene, m_BodyId, ShapeType::Circle, sensor);
 		dispatcher.RestoreCallbacks(m_ShapeId, std::move(savedCallbacks));
 		SetCenter(center, scene);
-		SetRadius(localRadius, scene);
 		SetFriction(friction);
 		SetBounciness(bounciness);
 		SetDensity(m_Density);
@@ -124,17 +124,9 @@ namespace Funke {
 
 	void CircleCollider2DComponent::RestoreShapeFromState(Scene& scene) {
 		if (!b2Shape_IsValid(m_ShapeId)) return;
-		// Members hold the byte-restored values; re-push them into the live shape. Order matters:
-		// SetSensor is last because it destroys+recreates the shape, re-reading the (by then correct)
-		// center/radius/friction/etc. from the getters.
+		// SetCenter rebuilds the full shape with the stored local radius.
 		SetCenter(m_Center, scene);
-		SetRadius(m_LocalRadius, scene);
-		SetFriction(m_Friction);
-		SetBounciness(m_Bounciness);
-		SetDensity(m_Density);
-		SetLayer(m_Layer);
-		SetRegisterContacts(m_RegisterContacts);
-		SetSensor(m_Sensor, scene);
+		RestoreColliderProperties2D(*this, scene);
 	}
 
 	// Idempotent: destroy hooks fire from both Rigidbody2D and this component.

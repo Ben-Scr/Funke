@@ -43,7 +43,7 @@ public sealed class Carousel
     /// <summary>Another page settled in front: its index.</summary>
     public event Action<int>? IndexChanged;
 
-    public int Index => index;
+    public int Index => Wrap(index);
     public int Count => count;
     /// <summary>Swiping past the last page shows the first again, and back.</summary>
     public bool Loop { get; set; }
@@ -85,13 +85,15 @@ public sealed class Carousel
     public void Go(int page, bool animate = true)
     {
         if (count == 0) return;
-        int target = Looping ? page : Math.Clamp(page, 0, count - 1);
+        int target = Looping ? Wrap(page) : Math.Clamp(page, 0, count - 1);
+        // Keep a neighbouring strip position only during an animated turn across the seam.
+        if (Looping && animate && page >= -1 && page <= count && page < int.MaxValue) target = page;
         idle = 0;
         if (!animate) offset = target * Pitch;
         if (target == index) { if (!animate) Changed?.Invoke(); return; }
         index = target;
         // Only the neighbours are built, so a far page slides in from right beside it.
-        offset = Math.Clamp(offset, (target - 1) * Pitch, (target + 1) * Pitch);
+        offset = Math.Clamp(offset, (target - 1) * Pitch, (target + 1f) * Pitch);
         IndexChanged?.Invoke(Wrap(index));
         Changed?.Invoke();
     }
@@ -102,7 +104,12 @@ public sealed class Carousel
     // Which neighbour the strip shows a part of.
     private int Side() => offset < index * Pitch ? -1 : offset > index * Pitch ? 1 : side;
 
-    private int Wrap(int i) => count == 0 ? 0 : (i % count + count) % count;
+    private int Wrap(int i)
+    {
+        if (count == 0) return 0;
+        int remainder = i % count;
+        return remainder < 0 ? remainder + count : remainder;
+    }
 
     public void Build(WidgetTree tree, ulong parent, int pages, PageBuilder page)
     {
@@ -117,8 +124,13 @@ public sealed class Carousel
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(page);
+        int previousCount = count;
         count = Math.Max(0, pages);
-        if (!Looping) index = Math.Clamp(index, 0, Math.Max(0, count - 1));
+        if (previousCount != count || !Looping && index != Index)
+        {
+            index = Looping ? Wrap(index) : Math.Clamp(index, 0, Math.Max(0, count - 1));
+            offset = index * Pitch;
+        }
         tree.Add(new(Frame, Kind.Stack, parent) { Options = Options.PointerEvents | Options.ClipChildren }, "", UiStrings.Format("common.pageOf", Wrap(index) + 1, count)).Part("carousel");
         if (count == 0) return;
         // The strip holds the shown page and its neighbours; a parent clips its children, so it spans all three.
@@ -126,8 +138,9 @@ public sealed class Carousel
         tree.Add(new(Strip, Kind.Stack, Frame) { X = StripX, Width = 3 * Pitch });
         // Each page at its place along the strip; keys cycle through three slots.
         side = Side();
-        for (int i = index - 1; i <= index + 1; ++i)
+        for (int neighbour = -1; neighbour <= 1; ++neighbour)
         {
+            int i = index + neighbour;
             if (!Looping && (i < 0 || i >= count)) continue;
             // With two pages both neighbours are the same page: it stands on the side that shows.
             if (count == 2 && Looping && i == index - side) continue;

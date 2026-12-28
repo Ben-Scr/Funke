@@ -629,21 +629,25 @@ internal static partial class ScriptInstanceManager
     [UnmanagedCallersOnly]
     public static void DestroyDataAssetInstance(ulong guid) => s_DataAssets.TryRemove(guid, out _);
 
+    // A failed read must never look like a valid asset with no fields.
+    [ThreadStatic] private static bool s_ReadingDataAssetFields;
+
     [UnmanagedCallersOnly]
     public static unsafe byte* GetDataAssetFields(ulong guid)
     {
+        if (!s_DataAssets.TryGetValue(guid, out var instance)) return null;
+        bool previous = s_ReadingDataAssetFields;
         try
         {
-            if (!s_DataAssets.TryGetValue(guid, out var instance))
-                return NullTerminated("[]");
-
+            s_ReadingDataAssetFields = true;
             return SerializeInstanceFields(instance, typeof(DataAsset));
         }
         catch (Exception ex)
         {
             Log.Error($"GetDataAssetFields failed: {ex.Message}");
-            return NullTerminated("[]");
+            return null;
         }
+        finally { s_ReadingDataAssetFields = previous; }
     }
 
     [UnmanagedCallersOnly]

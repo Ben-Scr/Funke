@@ -94,8 +94,16 @@ namespace Funke {
 			FUNKE_PROFILE_VALUE("Scripts.SnapshotAllocations", entities.size() > result.capacity() ? 1.0f : 0.0f);
 			result.reserve(entities.size());
 			FUNKE_PROFILE_VALUE("Scripts.SnapshotBytes", float(result.capacity() * sizeof(EntityHandle)));
+			const auto& registry = scene.GetRegistry();
+			const auto* disabled = registry.storage<DisabledTag>();
+			// Freeze enabled membership before callbacks. The script pool checks
+			// each handle's generation again immediately before dispatch.
+			if (!disabled || disabled->empty()) {
+				result.assign(entities.begin(), entities.end());
+				return;
+			}
 			for (EntityHandle entity : entities) {
-				if (scene.IsValid(entity) && !scene.HasComponent<DisabledTag>(entity)) result.push_back(entity);
+				if (!disabled->contains(entity)) result.push_back(entity);
 			}
 		}
 
@@ -527,9 +535,10 @@ namespace Funke {
 		RunnableSnapshot snapshot;
 		CollectRunnableScriptEntities(scene, ScriptCallback_Update, snapshot.Entities);
 
+		auto& scripts = scene.GetRegistry().storage<ScriptComponent>();
 		for (EntityHandle entity : snapshot.Entities)
 		{
-			ForEachScriptOnEntitySafe(scene, entity,
+			ForEachScriptInPoolSafe(scripts, entity,
 				[&, entity](ScriptComponent& scriptCompRef, ScriptInstance& instanceRef, size_t) -> bool {
 					// Use pointers so a host can rebind after any user callback that reallocates ScriptComponent::Scripts.
 					ScriptInstance* instance = &instanceRef;
@@ -577,9 +586,10 @@ namespace Funke {
 
 		RunnableSnapshot snapshot;
 		CollectRunnableScriptEntities(scene, ScriptCallback_FixedUpdate, snapshot.Entities);
+		auto& scripts = scene.GetRegistry().storage<ScriptComponent>();
 		for (EntityHandle entity : snapshot.Entities)
 		{
-			ForEachScriptOnEntitySafe(scene, entity,
+			ForEachScriptInPoolSafe(scripts, entity,
 				[&](ScriptComponent&, ScriptInstance& instance, size_t) -> bool {
 					if (instance.GetClassName().empty() || !instance.IsBound() || !instance.HasStarted()) return true;
 					ScriptHosts::Dispatch(instance, entity, ScriptHostEvent::FixedUpdate);

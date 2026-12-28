@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "name": "Water",
+  "systems": [],
+  "entities": [
+    {
+      "name": "Camera",
+      "uuid": "101",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 2.6,
+        "posZ": 11,
+        "rotX": -9,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "scaleZ": 1
+      },
+      "Camera3D": {
+        "fov": 55,
+        "near": 0.1,
+        "far": 500,
+        "background": 0,
+        "skyAmbient": 0.6
+      }
+    },
+    {
+      "name": "Sun",
+      "uuid": "102",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 10,
+        "posZ": 0,
+        "rotX": -38,
+        "rotY": 150,
+        "rotZ": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "scaleZ": 1
+      },
+      "DirectionalLight": {
+        "intensity": 2.4,
+        "castShadows": true
+      }
+    },
+    {
+      "name": "Water",
+      "uuid": "103",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 0,
+        "posZ": 0,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 80,
+        "scaleY": 1,
+        "scaleZ": 80
+      },
+      "MeshRenderer": {
+        "mesh": 2,
+        "material": "9300000000000000011"
+      }
+    },
+    {
+      "name": "Beach",
+      "uuid": "104",
+      "Transform3D": {
+        "posX": 0,
+        "posY": -1.2,
+        "posZ": -13,
+        "rotX": 8,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 60,
+        "scaleY": 3,
+        "scaleZ": 12
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "material": "9300000000000000013"
+      }
+    },
+    {
+      "name": "Dune",
+      "uuid": "105",
+      "Transform3D": {
+        "posX": -9,
+        "posY": 0.2,
+        "posZ": -16,
+        "rotX": 0,
+        "rotY": 20,
+        "rotZ": 0,
+        "scaleX": 10,
+        "scaleY": 3,
+        "scaleZ": 6
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "material": "9300000000000000013"
+      }
+    },
+    {
+      "name": "Shelf",
+      "uuid": "106",
+      "Transform3D": {
+        "posX": 5.0,
+        "posY": -0.23,
+        "posZ": 5.5,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 4,
+        "scaleY": 0.5,
+        "scaleZ": 2.5
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "material": "9300000000000000019"
+      }
+    },
+    {
+      "name": "Puddle",
+      "uuid": "107",
+      "Transform3D": {
+        "posX": 5.0,
+        "posY": 0.03,
+        "posZ": 5.5,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 3,
+        "scaleY": 1,
+        "scaleZ": 1.8
+      },
+      "MeshRenderer": {
+        "mesh": 2,
+        "material": "9300000000000000012"
+      }
+    },
+    {
+      "name": "Crate",
+      "uuid": "108",
+      "Transform3D": {
+        "posX": -3,
+        "posY": 0.2,
+        "posZ": 3,
+        "rotX": 0,
+        "rotY": 25,
+        "rotZ": 8,
+        "scaleX": 1.4,
+        "scaleY": 1.4,
+        "scaleZ": 1.4
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "material": "9300000000000000014"
+      }
+    },
+    {
+      "name": "Buoy",
+      "uuid": "109",
+      "Transform3D": {
+        "posX": 1.5,
+        "posY": 0.25,
+        "posZ": 4.5,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "scaleZ": 1
+      },
+      "MeshRenderer": {
+        "mesh": 1,
+        "material": "9300000000000000015"
+      }
+    },
+    {
+      "name": "Post",
+      "uuid": "110",
+      "Transform3D": {
+        "posX": 3.5,
+        "posY": 1.2,
+        "posZ": 0,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 0.5,
+        "scaleY": 3.4,
+        "scaleZ": 0.5
+      },
+      "MeshRenderer": {
+        "mesh": 3,
+        "material": "9300000000000000018"
+      }
+    },
+    {
+      "name": "Barrel",
+      "uuid": "111",
+      "Transform3D": {
+        "posX": -0.5,
+        "posY": 0.4,
+        "posZ": -1.5,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 1,
+        "scaleY": 1.2,
+        "scaleZ": 1
+      },
+      "MeshRenderer": {
+        "mesh": 3,
+        "material": "9300000000000000017"
+      }
+    },
+    {
+      "name": "Pier",
+      "uuid": "112",
+      "Transform3D": {
+        "posX": -6,
+        "posY": 0.6,
+        "posZ": 0,
+        "rotX": 0,
+        "rotY": 0,
+        "rotZ": 0,
+        "scaleX": 2,
+        "scaleY": 0.3,
+        "scaleZ": 9
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "material": "9300000000000000014"
+      }
+    },
+    {
+      "name": "Reflection Plane",
+      "uuid": "113",
+      "Transform3D": {},
+      "PlanarReflection": {
+        "resolutionScale": 0.5,
+        "clipOffset": 0.05
+      }
+    },
+    {
+      "name": "Light box",
+      "uuid": "114",
+      "Transform3D": {},
+      "LightProbeVolume": {
+        "boxSizeX": 18,
+        "boxSizeY": 8,
+        "boxSizeZ": 18,
+        "probeSpacing": 5,
+        "intensity": 1,
+        "captureDistance": 30
+      }
+    }
+  ]
+}

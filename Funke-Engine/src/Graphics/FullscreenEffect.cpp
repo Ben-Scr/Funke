@@ -3,6 +3,7 @@
 
 #include "Core/Log.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Graphics/Backend/WebValidation.hpp"
 #include "Graphics/Framebuffer.hpp"
 #include "Profiling/GpuTimer.hpp"
 #include <cstring>
@@ -11,6 +12,9 @@
 namespace Funke {
 
 	struct FullscreenEffect::Impl {
+#if defined(FNK_PLATFORM_WEB)
+		std::shared_ptr<WebValidation> Validation;
+#endif
 		wgpu::BindGroupLayout Layout;
 		wgpu::RenderPipeline Pipeline;
 		wgpu::Buffer Uniforms;
@@ -27,6 +31,16 @@ namespace Funke {
 	FullscreenEffect::~FullscreenEffect() = default;
 
 	bool FullscreenEffect::IsInitialized() const {
+#if defined(FNK_PLATFORM_WEB)
+		if (m_Impl && m_Impl->Validation) {
+			if (!m_Impl->Validation->Complete) return false;
+			if (!m_Impl->Validation->Error.empty()) {
+				FNK_CORE_ERROR_TAG("FullscreenEffect", "{}", m_Impl->Validation->Error);
+				m_Impl->Pipeline = nullptr;
+			}
+			m_Impl->Validation.reset();
+		}
+#endif
 		return m_Impl && m_Impl->Pipeline;
 	}
 
@@ -40,6 +54,9 @@ namespace Funke {
 
 	bool FullscreenEffect::Initialize(std::string_view wgsl, uint32_t uniformBytes, uint32_t extraTextures) {
 		if (IsInitialized()) return true;
+#if defined(FNK_PLATFORM_WEB)
+		if (m_Impl) return false;
+#endif
 		if (wgsl.empty() || uniformBytes == 0 || uniformBytes % 16 != 0 || uniformBytes > 16384
 			|| extraTextures > k_MaxExtraTextures) return false;
 		const auto device = WebGPUBackend::GetDevice();
@@ -51,12 +68,17 @@ namespace Funke {
 		wgpu::ShaderModuleDescriptor shaderDesc{};
 		shaderDesc.nextInChain = &shaderSource;
 		shaderDesc.label = "package-fullscreen-effect";
+#if defined(FNK_PLATFORM_WEB)
+		device.PushErrorScope(wgpu::ErrorFilter::Validation);
+#endif
 		const auto shader = device.CreateShaderModule(&shaderDesc);
 		std::string error;
+#if !defined(FNK_PLATFORM_WEB)
 		if (!WebGPUBackend::ShaderModuleCompiled(shader, &error)) {
 			FNK_CORE_ERROR_TAG("FullscreenEffect", "{}", error);
 			return false;
 		}
+#endif
 		wgpu::BindGroupLayoutEntry entries[3 + k_MaxExtraTextures]{};
 		entries[0].binding = 0;
 		entries[0].visibility = wgpu::ShaderStage::Fragment;
@@ -103,7 +125,9 @@ namespace Funke {
 		device.PushErrorScope(wgpu::ErrorFilter::Validation);
 #endif
 		impl->Pipeline = device.CreateRenderPipeline(&pipelineDesc);
-#if !defined(FNK_PLATFORM_WEB)
+#if defined(FNK_PLATFORM_WEB)
+		impl->Validation = WebValidation::End(device);
+#else
 		const auto future = device.PopErrorScope(wgpu::CallbackMode::WaitAnyOnly,
 			[&error](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView message) {
 				if (status == wgpu::PopErrorScopeStatus::Success && type != wgpu::ErrorType::NoError && message.data)
@@ -128,7 +152,7 @@ namespace Funke {
 		impl->UniformBytes = uniformBytes;
 		impl->ExtraTextures = extraTextures;
 		m_Impl = std::move(impl);
-		return true;
+		return IsInitialized();
 	}
 
 	const Framebuffer* FullscreenEffect::Render(const Framebuffer& source, const void* uniforms, size_t uniformBytes) {

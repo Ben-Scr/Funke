@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Serialization/SceneSerializerStorage.hpp"
+#include "Serialization/IncrementalObjectReader.hpp"
 
 // Scene/prefab file storage (JSON text or the FNKSCNB binary encoding). Every engine
 // profile compiles this file; the component-aware (de)serializers sit on top of it.
@@ -160,7 +161,8 @@ namespace Funke::SceneSerializerStorage {
 				return true;
 			}
 
-			bool ReadValue(Value& out, int depth = 0) {
+			// A batched caller reads the children itself and can pause between them.
+			bool ReadValue(Value& out, int depth = 0, std::uint32_t* children = nullptr) {
 				constexpr int k_MaxDepth = 256;
 				if (depth > k_MaxDepth) return false;
 
@@ -207,6 +209,11 @@ namespace Funke::SceneSerializerStorage {
 					std::uint32_t count = 0;
 					if (!ReadU32(count)) return false;
 					out = Value::MakeObject();
+					if (children) {
+						*children = count;
+						out.ReserveMembers(std::min<size_t>({ count, Remaining(), 16384 }));
+						return true;
+					}
 					// Every element takes at least one byte, so cap untrusted counts by what is left in the buffer.
 					out.ReserveMembers(std::min<std::size_t>(count, Remaining()));
 					for (std::uint32_t i = 0; i < count; ++i) {
@@ -223,6 +230,11 @@ namespace Funke::SceneSerializerStorage {
 					std::uint32_t count = 0;
 					if (!ReadU32(count)) return false;
 					out = Value::MakeArray();
+					if (children) {
+						*children = count;
+						out.GetArray().reserve(std::min<size_t>({ count, Remaining(), 16384 }));
+						return true;
+					}
 					out.EnsureArray().reserve(std::min<std::size_t>(count, Remaining()));
 					for (std::uint32_t i = 0; i < count; ++i) {
 						Value item;
@@ -305,13 +317,12 @@ namespace Funke::SceneSerializerStorage {
 			return bytes;
 		}
 
-		bool DecodeBinaryRoot(const std::vector<std::uint8_t>& bytes, Value& outRoot, std::string* outError) {
+		bool ReadBinaryHeader(const std::vector<uint8_t>& bytes, BinaryReader& reader, std::string* outError) {
 			if (!IsBinaryData(bytes)) {
 				if (outError) *outError = "Missing Funke binary scene magic";
 				return false;
 			}
 
-			BinaryReader reader(bytes);
 			for (std::size_t i = 0; i < sizeof(k_BinaryMagic); ++i) {
 				std::uint8_t ignored = 0;
 				if (!reader.ReadU8(ignored)) {
@@ -329,6 +340,12 @@ namespace Funke::SceneSerializerStorage {
 				if (outError) *outError = "Binary scene version is newer than this engine";
 				return false;
 			}
+			return true;
+		}
+
+		bool DecodeBinaryRoot(const std::vector<std::uint8_t>& bytes, Value& outRoot, std::string* outError) {
+			BinaryReader reader(bytes);
+			if (!ReadBinaryHeader(bytes, reader, outError)) return false;
 			if (!reader.ReadValue(outRoot)) {
 				if (outError) *outError = "Failed to decode binary scene payload";
 				return false;
@@ -339,6 +356,86 @@ namespace Funke::SceneSerializerStorage {
 			}
 			return true;
 		}
+
+		// Unlike BeginBinaryScene, this pass builds the complete root in order.
+		// Avoid scanning past the entity list up front to locate later members.
+		class BinaryObjectReader final : public Json::IncrementalObjectReader {
+		public:
+			explicit BinaryObjectReader(const std::vector<uint8_t>& bytes) : m_Bytes(bytes), m_Reader(bytes) {}
+
+			Result ReadBatch(std::string& error) override {
+				if (!Root.IsObject()) {
+					if (!ReadBinaryHeader(m_Bytes, m_Reader, &error)) return Result::Failed;
+					if (!Consume(BinaryValueTag::Object) || !m_Reader.ReadU32(m_Members)) return Fail(error);
+					Root = Value::MakeObject();
+				}
+				size_t items = 0;
+				for (size_t n = 0; n < NodeBatchSize && items < BatchSize && m_Members; ++n) {
+					Value* slot;
+					if (m_Frames.empty()) {
+						if (!m_Reader.ReadString(m_Key)) return Fail(error);
+						slot = &m_Child;
+						++items;
+					}
+					else {
+						auto& frame = m_Frames.back();
+						if (frame.Container->IsArray()) {
+							auto& array = frame.Container->GetArray();
+							slot = &array.emplace_back();
+							if (m_Frames.size() == 1 && array.size() > 1) ++items;
+						}
+						else {
+							std::string key;
+							if (!m_Reader.ReadString(key)) return Fail(error);
+							slot = &frame.Container->GetObject().emplace_back(std::move(key), Value{}).second;
+						}
+						--frame.Remaining;
+					}
+
+					uint32_t children = 0;
+					if (!m_Reader.ReadValue(*slot, static_cast<int>(m_Frames.size() + 1), &children)) return Fail(error);
+					if (children) {
+						m_Frames.push_back({ slot, children });
+						continue;
+					}
+					while (!m_Frames.empty() && !m_Frames.back().Remaining) m_Frames.pop_back();
+					if (!m_Frames.empty()) continue;
+					Root.AddMemberUnchecked(std::move(m_Key), std::move(m_Child));
+					--m_Members;
+				}
+				if (m_Members) return Result::Pending;
+				if (!m_Reader.AtEnd()) {
+					error = "Binary scene has trailing bytes";
+					return Result::Failed;
+				}
+				return Result::Complete;
+			}
+
+		private:
+			bool Consume(BinaryValueTag tag) {
+				if (m_Reader.AtEnd() || m_Bytes[m_Reader.Tell()] != static_cast<uint8_t>(tag)) return false;
+				m_Reader.Seek(m_Reader.Tell() + 1);
+				return true;
+			}
+			static Result Fail(std::string& error) {
+				error = "Failed to decode binary scene payload";
+				return Result::Failed;
+			}
+			const std::vector<uint8_t>& m_Bytes;
+			BinaryReader m_Reader;
+			struct Frame {
+				Value* Container;
+				uint32_t Remaining;
+			};
+			std::vector<Frame> m_Frames;
+			uint32_t m_Members = 0;
+			std::string m_Key;
+		};
+	}
+
+	std::unique_ptr<Json::IncrementalObjectReader> ReadObjectIncrementally(const std::vector<uint8_t>& bytes) {
+		if (IsBinaryData(bytes)) return std::make_unique<BinaryObjectReader>(bytes);
+		return Json::ReadObjectIncrementally({ reinterpret_cast<const char*>(bytes.data()), bytes.size() });
 	}
 
 	bool IsBinaryData(const std::vector<std::uint8_t>& bytes) {
@@ -359,29 +456,8 @@ namespace Funke::SceneSerializerStorage {
 		std::string* outError) {
 		outCursor = BinarySceneEntityCursor{};
 
-		if (!IsBinaryData(bytes)) {
-			if (outError) *outError = "Missing Funke binary scene magic";
-			return false;
-		}
-
 		BinaryReader reader(bytes);
-		for (std::size_t i = 0; i < sizeof(k_BinaryMagic); ++i) {
-			std::uint8_t ignored = 0;
-			if (!reader.ReadU8(ignored)) {
-				if (outError) *outError = "Truncated binary scene header";
-				return false;
-			}
-		}
-
-		std::uint32_t version = 0;
-		if (!reader.ReadU32(version)) {
-			if (outError) *outError = "Truncated binary scene version";
-			return false;
-		}
-		if (version > k_BinaryStorageVersion) {
-			if (outError) *outError = "Binary scene version is newer than this engine";
-			return false;
-		}
+		if (!ReadBinaryHeader(bytes, reader, outError)) return false;
 
 		std::uint8_t rootTag = 0;
 		if (!reader.ReadU8(rootTag)

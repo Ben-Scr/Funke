@@ -54,6 +54,9 @@ namespace Funke {
 		std::string FieldJson(const std::string& className, const NativeScript* instance = nullptr);
 		bool LoadDLL(const std::string& dllPath);
 		void UnloadDLL();
+		// Component pools that scripts are the first to create run code from the library, so it has to outlive them: the
+		// scene keeps the current library in memory until its registry is gone.
+		void KeepLibraryFor(Scene& scene) const;
 		bool IsLoaded() const { return m_CreateFn != nullptr; }
 		bool Reload();
 
@@ -79,7 +82,7 @@ namespace Funke {
 		NameFn m_NameFn = nullptr;
 		using InitFn    = void (*)(void* engineAPI);
 
-		void* m_DllHandle = nullptr;
+		std::shared_ptr<void> m_Library; // unloads and deletes the shadow copy with its last owner
 		CreateFn  m_CreateFn = nullptr;
 		DestroyFn m_DestroyFn = nullptr;
 		HasFn     m_HasFn = nullptr;

@@ -168,6 +168,12 @@ namespace Funke::SceneRecovery {
 				if (outError) *outError = "Invalid recovery copy for '" + scene.SceneName + "'. The scene was left unchanged.";
 				return false;
 			}
+			// A valid header is insufficient. Check entity data and identities without touching the live scene.
+			const auto candidate = Scene::CreateDetachedScene(scene.SceneName);
+			if (!SceneSerializer::DeserializeScene(*candidate, root, source)) {
+				if (outError) *outError = "Cannot load the recovery copy of '" + scene.SceneName + "'. The scene was left unchanged.";
+				return false;
+			}
 			const auto bytes = File::ReadAllBytes(source);
 			if (bytes.size() != stamp.Size || FileStamp::Read(source) != stamp) {
 				if (outError) *outError = "The recovery copy of '" + scene.SceneName + "' changed while reading it.";

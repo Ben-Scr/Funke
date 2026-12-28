@@ -329,7 +329,13 @@ namespace Funke {
 	}
 
 	void ScriptSystemInternal::RestoreNativeObjects() {
-		for (auto& [id, object] : s_NativeAssets) RestoreObject(object);
+		std::vector<uint64_t> failedAssets;
+		for (auto& [id, object] : s_NativeAssets) {
+			RestoreObject(object);
+			if (!object.Instance) failedAssets.push_back(id);
+		}
+		// Unload removes the host entry too, so finish the iteration first.
+		for (uint64_t id : failedAssets) DataAssetManager::Unload(id);
 		std::vector<uint32_t> handles;
 		for (auto& [id, object] : s_NativeSystems) {
 			RestoreObject(object);
@@ -478,6 +484,7 @@ namespace Funke {
 
 		std::string GetDataAssetFields(uint64_t guid) override {
 			auto& object = s_NativeAssets.at(guid);
+			if (!object.Instance) return {};
 			return s_Host.FieldJson(object.Name, object.Instance);
 		}
 
@@ -877,6 +884,8 @@ namespace Funke {
 	void NativeLanguageHost::TeardownNativeScripts(Scene& scene)
 	{
 		TeardownGuard guard;
+		// Every unload tears the scenes down first, and their pools stay behind.
+		s_Host.KeepLibraryFor(scene);
 
 		std::vector<EntityHandle> entities;
 		auto view = scene.GetRegistry().view<ScriptComponent>();

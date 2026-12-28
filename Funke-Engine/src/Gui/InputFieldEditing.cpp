@@ -8,6 +8,7 @@
 #include "Graphics/Text/TextRenderer.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
 #include "Graphics/Text/TextShaping.hpp"
+#include "Systems/UIEventSystemInternal.hpp"
 #include <entt/entity/registry.hpp>
 #include <algorithm>
 #include <cctype>
@@ -563,9 +564,9 @@ namespace Funke::InputFieldEditing {
 
 			float desired = field.ScrollOffsetY;
 			bool followCaret = caretMoved && field.IsFocused;
-			if (sb.IsDragging && maxScroll > 0.0f) {
-				// Handle drives the text (TopToBottom: Value 0 = top).
-				desired = std::clamp(sb.Value, 0.0f, 1.0f) * maxScroll;
+			const bool barDrives = maxScroll > 0.0f && UIEventDetail::ScrollbarDrivesContent(sb, std::clamp(field.ScrollOffsetY / maxScroll, 0.0f, 1.0f));
+			if (barDrives) {
+				desired = UIEventDetail::ScrollbarContentOffset(sb) * maxScroll;
 				followCaret = false;
 			}
 			else if (hovered) {
@@ -596,7 +597,7 @@ namespace Funke::InputFieldEditing {
 			// is the one driving — then leave its dragged Value alone.
 			if (maxScroll > 0.0f && contentHeight > 0.0f) {
 				sb.Size = std::clamp(viewHeight / contentHeight, 0.05f, 1.0f);
-				if (!sb.IsDragging) sb.Value = std::clamp(field.ScrollOffsetY / maxScroll, 0.0f, 1.0f);
+				if (!sb.IsDragging) UIEventDetail::SetScrollbarContentOffset(sb, std::clamp(field.ScrollOffsetY / maxScroll, 0.0f, 1.0f));
 			}
 			else {
 				sb.Size = 1.0f;

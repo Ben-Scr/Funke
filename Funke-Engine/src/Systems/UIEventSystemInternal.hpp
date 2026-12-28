@@ -48,6 +48,12 @@ namespace Funke {
 		void ApplyDropdownVisuals(entt::registry& registry, const DropdownComponent& dd);
 		bool IsScrollbarHorizontal(ScrollbarDirection dir);
 		bool IsScrollbarReversed(ScrollbarDirection dir);
+		// How far the scrolled content is from its left or top edge, 0..1, whichever way the bar runs.
+		float ScrollbarContentOffset(const ScrollbarComponent& sb);
+		void SetScrollbarContentOffset(ScrollbarComponent& sb, float offset);
+		// True while the bar moves the content: its handle is dragged, or its Value was changed (track click, script)
+		// away from the offset the content has.
+		bool ScrollbarDrivesContent(const ScrollbarComponent& sb, float contentOffset);
 		float SnapScrollbarValue(float value, int numberOfSteps);
 		void ApplyScrollbarVisuals(entt::registry& registry,
 			ScrollbarComponent& sb, RectTransform2DComponent& rect);

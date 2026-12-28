@@ -86,3 +86,15 @@ TEST_CASE("Evaluate — non-finite results are rejected") {
 	CHECK(Fails("0/0"));       // NaN
 	CHECK(Fails("/0", 5.0));   // current / 0
 }
+
+TEST_CASE("Evaluate rejects invalid intermediates even when the final result would be finite") {
+	for (const char* input : { "1/(1/0)", "(1/0)^0", "(3%-0)^0", "(1e999)^0",
+		"1/(1e308*10)", "(1e308+1e308)^0", "1/(10^400)", "((-1)^0.5)^0", "/(1/0)" }) {
+		CAPTURE(input);
+		double result = 123.0;
+		CHECK_FALSE(Evaluate(input, 1.0, result));
+		CHECK(result == 123.0);
+	}
+	CHECK(Eval("1/(1/4)") == 4.0);
+	CHECK(Eval("((7%3)+2)^0") == 1.0);
+}

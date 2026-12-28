@@ -441,34 +441,31 @@ namespace Funke {
 
 	void AudioManager::UnloadAudio(const AudioHandle& audioHandle) {
 		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::UnloadAudio must be called on the main thread");
-		if (!audioHandle.IsValid()) {
-			return;
-		}
+		const auto id = audioHandle.GetHandle();
+		if (!audioHandle.IsValid() || !s_audioMap.contains(id)) return;
+		DetachClips([id](auto candidate) { return candidate == id; });
+		FreeClip(id);
+	}
 
-		auto it = s_audioMap.find(audioHandle.GetHandle());
-		if (it != s_audioMap.end()) {
-			if (it->second) {
-				s_audioPathToHandle.erase(it->second->GetFilepath());
-				// Eagerly purge raw-path cache entries for this handle; lazy self-heal in FindAudioByRawPath could alias a stale handle after id reuse.
-				const auto unloadedHandleValue = audioHandle.GetHandle();
-				for (auto rit = s_audioRawPathToHandle.begin(); rit != s_audioRawPathToHandle.end(); ) {
-					if (rit->second == unloadedHandleValue) rit = s_audioRawPathToHandle.erase(rit);
-					else ++rit;
-				}
+	template<class Matches>
+	void AudioManager::DetachClips(Matches matches) {
+		// Invalidate every alias before an ID can be reused. Stop voices before
+		// unregistering their data so the audio thread never reads freed PCM.
+		std::erase_if(s_audioRawPathToHandle, [&](const auto& entry) { return matches(entry.second); });
+		for (size_t i = 0; i < s_soundInstances.size(); ++i) {
+			const auto& slot = s_soundInstances[i];
+			if (slot && slot->IsValid && matches(slot->AudioHandle.GetHandle())) {
+				RecycleSoundInstance(static_cast<uint32_t>(i));
 			}
-
-			// DO NOT REORDER: (1) recycle all SoundInstances (uninit ma_sound), (2) unregister resource, (3) erase Audio. Prevents audio thread from reading a freed PCM buffer.
-			for (size_t i = 0; i < s_soundInstances.size(); ++i) {
-				auto& slot = s_soundInstances[i];
-				if (slot && slot->IsValid && slot->AudioHandle == audioHandle) {
-					RecycleSoundInstance(static_cast<uint32_t>(i));
-				}
-			}
-
-			UnregisterAudioData(*it->second);
-			s_audioMap.erase(it);
-			s_soundLimits.erase(audioHandle.GetHandle());
 		}
+	}
+
+	void AudioManager::FreeClip(AudioHandle::HandleType id) {
+		const auto it = s_audioMap.find(id);
+		s_audioPathToHandle.erase(it->second->GetFilepath());
+		UnregisterAudioData(*it->second);
+		s_audioMap.erase(it);
+		s_soundLimits.erase(id);
 	}
 
 	void AudioManager::UnloadAllAudio() {
@@ -584,18 +581,21 @@ namespace Funke {
 		}
 		for (const SoundRequest& request : s_soundQueue) referenced.insert(request.Handle.GetHandle());
 
-		// Collect doomed handles before freeing — can't mutate s_audioMap mid-iteration.
-		std::vector<AudioHandle> toFree;
+		const bool checkRetention = AssetLoader::HasRetainedAssets();
+		std::vector<AudioHandle::HandleType> toFree;
 		toFree.reserve(s_audioMap.size());
 		for (const auto& [id, audio] : s_audioMap) {
-			if (AssetLoader::IsAssetRetained(GetAudioAssetUUID(AudioHandle(id)))) continue;
-			if (referenced.find(id) == referenced.end()) {
-				toFree.emplace_back(id);
+			if (referenced.contains(id)) continue;
+			if (checkRetention && AssetLoader::IsAssetRetained(GetAudioAssetUUID(AudioHandle(id)))) {
+				referenced.insert(id);
+			} else {
+				toFree.push_back(id);
 			}
 		}
 
-		for (const AudioHandle& handle : toFree) {
-			UnloadAudio(handle);
+		if (!toFree.empty()) {
+			DetachClips([&referenced](auto id) { return !referenced.contains(id); });
+			for (const auto id : toFree) FreeClip(id);
 		}
 
 		const size_t freedCount = toFree.size();

@@ -22,8 +22,8 @@ public sealed class CircularSlider
         if (firstId == 0 || firstId > ulong.MaxValue - 1000) throw new ArgumentOutOfRangeException(nameof(firstId));
         first = firstId;
         UiStrings.Track(this, static x => ((CircularSlider)x).Changed?.Invoke());
-        Min = min;
-        Max = max;
+        this.min = Math.Min(min, max);
+        this.max = Math.Max(min, max);
         this.value = Clamp(value);
     }
 
@@ -42,8 +42,36 @@ public sealed class CircularSlider
     /// <summary>The value when a drag or tap ends, and after each key or screen reader step.</summary>
     public event Action<double>? ValueCommitted;
 
-    public double Min { get; set; }
-    public double Max { get; set; } = 1;
+    private double min = 0, max = 1;
+    public double Min
+    {
+        get => min;
+        set
+        {
+            if (min == value) return;
+            min = value;
+            if (max < min) max = min;
+            UpdateBounds();
+        }
+    }
+    public double Max
+    {
+        get => max;
+        set
+        {
+            if (max == value) return;
+            max = value;
+            if (min > max) min = max;
+            UpdateBounds();
+        }
+    }
+
+    private void UpdateBounds()
+    {
+        value = Clamp(value);
+        Changed?.Invoke();
+    }
+
     /// <summary>Values snap to multiples of this from Min; zero is continuous.</summary>
     public double Step { get; set; }
     /// <summary>Degrees where the arc starts: 0 points right, 90 down. The default makes a gauge open at the bottom.</summary>

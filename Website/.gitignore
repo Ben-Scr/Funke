@@ -1,0 +1,4 @@
+dist/
+__pycache__/
+# The repository ignores every folder called packages.
+!content/packages/*

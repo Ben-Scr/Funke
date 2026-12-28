@@ -415,7 +415,7 @@ project "Funke-Engine"
         defines { "FNK_DIST", "NDEBUG" }
 
     if FunkeEngineVariant and not IsFunkeFeatureModuleEnabled("Funke.3D") then
-        filter { "system:windows", "configurations:Dist" }
+        filter { "system:windows or linux", "configurations:Dist" }
             optimize "Size"
         filter "configurations:Dist"
     end

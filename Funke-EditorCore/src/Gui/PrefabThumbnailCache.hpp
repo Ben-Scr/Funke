@@ -7,11 +7,13 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Funke {
 
 	class Scene;
+	struct ProjectPreviewChanges;
 
 	// Asset-browser previews of .prefab files: the prefab is loaded into a detached scene, framed and rendered
 	// into its own framebuffer. Until that render is done (fonts baked) the tile keeps its file icon.
@@ -33,6 +35,7 @@ namespace Funke {
 		void Update();
 
 		void Invalidate(const std::string& absolutePath);
+		void MarkSourcesStale(const ProjectPreviewChanges& changes);
 		// Re-renders every preview (e.g. a texture changed); old images stay up until their replacement is done.
 		void MarkAllStale();
 		void Clear();
@@ -41,6 +44,10 @@ namespace Funke {
 		struct Entry {
 			ThumbnailImage Preview;
 			bool NeedsRender = true;
+			std::vector<std::pair<uint64_t, uint32_t>> MeshRevisions;
+			std::vector<uint64_t> PrefabAssets;
+			std::vector<uint64_t> VisualAssets;
+			bool UnknownVisuals = false;
 			FileStamp Stamp;
 			uint64_t LastStampCheckFrame = 0;
 			// Entries drawn this frame are never evicted: ImGui still holds their texture view.

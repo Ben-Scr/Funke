@@ -1,0 +1,18 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "chrome": "159.0.8154.113",
+  "warmup": 40,
+  "frames": 180,
+  "repeats": 5,
+  "sha256": {
+    "index.data": "ecd497af73cca26723d05a99c3cedbf389586ffe96a6766a50aa9661939793a5",
+    "index.html": "f6c797b00b7dfc86d5566c9a13d45d0686c87e53b3f067baa147ba14b21cc56e",
+    "index.js": "7226284b674e4e2234ed7e7dae1bb6e43fb8b47e1c4f09be7db8f9458ca9c81d",
+    "index.wasm": "15a651781473d48543e1e3f21890439c28600a1cbc9bd8a47676ce27c54cdfd8",
+    "godot.audio.position.worklet.js": "9563a71ccf01e408b2ca37f5a0c9945a49f03c24971c3c7b88bc0c8f047a74a9",
+    "godot.audio.worklet.js": "5b476a9c9ce642c0ee4256436d1bc31d9c38f868aca0f9a8e2a57c18d2dec2a3",
+    "godot.js": "c430d0e8fbfdbb756b1809ef7b5bb5a3131325ed100bd23c8ff9f353129bbd16",
+    "godot.pck": "e7fa6730bcab9aadea9a44039858362c43c9dc5a8199bfad645c9e6627d4109f",
+    "godot.wasm": "ff9a6dd128625680e56144c68144397c3ae8118f7b4af23ade85e5adee4446e0"
+  }
+}

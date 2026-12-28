@@ -66,6 +66,10 @@ namespace Funke::GameBuilder {
 		bool Succeeded = false;
 		bool FullRuntimeFallback = false;
 		std::string RuntimeVariant;
+		std::string DotNetTrimStatus = "notRequested";
+		std::string DotNetTrimError;
+		uint64_t FrameworkBytesBefore = 0;
+		uint64_t FrameworkBytesAfter = 0;
 		// Failure reason, or "Build complete".
 		std::string Stage;
 		std::string OutputDirectory;
@@ -127,6 +131,6 @@ namespace Funke::GameBuilder {
 	// runs before each file and once at the end with done == total. Returns the converted count.
 	int ConvertSerializedAssets(const std::filesystem::path& rootDir, SceneSerializationFormat format,
 		const std::function<void(int, int, const std::string&)>& onProgress = {},
-		std::string* failureMessage = nullptr);
+		std::string* failureMessage = nullptr, std::vector<std::string>* completed = nullptr);
 
 } // namespace Funke::GameBuilder

@@ -2,6 +2,7 @@
 #include "WorkerBuild.hpp"
 
 #include "Serialization/Json.hpp"
+#include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
 #include "Utils/Hash.hpp"
 #include "Utils/Process.hpp"
@@ -42,7 +43,7 @@ rm -rf "$work"; mkdir -p "$work/project" "$work/out" || exit 20
 cut -c67- "$stage/project.sha256" | tar -C "$source" --verbatim-files-from -T - -cf - | tar -C "$work/project" -xf - || { echo "error: the project could not be copied"; exit 21; }
 (cd "$work/project" && sha256sum --quiet --check "$stage/project.sha256") || { echo "error: the copy differs from the project"; exit 22; }
 "$funke" package build --project "$work/project" || exit 23
-"$funke" build --project "$work/project" --profile "$profile" $flag --output "$work/out" || exit 24
+"$funke" build --json --project "$work/project" --profile "$profile" $flag --output "$work/out" > "$stage/build.json" || exit 24
 if [ "$verify" = 1 ]; then
   executable=$(find "$work/out" -maxdepth 1 -type f -perm -u+x ! -name '*.so*' | head -n 1)
   command -v xvfb-run >/dev/null || { echo "error: --verify needs xvfb-run on the worker"; exit 25; }
@@ -85,9 +86,7 @@ rm -rf "$work"
 		}
 
 		bool WriteText(const std::filesystem::path& path, std::string_view text) {
-			std::ofstream out(path, std::ios::binary | std::ios::trunc);
-			out.write(text.data(), static_cast<std::streamsize>(text.size()));
-			return static_cast<bool>(out);
+			return File::WriteAllText(Path::ToUtf8(path), std::string(text));
 		}
 
 		std::string ReadText(const std::filesystem::path& path) {
@@ -263,7 +262,15 @@ rm -rf "$work"
 			for (const char* name : { "verify.log", "verify.png" })
 				std::filesystem::copy_file(stage.Value / name, request.OutputDirectory / name, std::filesystem::copy_options::overwrite_existing, error);
 		}
-		if (!built.Succeeded()) return failed(built.TimedOut ? "the worker did not finish within two hours" : StepError(built.ExitCode));
+		Json::Value build;
+		const bool hasReport = Json::TryParse(ReadText(stage.Value / "build.json"), build) && build.IsObject();
+		if (!built.Succeeded()) {
+			if (hasReport && built.ExitCode == 24) {
+				const auto* reason = build.FindMember("stage");
+				if (reason) return failed(StepError(24) + ": " + reason->AsStringOr());
+			}
+			return failed(built.TimedOut ? "the worker did not finish within two hours" : StepError(built.ExitCode));
+		}
 
 		std::string archiveHash, hashError;
 		if (!Hash::Sha256OfFile(stage.Value / "artifact.tar.gz", archiveHash, hashError)
@@ -277,6 +284,7 @@ rm -rf "$work"
 
 		Json::Value root = Json::Value::MakeObject();
 		root.AddMember("schemaVersion", 1);
+		if (hasReport) root.AddMember("build", std::move(build));
 		Json::Value target = Json::Value::MakeObject();
 		target.AddMember("os", std::string("linux"));
 		target.AddMember("architecture", std::string("x86_64"));

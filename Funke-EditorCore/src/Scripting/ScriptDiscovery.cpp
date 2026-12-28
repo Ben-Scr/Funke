@@ -26,7 +26,8 @@ namespace Funke::EditorScriptDiscovery {
 	// 1-second debounce cache for the directory walk (called once per frame from multiple panels). MarkDirty() forces an immediate rebuild on file mutations.
 	namespace {
 		std::vector<ScriptEntry> s_Cache;
-		std::atomic<bool> s_Dirty{ true };
+		std::atomic<uint64_t> s_SourceRevision{ 1 };
+		uint64_t s_CachedRevision = 0;
 		std::chrono::steady_clock::time_point s_LastScan{};
 		std::mutex s_CacheMutex;
 	}
@@ -596,7 +597,12 @@ namespace Funke::EditorScriptDiscovery {
 
 	void MarkDirty()
 	{
-		s_Dirty.store(true, std::memory_order_release);
+		s_SourceRevision.fetch_add(1, std::memory_order_release);
+	}
+
+	uint64_t GetSourceRevision()
+	{
+		return s_SourceRevision.load(std::memory_order_acquire);
 	}
 
 	void AppendCompiledProjectScriptEntries(const char* json, std::vector<ScriptEntry>& entries)
@@ -628,12 +634,12 @@ namespace Funke::EditorScriptDiscovery {
 	{
 		using namespace std::chrono;
 		const auto now = steady_clock::now();
+		const auto revision = GetSourceRevision();
 
 		{
 			std::scoped_lock lock(s_CacheMutex);
-			const bool dirty = s_Dirty.load(std::memory_order_acquire);
 			const auto sinceLast = duration_cast<milliseconds>(now - s_LastScan);
-			if (!dirty && sinceLast < milliseconds(1000)) {
+			if (revision == s_CachedRevision && sinceLast < milliseconds(1000)) {
 				entries.insert(entries.end(), s_Cache.begin(), s_Cache.end());
 				return;
 			}
@@ -661,7 +667,7 @@ namespace Funke::EditorScriptDiscovery {
 			std::scoped_lock lock(s_CacheMutex);
 			s_Cache = rebuilt;
 			s_LastScan = now;
-			s_Dirty.store(false, std::memory_order_release);
+			s_CachedRevision = revision;
 		}
 
 		entries.insert(entries.end(), rebuilt.begin(), rebuilt.end());

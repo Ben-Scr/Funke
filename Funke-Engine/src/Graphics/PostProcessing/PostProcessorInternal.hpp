@@ -165,6 +165,7 @@ namespace Funke {
 			size_t uniformSize,
 			const char* passLabel,
 			bool clearTarget);
+		wgpu::RenderPipeline GetCustomEffectPipeline(PostProcessor::Impl& impl, const CustomShaderProgram& program, wgpu::TextureFormat dstFormat);
 		void RunCustomEffectPass(PostProcessor::Impl& impl, uint64_t materialGuid, const Material* material,
 			const CustomShaderProgram* program, wgpu::TextureView srcView, wgpu::TextureView dstView, wgpu::TextureFormat dstFormat,
 			bool clearTarget);

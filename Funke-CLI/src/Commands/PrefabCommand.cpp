@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Assets/AssetWriteGuard.hpp"
 #include "Commands.hpp"
 #include "Commands/CommandHelpers.hpp"
 
@@ -45,10 +46,14 @@ namespace Funke::Cli {
 				return Fail(DescribeEntity(*loaded.Scene, entity) + " is already a prefab instance; unpack it first");
 			}
 
+			AssetWriteGuard file(Path::ToUtf8(prefabPath));
+			if (!file.Ready()) return Fail("cannot preserve prefab or destination metadata already exists: " + output);
 			const uint64_t guid = SceneSerializer::SaveEntityAsPrefabInstance(*loaded.Scene, entity, Path::ToUtf8(prefabPath));
 			if (guid == 0) return Fail("could not write " + Path::ToUtf8(prefabPath));
+			file.Written();
 			std::string error;
 			if (!SaveScene(loaded, error)) return Fail(error);
+			file.Commit();
 			Out("Created " + Path::ToGenericUtf8(relative) + " (GUID " + std::to_string(guid) + "); "
 				+ DescribeEntity(*loaded.Scene, entity) + " is now an instance of it");
 			return k_ExitOk;
@@ -71,11 +76,15 @@ namespace Funke::Cli {
 			if (stagedRoot == entt::null || !staged->IsValid(stagedRoot)) return Fail("could not stage the prefab source");
 			const SceneSerializationFormat format = SceneSerializer::IsBinarySerializedFile(prefabPath)
 				? SceneSerializationFormat::Binary : SceneSerializationFormat::Json;
+			AssetWriteGuard file(prefabPath);
+			if (!file.Ready()) return Fail("cannot preserve " + prefabPath);
 			if (!SceneSerializer::SaveEntityToFile(*staged, stagedRoot, prefabPath, format)) return Fail("could not write " + prefabPath);
+			file.Written();
 			PrefabTemplateCache::Get().Invalidate(guid);
 
 			// Re-serializing the scene against the new source leaves this instance without overrides.
 			if (!SaveScene(loaded, error)) return Fail(error);
+			file.Commit();
 			Out("Applied " + DescribeEntity(scene, root) + " to " + prefabPath);
 			return k_ExitOk;
 		}

@@ -190,16 +190,22 @@ public:
         return Vector2(d.X * c - d.Y * s + pivot.X, d.X * s + d.Y * c + pivot.Y);
     }
     static float DeltaAngleDegrees(float current, float target) {
-        float d = target - current;
-        d -= Mathf.Floor(d / 360.0f) * 360.0f;
-        return d > 180.0f ? d - 360.0f : d;
+        return Mathf.FkShortestDelta(current, target, 360.0f);
     }
     static float DeltaAngleRadians(float current, float target) {
-        float d = target - current;
-        d -= Mathf.Floor(d / Mathf.TwoPI) * Mathf.TwoPI;
-        return d > Mathf.PI ? d - Mathf.TwoPI : d;
+        return Mathf.FkShortestDelta(current, target, Mathf.TwoPI);
     }
-    static float LerpAngleDegrees(float current, float target, float lerp) { return current + DeltaAngleDegrees(current, target) * Mathf.Clamp01(lerp); }
-    static float LerpAngleRadians(float current, float target, float lerp) { return current + DeltaAngleRadians(current, target) * Mathf.Clamp01(lerp); }
+    static float LerpAngleDegrees(float current, float target, float lerp) {
+        float amount = Mathf.Clamp01(lerp);
+        if (amount == 0) return current;
+        float start = Mathf.Abs(current) > 65536.0f * 360.0f ? Mathf.Repeat(current, 360.0f) : current;
+        return start + DeltaAngleDegrees(current, target) * amount;
+    }
+    static float LerpAngleRadians(float current, float target, float lerp) {
+        float amount = Mathf.Clamp01(lerp);
+        if (amount == 0) return current;
+        float start = Mathf.Abs(current) > 65536.0f * Mathf.TwoPI ? Mathf.Repeat(current, Mathf.TwoPI) : current;
+        return start + DeltaAngleRadians(current, target) * amount;
+    }
 }
 

@@ -52,7 +52,7 @@ namespace Funke {
 	}
 
 	wgpu::RenderPassEncoder SurfacePick3D::Begin(wgpu::Device device, wgpu::CommandEncoder encoder) {
-		if (m_State != State::Armed || !device || !encoder || !EnsureTargets(device)) return nullptr;
+		if (!IsArmed() || !device || !encoder || !EnsureTargets(device)) return nullptr;
 		wgpu::RenderPassColorAttachment color{};
 		color.view = m_ColorView;
 		color.loadOp = wgpu::LoadOp::Clear;
@@ -108,7 +108,7 @@ namespace Funke {
 	}
 
 	void SurfacePick3D::CompleteWithoutDraws() {
-		if (m_State != State::Armed) return;
+		if (!IsArmed()) return;
 		m_Result = {};
 		m_State = State::Ready;
 	}
@@ -147,6 +147,8 @@ namespace Funke {
 		switch (m_State) {
 		case State::Idle:
 			return SurfacePickStatus::None;
+		case State::WaitingForPipeline:
+			return SurfacePickStatus::Pending;
 		case State::Armed:
 			// The frame's RenderScene calls are over without drawing the armed scene's displaced meshes.
 			CompleteWithoutDraws();

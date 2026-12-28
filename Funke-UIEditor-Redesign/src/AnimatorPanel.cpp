@@ -25,7 +25,7 @@
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
 #include "Serialization/Path.hpp"
-#include "Undo/EditCommand.hpp"
+#include "Editor/AnimationAssetEditing.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -141,23 +141,6 @@ namespace Funke::UIEditor {
 			return 0;
 		}
 
-		// One undo step of a controller edit: the .animctrl before and after it.
-		class ControllerEditCommand final : public EditCommand {
-		public:
-			ControllerEditCommand(uint64_t guid, AnimatorController before, AnimatorController after, std::string label)
-				: m_Guid(guid), m_Before(std::move(before)), m_After(std::move(after)), m_Label(std::move(label)) {}
-			void Undo(Scene&) override { if (!AnimatorControllerLibrary::Save(m_Guid, m_Before)) throw std::runtime_error("Could not save " + m_Label); }
-			void Redo(Scene&) override { if (!AnimatorControllerLibrary::Save(m_Guid, m_After)) throw std::runtime_error("Could not save " + m_Label); }
-			const char* Name() const override { return "Animator Controller"; }
-			bool ChangesScene() const override { return false; }
-			std::string Label() const override { return m_Label; }
-
-		private:
-			uint64_t m_Guid;
-			AnimatorController m_Before, m_After;
-			std::string m_Label;
-		};
-
 		using GridType = Kit::PropertyType;
 		using Setter = std::function<void(const Kit::Property&)>;
 
@@ -197,7 +180,11 @@ namespace Funke::UIEditor {
 				SyncWorkingCopy();
 			}
 
-			void FinishEdits() override { CommitEdit(); }
+			void FinishEdits() override {
+				m_Details.FinishEdit(true);
+				m_Params.FinishEdit(true);
+				CommitEdit();
+			}
 
 			void Update(Document& document, float dt) override {
 				EditorContext& context = m_Host.Context();
@@ -422,6 +409,7 @@ namespace Funke::UIEditor {
 			}
 
 			void SyncWorkingCopy() {
+				if (m_LoadedGuid != m_ControllerGuid) FinishEdits();
 				if (!m_ControllerGuid) {
 					m_Loaded = false;
 					m_LoadedGuid = 0;
@@ -434,7 +422,6 @@ namespace Funke::UIEditor {
 					return;
 				}
 				if (m_LoadedGuid != m_ControllerGuid) {
-					if (m_EditBefore) CommitEdit();
 					m_Controller = *controller;
 					m_LoadedPtr = controller;
 					m_LoadedGuid = m_ControllerGuid;
@@ -443,7 +430,7 @@ namespace Funke::UIEditor {
 					m_Graph.CancelConnect();
 					m_Graph.ClearSelection();
 					m_FrameNext = true;
-				} else if (controller != m_LoadedPtr && !m_EditBefore) {
+				} else if (controller != m_LoadedPtr && !m_Edit) {
 					// Changed outside the panel: undo, redo or the file.
 					m_Controller = *controller;
 					m_LoadedPtr = controller;
@@ -465,29 +452,26 @@ namespace Funke::UIEditor {
 			// ---- edits: one undo step from BeginEdit to CommitEdit; LiveEdit shows a drag without saving ----
 
 			void BeginEdit(std::string label) {
-				if (m_EditBefore) return;
-				m_EditBefore = m_Controller;
-				m_EditLabel = std::move(label);
+				if (m_Edit || !m_Loaded) return;
+				m_Edit = std::make_unique<ControllerEditCommand>(m_LoadedGuid, m_Controller, label + " in " + m_ControllerName);
 			}
 
 			void LiveEdit() {
-				if (!m_Loaded) return;
-				AnimatorControllerLibrary::Set(m_ControllerGuid, m_Controller);
-				m_LoadedPtr = AnimatorControllerLibrary::Get(m_ControllerGuid);
+				if (!m_Edit) return;
+				m_Edit->Preview(m_Controller);
+				m_LoadedPtr = AnimatorControllerLibrary::Get(m_LoadedGuid);
 				m_Host.Invalidate();
 			}
 
 			void CommitEdit() {
-				if (!m_EditBefore) return;
-				AnimatorController before = std::move(*m_EditBefore);
-				m_EditBefore.reset();
-				if (!m_Loaded) return;
-				if (before == m_Controller) { LiveEdit(); return; }
-				if (!AnimatorControllerLibrary::Save(m_ControllerGuid, m_Controller))
-					m_Host.ShowStatus("The controller could not be saved: " + AssetRegistry::ResolvePath(m_ControllerGuid), StatusTone::Error);
-				m_LoadedPtr = AnimatorControllerLibrary::Get(m_ControllerGuid);
-				m_Host.Context().Record(std::make_unique<ControllerEditCommand>(m_ControllerGuid, std::move(before), m_Controller,
-					m_EditLabel + " in " + m_ControllerName), false);
+				if (!m_Edit) return;
+				auto edit = std::move(m_Edit);
+				try {
+					if (edit->Commit(m_Controller)) m_Host.Context().Record(std::move(edit), false);
+				} catch (const std::exception& e) {
+					m_Host.ShowStatus(e.what(), StatusTone::Error);
+				}
+				m_LoadedPtr = AnimatorControllerLibrary::Get(m_LoadedGuid);
 				m_Host.Invalidate();
 			}
 
@@ -558,6 +542,7 @@ namespace Funke::UIEditor {
 				m_Graph.SelectionChanged = [this] { m_Host.Invalidate(); };
 				m_Graph.MoveBegan = [this] { BeginEdit("Move States"); };
 				m_Graph.NodesMoved = [this] {
+					if (!m_Edit) return;
 					for (int node : m_Graph.SelectedNodes())
 						if (node >= 0 && node < int(m_Graph.Nodes.size())) SetNodePosition(node, { m_Graph.Nodes[size_t(node)].X, m_Graph.Nodes[size_t(node)].Y });
 				};
@@ -1133,6 +1118,7 @@ namespace Funke::UIEditor {
 				m_Params.LabelWidth = 104;
 				m_Details.EditBegan = [this](int s, int r) { BeginEdit(RowName(m_Details, s, r)); };
 				m_Details.ValueChanged = [this](int s, int r, int) {
+					if (!m_Edit) return;
 					if (size_t(s) >= m_DetailSetters.size() || size_t(r) >= m_DetailSetters[size_t(s)].size() || !m_DetailSetters[size_t(s)][size_t(r)]) return;
 					m_DetailSetters[size_t(s)][size_t(r)](m_Details.Sections[size_t(s)].Rows[size_t(r)]);
 					LiveEdit();
@@ -1151,6 +1137,7 @@ namespace Funke::UIEditor {
 
 				m_Params.EditBegan = [this](int, int) { if (!LiveRuntime()) BeginEdit("Parameter Default"); };
 				m_Params.ValueChanged = [this](int, int r, int) {
+					if (!m_Edit && !LiveRuntime()) return;
 					if (size_t(r) >= m_ParamSetters.size() || m_Params.Sections.empty()) return;
 					m_ParamSetters[size_t(r)](m_Params.Sections[0].Rows[size_t(r)]);
 					if (!LiveRuntime()) LiveEdit();
@@ -1913,8 +1900,7 @@ namespace Funke::UIEditor {
 			uint64_t m_OpenedController = 0, m_ControllerGuid = 0, m_LoadedGuid = 0;
 			AnimatorController m_Controller;
 			std::shared_ptr<const AnimatorController> m_LoadedPtr;
-			std::optional<AnimatorController> m_EditBefore;
-			std::string m_EditLabel;
+			std::unique_ptr<ControllerEditCommand> m_Edit;
 			// 0 = base layer, 1.. = m_Controller.Layers[index - 1].
 			size_t m_Layer = 0;
 

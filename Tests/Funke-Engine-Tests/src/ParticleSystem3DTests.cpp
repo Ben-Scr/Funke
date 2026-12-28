@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "Collections/Gradient.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
 #include "Components/Tags.hpp"
@@ -593,4 +594,22 @@ TEST_CASE("ParticleSystem3D sub-emitters fire once per event, end in cycles and 
 	a.GetComponent<ParticleSystem3DComponent>().Emit(1);
 	for (int i = 0; i < 12; ++i) step(0.01f);
 	CHECK(particles(a) + particles(b) == 15);
+}
+
+TEST_CASE("Gradient interpolates distinct short spans and handles coincident keys") {
+	Gradient gradient;
+	gradient.ColorKeys = { { 0, 0, 1, 0 }, { 8e-7f, 1, 0, 1 }, { 1, 1, 0, 1 } };
+	gradient.AlphaKeys = { { 0, 0 }, { 8e-7f, 1 }, { 1, 1 } };
+	const auto middle = gradient.Evaluate(4e-7f);
+	CHECK(middle.r == 0.5f);
+	CHECK(middle.g == 0.5f);
+	CHECK(middle.b == 0.5f);
+	CHECK(middle.a == 0.5f);
+	CHECK(gradient.EvaluateRGB(8e-7f).r == 1.0f);
+	CHECK(gradient.EvaluateAlpha(8e-7f) == 1.0f);
+	gradient.ColorKeys[1].Position = gradient.AlphaKeys[1].Position = 0.0f;
+	CHECK(gradient.EvaluateRGB(0).r == 0.0f);
+	CHECK(gradient.EvaluateAlpha(0) == 0.0f);
+	CHECK(gradient.EvaluateRGB(4e-7f).r == 1.0f);
+	CHECK(gradient.EvaluateAlpha(4e-7f) == 1.0f);
 }

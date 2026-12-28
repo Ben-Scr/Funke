@@ -1,0 +1,22 @@
+{
+  "Scenes/Glass.scene": "9708",
+  "Scenes/Sky.scene": "9763",
+  "Scenes/Sprite.scene": "9766",
+  "Scenes/Water.scene": "1574922306284186415",
+  "Shaders/ReflectPuddle.wgsl": "9300000000000000002",
+  "Shaders/ReflectWater.wgsl": "9300000000000000001",
+  "Shaders/Sky.wgsl": "9761",
+  "Shaders/Sprite.wgsl": "9764",
+  "Materials/blue.material": "9300000000000000018",
+  "Materials/crate.material": "9300000000000000014",
+  "Materials/Glass9706.material": "9706",
+  "Materials/Glass9707.material": "9707",
+  "Materials/green.material": "9300000000000000017",
+  "Materials/puddle.material": "9300000000000000012",
+  "Materials/red.material": "9300000000000000015",
+  "Materials/sand.material": "9300000000000000013",
+  "Materials/Sky.material": "9762",
+  "Materials/Sprite.material": "9765",
+  "Materials/stone.material": "9300000000000000019",
+  "Materials/water.material": "9300000000000000011"
+}

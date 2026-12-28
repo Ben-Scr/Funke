@@ -19,6 +19,7 @@
 #if FUNKE_WITH_RENDER
 #include "Graphics/Material.hpp"
 #include "Graphics/TextureManager.hpp"
+#include "Graphics/SceneTextureBatch.hpp"
 #endif
 #include "Serialization/Json.hpp"
 #include "Serialization/SceneSerializer.hpp"
@@ -63,6 +64,7 @@ namespace Funke {
 			// A single texture gains nothing from a worker.
 			if (guids.size() < 2 || TextureManager::PrefetchByUUID(guids) == 0) return;
 			ScopeExit clear([]() { TextureManager::ClearPrefetched(); });
+			SceneTextureBatch textures;
 			// Sampler as Renderer3D asks for it; a texture's own import settings win over it.
 			for (const uint64_t guid : guids) TextureManager::LoadTextureByUUID(guid, Filter::Bilinear, Wrap::Repeat, Wrap::Repeat);
 #else

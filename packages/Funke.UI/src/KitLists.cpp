@@ -881,11 +881,12 @@ namespace Funke::UI::Kit {
 		const int columns = Columns();
 		const float step = RowStep(), width = TileWidth();
 		std::vector<int> selection = m_BoxBase;
+		const auto selected = SelectionFlags(Items.size(), m_BoxBase);
 		for (size_t v = 0; v < m_Shown.size(); ++v) {
 			const float tx = m_BodyX + float(int(v) % columns) * (width + Gap);
 			const float ty = m_BodyY + float(int(v) / columns) * step - m_Offset;
 			if (tx > x1 || tx + width < x0 || ty > y1 || ty + step - Gap < y0) continue;
-			if (std::find(selection.begin(), selection.end(), m_Shown[v]) == selection.end()) selection.push_back(m_Shown[v]);
+			if (!selected.Contains(m_Shown[v])) selection.push_back(m_Shown[v]);
 		}
 		if (selection != m_Selection) {
 			m_Selection = std::move(selection);
@@ -1397,8 +1398,11 @@ namespace Funke::UI::Kit {
 				if (anchor != m_Shown.end()) {
 					const int a = int(anchor - m_Shown.begin());
 					if (!m_Ctrl) m_Selection.clear();
-					for (int i = std::min(a, tile); i <= std::max(a, tile); ++i)
-						if (!IsSelected(m_Shown[size_t(i)])) m_Selection.push_back(m_Shown[size_t(i)]);
+					const auto selected = SelectionFlags(Items.size(), m_Selection);
+					for (int i = std::min(a, tile); i <= std::max(a, tile); ++i) {
+						const int index = m_Shown[size_t(i)];
+						if (!selected.Contains(index)) m_Selection.push_back(index);
+					}
 					if (SelectionChanged) SelectionChanged();
 					Notify();
 					return true;

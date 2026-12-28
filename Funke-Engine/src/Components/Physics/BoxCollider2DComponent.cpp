@@ -1,4 +1,6 @@
 #include <pch.hpp>
+#include "Physics/CompoundMass2D.hpp"
+#include "Components/Physics/RestoreColliderProperties2D.hpp"
 #include <Components/Physics/BoxCollider2DComponent.hpp>
 #include <Components/Physics/Rigidbody2DComponent.hpp>
 #include <Components/General/Transform2DComponent.hpp>
@@ -54,7 +56,7 @@ namespace Funke {
 			ToBodyFrame(center),
 			GetFrameRot());
 		b2Shape_SetPolygon(m_ShapeId, &polygon);
-		b2Body_ApplyMassFromShapes(m_BodyId);
+		if (!DeferCompoundMass2D(m_BodyId)) b2Body_ApplyMassFromShapes(m_BodyId);
 		ApplyBodyMass(scene);
 		m_LastAppliedScale = scale;
 		m_LastAppliedLocalSize = m_LocalSize;
@@ -75,7 +77,6 @@ namespace Funke {
 			return;
 		}
 
-		const Vec2 localScale = GetLocalScale(scene);
 		const Vec2 center = GetCenter();
 		const float friction = GetFriction();
 		const float bounciness = GetBounciness();
@@ -91,7 +92,6 @@ namespace Funke {
 		m_LastAppliedScale = Vec2{ 0.0f, 0.0f };
 		dispatcher.RestoreCallbacks(m_ShapeId, std::move(savedCallbacks));
 		SetCenter(center, scene);
-		SetScale(localScale, scene);
 		SetFriction(friction);
 		SetBounciness(bounciness);
 		SetDensity(m_Density);
@@ -159,17 +159,9 @@ namespace Funke {
 
 	void BoxCollider2DComponent::RestoreShapeFromState(Scene& scene) {
 		if (!b2Shape_IsValid(m_ShapeId)) return;
-		// Members hold the byte-restored values; re-push them into the live shape. Order matters:
-		// SetSensor is last because it destroys+recreates the shape, re-reading the (by then correct)
-		// center/size/friction/etc. from the getters.
+		// SetCenter rebuilds the full shape with the stored local size.
 		SetCenter(m_Center, scene);
-		SetScale(m_LocalSize, scene);
-		SetFriction(m_Friction);
-		SetBounciness(m_Bounciness);
-		SetDensity(m_Density);
-		SetLayer(m_Layer);
-		SetRegisterContacts(m_RegisterContacts);
-		SetSensor(m_Sensor, scene);
+		RestoreColliderProperties2D(*this, scene);
 	}
 
 	// Idempotent: destroy hooks fire from both Rigidbody2D and this component.

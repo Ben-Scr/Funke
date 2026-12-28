@@ -20,7 +20,7 @@ Widgets (buttons, sliders, scroll lists): `funke-component-ui-widgets`. Visual d
 | `fillWidth`, `fillHeight` | false | Span the parent on that axis (`posX`/`posY` of that axis is ignored, pivot still places it) |
 | `fillParent` | false | Both fill flags |
 | `ignoreSafeArea` | false | Edges that stop at the device safe area reach the screen edge instead |
-| `rotation` | 0 | **Radians** (C# `RectTransform.LocalRotation` too, unlike `Transform2D`, which uses degrees) |
+| `rotation` | 0 | **Radians** in the JSON; C# `RectTransform.LocalRotation` takes degrees, like `Transform2D` |
 | `scaleX/Y` | 1 | Scales this rect and propagates to children |
 
 There are no `sizeDelta`, `size`, `margin*`, `left/right/top/bottom` or `offsetMin/Max` keys. `width`/`height` are only read from old files when `sizeX`/`sizeY` are missing; do not write them.
@@ -113,7 +113,7 @@ Composition rules:
 
 ## C# (`using Funke.UI;`)
 
-`RectTransform`: `AnchorMin`, `AnchorMax`, `Pivot`, `AnchoredPosition`, `SizeDelta` (the `sizeX/Y` keys), `Size` (resolved, read-only), `LocalRotation` (radians), `LocalScale`. The fill and safe-area flags are scene-only. Layout components: `HorizontalLayoutGroup`, `VerticalLayoutGroup`, `GridLayoutGroup`, `ContentSizeFitter`, `WidthConstraint` with the same names in PascalCase (`funke api show Funke.UI.GridLayoutGroup`). Safe-area pixels: `Application.SafeArea`. Pointer and world mapping: `RectTransformUtility`.
+`RectTransform`: `AnchorMin`, `AnchorMax`, `Pivot`, `AnchoredPosition`, `SizeDelta` (the `sizeX/Y` keys), `Size` (resolved, read-only), `LocalRotation` (degrees), `LocalScale`. The fill and safe-area flags are scene-only. Layout components: `HorizontalLayoutGroup`, `VerticalLayoutGroup`, `GridLayoutGroup`, `ContentSizeFitter`, `WidthConstraint` with the same names in PascalCase (`funke api show Funke.UI.GridLayoutGroup`). Safe-area pixels: `Application.SafeArea`. Pointer and world mapping: `RectTransformUtility`.
 
 The optional **Funke.UI package** has a separate retained widget tree (`WidgetCanvas`, own layout rules). A scene can mount several screen canvases as layers, so a HUD and a pause menu can be two views from two scripts: give the menu a higher `SortOrder` and set `Modal` while it shows (section "Screen layers" of the doc). It is not the built-in entity UI described here; read `Github-Docs/Documentation/Packages/Funke-UI.md` before mixing the two.
 

@@ -508,7 +508,18 @@ namespace Funke {
 	}
 
 	bool PhysicsWorld3D::EnsureBody(Scene& scene, EntityHandle owner) {
-		if (m_Impl->FindRecord(owner)) return true;
+		const auto& registry = scene.GetRegistry();
+		// The hierarchy cascade sets DisabledTag on children too. A body can still
+		// have a record between disabling its entity and the next physics step.
+		if (registry.all_of<DisabledTag>(owner)) return false;
+		if (m_Impl->Bodies.contains(owner)) return true;
+		if (registry.all_of<InheritedDisabledTag>(owner)) return false;
+		if (!registry.all_of<Transform3DComponent>(owner)) return false;
+		if (!registry.all_of<Rigidbody3DComponent>(owner)
+			&& (!registry.any_of<BoxCollider3DComponent, SphereCollider3DComponent, CapsuleCollider3DComponent, MeshCollider3DComponent>(owner)
+				|| m_Impl->FindOwner(registry, owner) != owner)) return false;
+		// Creation already failed (e.g. Jolt's body limit). The next normal sync retries it.
+		if (m_Impl->OwningScene == &scene && m_Impl->Desired.contains(owner)) return false;
 		m_Impl->Sync(scene, 0.0f);
 		return m_Impl->FindRecord(owner) != nullptr;
 	}

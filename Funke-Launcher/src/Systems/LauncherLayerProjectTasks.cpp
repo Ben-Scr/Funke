@@ -345,7 +345,7 @@ artifacts/
 		}
 
 		m_Registry.AddProject(createdProject->Name, createdProject->RootDirectory);
-		m_Registry.Save();
+		SaveRegistry();
 
 		if (!initialBuildSucceeded) {
 			FNK_WARN_TAG("Launcher", "Project created, but the initial script build failed (exit code {}).", buildExitCode);
@@ -430,7 +430,7 @@ artifacts/
 		}
 
 		m_Registry.AddProject(result->Name, result->RootDirectory);
-		m_Registry.Save();
+		SaveRegistry();
 		RefreshProjectsList();
 
 		m_PendingDuplicateProject.reset();
@@ -483,7 +483,7 @@ artifacts/
 		}
 		if (!exists) {
 			m_Registry.RemoveProject(entry.Path);
-			m_Registry.Save();
+			SaveRegistry();
 			m_ProjectSizeTasks.erase(entry.Path);
 			return true;
 		}
@@ -506,7 +506,7 @@ artifacts/
 		}
 
 		m_Registry.RemoveProject(entry.Path);
-		m_Registry.Save();
+		SaveRegistry();
 		m_ProjectSizeTasks.erase(entry.Path);
 
 		FNK_INFO_TAG("Launcher", "Deleted project '{}' at {}", entry.Name, projectPath.string());

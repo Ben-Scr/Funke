@@ -19,7 +19,10 @@ public:
     Vector3Int(int x, int y, int z) { X = x; Y = y; Z = z; }
     Vector3Int(Vector2Int v, int z = 0) { X = v.X; Y = v.Y; Z = z; }
     Vector2Int XY => Vector2Int(X, Y);
-    float Length() { return Mathf.Sqrt(LengthSquared()); }
+    private static double Magnitude(double x, double y, double z) {
+        return Math.Sqrt<double>(x * x + y * y + z * z);
+    }
+    float Length() { return (float)Magnitude(X, Y, Z); }
     int LengthSquared() { return X * X + Y * Y + Z * Z; }
     void Clamp(Vector3Int min, Vector3Int max) {
         X = Mathf.FkClampDouble(X, min.X, max.X);
@@ -32,7 +35,9 @@ public:
         a.Z * b.X - a.X * b.Z,
         a.X * b.Y - a.Y * b.X
     ); }
-    static float Distance(Vector3Int a, Vector3Int b) { return (a - b).Length(); }
+    static float Distance(Vector3Int a, Vector3Int b) {
+        return (float)Magnitude((double)a.X - b.X, (double)a.Y - b.Y, (double)a.Z - b.Z);
+    }
     static Vector3Int Min(Vector3Int a, Vector3Int b) { return Vector3Int(
         Math.Min<double>(a.X, b.X),
         Math.Min<double>(a.Y, b.Y),

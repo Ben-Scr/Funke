@@ -22,6 +22,8 @@ If the job system isn't running for some reason, scheduling a job simply runs it
 
 ## Using jobs from C#
 
+In C# and Bolt, `JobContext.ForFrame(writer)` derives the automatic base seed from the frame number. `GetRng()` mixes in the frame and worker identity. Reuse the generator for successive draws. Recreating it with the same seed, frame and worker repeats the sequence. A different worker can produce a different sequence even with an explicit seed.
+
 C# is the main way most users touch the job system. There are three job shapes:
 
 Import `Funke.Jobs` for jobs and `Funke` for entity command buffers. Direct native component queries also use `Funke.Native`.

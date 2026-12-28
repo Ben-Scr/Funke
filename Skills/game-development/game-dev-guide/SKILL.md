@@ -73,6 +73,7 @@ Start here when a task spans more than one discipline. For a narrow task, load t
 | Shipping | `game-platforms` | target devices, mobile |
 | | `game-accessibility` | accessibility, localization |
 | | `game-release` | builds, release checks, patches, licences, telemetry |
+| | `game-itch-publishing` | itch.io page, tagline, description, devlogs, upload |
 | Verification | `game-testing` | automated and scripted runtime tests |
 | | `game-visual-critique` | screenshot review, visual regression |
 | | `game-polish` | final cross-discipline pass |

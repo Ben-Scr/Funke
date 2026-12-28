@@ -341,6 +341,42 @@ TEST_CASE("Native scripts get exactly the frame callbacks they override, private
 	CHECK(Steps == 5);
 }
 
+TEST_CASE("Script snapshots follow disable, re-enable and replacement in both frame walks")
+{
+	using namespace NativeScheduleTests;
+	NativeFaultRun run;
+	Scene& scene = run.GetScene();
+	Updates = Steps = Starts = 0;
+	Entity update = scene.CreateEntity("Moving");
+	Entity fixed = scene.CreateEntity("Simulating");
+	update.AddComponent<ScriptComponent>().AddScript("NativeScheduleTests::Hidden", ScriptType::Native);
+	fixed.AddComponent<ScriptComponent>().AddScript("NativeScheduleTests::Physics", ScriptType::Native);
+
+	ScriptSystem system;
+	auto tick = [&] {
+		system.Update(scene);
+		system.FixedUpdate(scene);
+	};
+	tick();
+	CHECK(Updates == 1);
+	CHECK(Steps == 1);
+	update.SetEnabled(false);
+	fixed.SetEnabled(false);
+	tick();
+	CHECK(Updates == 1);
+	CHECK(Steps == 1);
+	update.SetEnabled(true);
+	fixed.SetEnabled(true);
+	tick();
+	CHECK(Updates == 2);
+	CHECK(Steps == 2);
+	scene.DestroyEntity(update);
+	scene.CreateEntity("Replacement").AddComponent<ScriptComponent>().AddScript("NativeScheduleTests::Physics", ScriptType::Native);
+	tick();
+	CHECK(Updates == 2);
+	CHECK(Steps == 4);
+}
+
 TEST_CASE("Native coroutines run in start order and can stop themselves and start others while running")
 {
 	using namespace NativeScheduleTests;

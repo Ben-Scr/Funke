@@ -9,7 +9,8 @@
 #include "Systems/AudioUpdateSystem.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
-#include "Serialization/Json.hpp"
+#include "Project/FunkeProject.hpp"
+#include "Project/ProjectManager.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
 #include "Audio/AudioBuses.hpp"
 #include "Audio/AudioManager.hpp"
@@ -18,6 +19,7 @@
 #include "Graphics/Text/FontManager.hpp"
 #include "Graphics/Gizmo.hpp"
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -69,15 +71,44 @@ namespace Funke {
 	static int Funke_Asset_FindAllBuffer(const char* pathPrefix, int kind, char* outBuffer, int capacity)
 	{
 		FNK_BINDING_TRY {
-			Json::Value ids = Json::Value::MakeArray();
-			for (const AssetRegistry::Record& record : AssetRegistry::FindAll(
-					 static_cast<AssetKind>(kind),
-					 pathPrefix ? pathPrefix : "")) {
-				ids.Append(Json::Value(std::to_string(record.Id)));
-			}
+			// C# and Bolt ask for the size, then copy immediately. Consume the
+			// pending result once, even when the next call changes the query.
+			struct PendingQuery {
+				std::string Prefix, Root, Json;
+				int Kind = 0;
+				uint64_t Version = 0, Build = 0;
+			};
+			static thread_local PendingQuery pending;
+			auto previous = std::exchange(pending, {});
+			const std::string prefix = pathPrefix ? pathPrefix : "";
+			const auto* project = ProjectManager::GetCurrentProject();
+			const bool sizing = !outBuffer || capacity <= 0;
+			if (!sizing && project && !previous.Json.empty() && previous.Kind == kind
+				&& previous.Prefix == prefix && previous.Root == project->AssetsDirectory
+				&& !AssetRegistry::IsDirty() && previous.Version == AssetRegistry::GetChangeVersion()
+				&& previous.Build == AssetRegistry::GetRebuildCount())
+				return ScriptInterop::CopyStringToBuffer(previous.Json, outBuffer, capacity);
 
-			const std::string serialized = Json::Stringify(ids, false);
-			return CopyCStringToBuffer(serialized.c_str(), outBuffer, capacity);
+			const auto records = AssetRegistry::FindAllForLoad(static_cast<AssetKind>(kind), prefix);
+			// GUIDs are decimal strings in both script APIs, including values above 2^53.
+			std::string json;
+			json.reserve(2 + records.size() * 23);
+			json += '[';
+			for (const auto& record : records) {
+				if (json.size() > 1) json += ',';
+				char digits[20];
+				const auto end = std::to_chars(digits, digits + sizeof(digits), record.Id).ptr;
+				json += '"';
+				json.append(digits, end);
+				json += '"';
+			}
+			json += ']';
+			const int length = ScriptInterop::CopyStringToBuffer(json, outBuffer, capacity);
+			if (sizing && project && json.size() <= 1024 * 1024) {
+				pending = { prefix, project->AssetsDirectory, std::move(json), kind,
+					AssetRegistry::GetChangeVersion(), AssetRegistry::GetRebuildCount() };
+			}
+			return length;
 		} FNK_BINDING_CATCH(CopyCStringToBuffer("[]", outBuffer, capacity));
 	}
 

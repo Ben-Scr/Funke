@@ -14,6 +14,9 @@
 #include <webgpu/webgpu_cpp.h>
 
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#ifdef FUNKE_WEB_GPU_TIMING
+#include "Profiling/GpuTimer.hpp"
+#endif
 #include "Serialization/Path.hpp"
 
 #if FUNKE_WEB_MANAGED
@@ -35,6 +38,12 @@ extern "C" void FunkeRegisterStaticPackages();
 namespace {
 	wgpu::Instance g_Instance;
 	wgpu::Adapter g_Adapter;
+	bool g_Running = false;
+#ifdef FUNKE_WEB_GPU_TIMING
+	bool g_Profile = false;
+	bool g_RequestTimestamps = false;
+	void RequestAdapter();
+#endif
 
 	void ReportFatal(const std::string& message) {
 		std::fprintf(stderr, "Funke: %s\n", message.c_str());
@@ -46,7 +55,22 @@ namespace {
 	}
 
 	void Frame() {
+		if (!g_Running) return;
+#ifdef FUNKE_WEB_GPU_TIMING
+		const double start = g_Profile ? emscripten_get_now() : 0.0;
+		const bool running = FunkeRuntimeFrame();
+		if (g_Profile) {
+			EM_ASM({
+				const cpu = window.funkeGpuTiming.cpu;
+				cpu.frames++;
+				cpu.totalMs += $0;
+			}, emscripten_get_now() - start);
+		}
+		if (running) return;
+#else
 		if (FunkeRuntimeFrame()) return;
+#endif
+		g_Running = false;
 		emscripten_cancel_main_loop();
 		FunkeRuntimeEnd();
 		// Application.Quit: a browser tab cannot close itself, so say why the picture stopped.
@@ -61,20 +85,56 @@ namespace {
 			ReportFatal("The game failed to start; see the browser console for details.");
 			return;
 		}
+		g_Running = true;
 		emscripten_set_main_loop(&Frame, 0, false);
 	}
 
 	void RequestDevice() {
 		wgpu::DeviceDescriptor desc{};
+#ifdef FUNKE_WEB_GPU_TIMING
+		constexpr auto timestamp = wgpu::FeatureName::TimestampQuery;
+		if (g_RequestTimestamps && g_Adapter.HasFeature(timestamp)) {
+			desc.requiredFeatureCount = 1;
+			desc.requiredFeatures = &timestamp;
+		} else {
+			g_RequestTimestamps = false;
+		}
+#endif
+		desc.SetDeviceLostCallback(wgpu::CallbackMode::AllowSpontaneous,
+			[](const wgpu::Device&, wgpu::DeviceLostReason, wgpu::StringView message) {
+				if (!g_Running) return;
+				g_Running = false;
+#ifdef FUNKE_WEB_GPU_TIMING
+				if (g_Profile) EM_ASM({ window.funkeGpuTiming.status = 'device-lost'; });
+#endif
+				emscripten_cancel_main_loop();
+				std::fprintf(stderr, "WebGPU device lost: %s\n", ToString(message).c_str());
+				ReportFatal("The graphics device was lost. Reload the page to restart the game.");
+			});
 		desc.SetUncapturedErrorCallback([](const wgpu::Device&, wgpu::ErrorType type, wgpu::StringView message) {
 			std::fprintf(stderr, "WebGPU error %d: %s\n", static_cast<int>(type), ToString(message).c_str());
 		});
 		g_Adapter.RequestDevice(&desc, wgpu::CallbackMode::AllowSpontaneous,
 			[](wgpu::RequestDeviceStatus status, wgpu::Device device, wgpu::StringView message) {
 				if (status != wgpu::RequestDeviceStatus::Success) {
+#ifdef FUNKE_WEB_GPU_TIMING
+					if (g_RequestTimestamps) {
+						// Browser adapters may be consumed even when device creation fails.
+						g_RequestTimestamps = false;
+						EM_ASM({ window.funkeGpuTiming.status = 'rejected'; });
+						RequestAdapter();
+						return;
+					}
+#endif
 					ReportFatal("WebGPU device request failed: " + ToString(message));
 					return;
 				}
+#ifdef FUNKE_WEB_GPU_TIMING
+				if (g_RequestTimestamps && device.HasFeature(wgpu::FeatureName::TimestampQuery)) {
+					Funke::GpuPassTrace::EnableWebTiming();
+					EM_ASM({ window.funkeGpuTiming.status = 'enabled'; });
+				}
+#endif
 				StartEngine(std::move(device));
 			});
 	}
@@ -102,7 +162,7 @@ EM_JS(void, FunkeWeb_MountStorage, (), {
 
 namespace {
 	void RequestAdapter() {
-		g_Instance = wgpu::CreateInstance(nullptr);
+		if (!g_Instance) g_Instance = wgpu::CreateInstance(nullptr);
 		if (!g_Instance) {
 			ReportFatal("This browser does not support WebGPU.");
 			return;
@@ -121,6 +181,16 @@ namespace {
 	}
 
 	int StartWeb() {
+#ifdef FUNKE_WEB_GPU_TIMING
+		g_Profile = EM_ASM_INT({
+			if (new URLSearchParams(location.search).get('funkeGpuTiming') !== '1') return 0;
+			window.funkeGpuTiming = ({
+				status: 'unsupported', passes: Object.create(null), skipped: 0, cpu: { frames: 0, totalMs: 0 }
+			});
+			return 1;
+		});
+		g_RequestTimestamps = g_Profile;
+#endif
 		// The builder places the game content into the virtual filesystem at /game.
 		Funke::Path::SetExecutableDirOverride("/game");
 		FunkeRegisterStaticPackages();

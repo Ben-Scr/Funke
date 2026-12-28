@@ -53,6 +53,7 @@ namespace Funke {
 		uint64_t GetColorTextureBackendId() const { return m_ColorTextureId; }
 
 		// Blocking readback of the colour attachment as tight RGBA8 (top row first). RGBA8 framebuffers only.
+		// Web returns false without submitting a copy. Use a canvas capture for browser tests.
 		bool ReadPixelsRGBA8(std::vector<uint8_t>& outRgba) const;
 
 		// Queue a GPU copy into a same-size RGBA8 runtime texture after ending the render pass.

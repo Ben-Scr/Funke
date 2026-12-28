@@ -4,10 +4,12 @@
 #include "Assets/AssetBundle.hpp"
 #include "Build/DotNetRuntimeBundle.hpp"
 #include "Editor/PlatformBuilder.hpp"
+#include "Editor/BuildProfileEdits.hpp"
 #include "Project/BuildPlatformSupport.hpp"
 #include "Project/FunkeBuildProfile.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Serialization/File.hpp"
+#include "Serialization/StagedFile.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/SceneSerializer.hpp"
 #include "Utils/Hash.hpp"
@@ -63,6 +65,73 @@ namespace {
 		std::filesystem::path Root;
 		FunkeProject Project;
 	};
+}
+
+TEST_CASE("Build profile rename preserves external changes and rolls back failed writes") {
+	TempProject temp;
+	temp.AddProfile("Original", BuildPlatform::Windows);
+	auto& project = temp.Project;
+	project.ProjectFilePath = Path::ToUtf8(temp.Root / "project.json");
+	project.ActiveBuildProfileName = "Original";
+	REQUIRE(project.Save());
+	const auto folder = temp.Root / "BuildProfiles";
+	const auto source = Path::ToUtf8(folder / "Original.build");
+	const auto target = Path::ToUtf8(folder / "Renamed.build");
+	KnownFileStamps::Record(source);
+	const auto profile = FunkeBuildProfile::Load(source);
+	std::string error;
+	auto rename = [&] { return BuildProfileEdits::Rename(project, profile, "Renamed", true, error); };
+
+	const auto original = File::ReadAllText(source);
+	const auto originalProject = File::ReadAllText(project.ProjectFilePath);
+	SUBCASE("external edit") {
+		REQUIRE(File::WriteAllText(source, original + "\n"));
+		CHECK_FALSE(rename());
+		CHECK(error.find("changed on disk") != std::string::npos);
+		CHECK(File::ReadAllText(source) == original + "\n");
+	}
+	SUBCASE("profile fails on close") {
+		FileTesting::FailNextClose();
+		CHECK_FALSE(rename());
+		CHECK(File::ReadAllText(source) == original);
+	}
+	SUBCASE("project cannot be saved") {
+#ifdef FNK_PLATFORM_WINDOWS
+		std::ifstream lock(Path::FromUtf8(project.ProjectFilePath));
+		REQUIRE(lock.is_open());
+#else
+		project.ProjectFormatVersion++;
+#endif
+		CHECK_FALSE(rename());
+		CHECK(error.find("project.json") != std::string::npos);
+		CHECK(File::ReadAllText(source) == original);
+#ifndef FNK_PLATFORM_WINDOWS
+		project.ProjectFormatVersion--;
+#endif
+	}
+	SUBCASE("activation fails") {
+		FileTesting::FailNextClose();
+		CHECK_FALSE(BuildProfileEdits::Activate(project, "Other"));
+	}
+	SUBCASE("destination appeared after the scan") {
+		REQUIRE(File::WriteAllText(target, "new file"));
+		CHECK_FALSE(rename());
+		CHECK(File::ReadAllText(target) == "new file");
+		CHECK(File::ReadAllText(source) == original);
+		std::filesystem::remove(Path::FromUtf8(target));
+	}
+	CHECK(project.ActiveBuildProfileName == "Original");
+	CHECK(File::ReadAllText(project.ProjectFilePath) == originalProject);
+	CHECK_FALSE(File::Exists(target));
+	CHECK(std::distance(std::filesystem::directory_iterator(folder), std::filesystem::directory_iterator{}) == 1);
+
+	KnownFileStamps::Record(source);
+	REQUIRE_MESSAGE(rename(), error);
+	CHECK_FALSE(File::Exists(source));
+	CHECK(FunkeBuildProfile::Load(target).Name == "Renamed");
+	CHECK(project.ActiveBuildProfileName == "Renamed");
+	CHECK(File::ReadAllText(project.ProjectFilePath).find("Renamed") != std::string::npos);
+	KnownFileStamps::Forget(target);
 }
 
 TEST_CASE("Bundled .NET runtime refuses incomplete or incompatible installations before copying") {
@@ -180,6 +249,12 @@ TEST_CASE("Installed export without a language-free runtime keeps the language, 
 	CHECK(world.Variant == "v2-2d");
 	const auto plain = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-2d-nobolt-notextshaping", true);
 	CHECK(plain.Variant == "v2-2d");
+	installation.RuntimeVariants["v2-2d-notextshaping"] = { { "Release", reduced } };
+	const auto lean = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release,
+		"v2-2d-nobolt-notextshaping", true);
+	CHECK(lean.Variant == "v2-2d-notextshaping");
+	CHECK(GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release,
+		"v2-2d-nobolt", true).Variant == "v2-2d");
 	const auto all = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-all-nocsharp-nobolt", true);
 	CHECK(all.Succeeded());
 	CHECK(all.Directory == full);
@@ -629,6 +704,15 @@ TEST_CASE("macOS bundle signing restamps package sidecars with the signed engine
 		else sidecarAtReseal = ReadFileText(matching);
 		return true;
 	};
+	const auto original = ReadFileText(matching);
+	const auto originalEngine = ReadFileText(engine);
+	FileTesting::FailNextClose();
+	CHECK_FALSE(GameBuilder::SignMacBundleAndStampPackages(bundle, codesign, error));
+	CHECK(ReadFileText(matching) == original);
+	CHECK(calls == std::vector<std::string>{ "deep" });
+	WriteFileText(engine, originalEngine);
+	calls.clear();
+	error.clear();
 	REQUIRE(GameBuilder::SignMacBundleAndStampPackages(bundle, codesign, error));
 
 	std::string signedSha;

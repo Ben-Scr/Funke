@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import re
 import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape
 
 ANDROID = "http://schemas.android.com/apk/res/android"
 TOOLS = "http://schemas.android.com/tools"
@@ -33,7 +34,7 @@ def apply_placeholders(text: str, values: dict[str, str], origin: str) -> str:
         name = match.group(1)
         if name not in values:
             raise ManifestError(f"{origin}: manifest placeholder ${{{name}}} has no value; set the build option '{name}'.")
-        return values[name]
+        return escape(values[name], {'"': "&quot;", "'": "&apos;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;"})
     return re.sub(r"\$\{([A-Za-z0-9_.]+)\}", replace, text)
 
 
@@ -54,7 +55,18 @@ def _without_tools(element: ET.Element) -> ET.Element:
     return element
 
 
-def _merge_into(target: ET.Element, source: ET.Element, removed: set[tuple]) -> None:
+def _collect_removals(parent: ET.Element, removed: dict[ET.Element, set[tuple]]) -> None:
+    # Newly copied subtrees have no merge target yet. Keep their rules for later libraries.
+    for child in list(parent):
+        node = child.get(_NODE)
+        if node in ("remove", "removeAll"):
+            removed.setdefault(parent, set()).add((child.tag,) if node == "removeAll" else _key(child))
+            parent.remove(child)
+        else:
+            _collect_removals(child, removed)
+
+
+def _merge_into(target: ET.Element, source: ET.Element, removed: dict[ET.Element, set[tuple]]) -> None:
     for attribute, value in source.attrib.items():
         if attribute.startswith(f"{{{TOOLS}}}"):
             continue
@@ -64,31 +76,40 @@ def _merge_into(target: ET.Element, source: ET.Element, removed: set[tuple]) -> 
     _merge_children(target, source, removed)
 
 
-def _merge_children(target: ET.Element, source: ET.Element, removed: set[tuple], allowed: set[str] | None = None) -> None:
+def _merge_children(target: ET.Element, source: ET.Element, removed: dict[ET.Element, set[tuple]], allowed: set[str] | None = None) -> None:
+    blocked = removed.setdefault(target, set())
     existing = {_key(child): child for child in target}
     for child in source:
         if allowed is not None and child.tag not in allowed:
             continue
         key = _key(child)
         node = child.get(_NODE, "merge")
-        if node in ("remove", "removeAll"):
+        if node == "removeAll":
+            blocked.add((child.tag,))
+            for match in target.findall(child.tag):
+                target.remove(match)
+                existing.pop(_key(match), None)
+            continue
+        if node == "remove":
             if key in existing:
                 target.remove(existing.pop(key))
-            removed.add(key)
+            blocked.add(key)
             continue
-        if key in removed:
+        if key in blocked or (child.tag,) in blocked:
             continue
         if key in existing:
             if node == "replace":
                 index = list(target).index(existing[key])
                 target.remove(existing[key])
-                replacement = _without_tools(copy.deepcopy(child))
+                replacement = copy.deepcopy(child)
+                _collect_removals(replacement, removed)
                 target.insert(index, replacement)
                 existing[key] = replacement
             else:
                 _merge_into(existing[key], child, removed)
         else:
-            added = _without_tools(copy.deepcopy(child))
+            added = copy.deepcopy(child)
+            _collect_removals(added, removed)
             target.append(added)
             existing[key] = added
 
@@ -101,13 +122,8 @@ def merge(app_manifest: str, others: list[tuple[str, str]], placeholders: dict[s
         raise ManifestError("The app manifest has no <application>.")
     uses_sdk = app.find("uses-sdk")
     app_min_sdk = int(uses_sdk.get(f"{{{ANDROID}}}minSdkVersion", "1")) if uses_sdk is not None else 1
-    removed: set[tuple] = set()
-    # The app's own tools:node="remove" entries block what libraries would add.
-    for parent in (app, application):
-        for child in list(parent):
-            if child.get(_NODE) in ("remove", "removeAll"):
-                removed.add(_key(child))
-                parent.remove(child)
+    removed: dict[ET.Element, set[tuple]] = {}
+    _collect_removals(app, removed)
     for origin, text in others:
         try:
             other = ET.fromstring(apply_placeholders(text, placeholders, origin).encode("utf-8"))

@@ -16,6 +16,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 
@@ -71,7 +72,7 @@ namespace Funke {
 			bool Playing = false;
 			bool AtEnd = false;
 			bool Looping = false;
-			bool NeedFrame = true; // show the first frame after open/seek even while paused
+			std::optional<DecodedVideoFrame> PendingUpload;
 			bool HasFrame = false;
 			float Volume = 1.0f;
 			float PlaybackSpeed = 1.0f;
@@ -177,6 +178,7 @@ namespace Funke {
 
 		void WorkerMain(Player* p) {
 			std::vector<float> audio;
+			std::optional<DecodedVideoFrame> preroll;
 			double dropVideoBefore = 0.0;
 			double dropAudioBefore = 0.0;
 			while (!p->Quit.load()) {
@@ -194,6 +196,7 @@ namespace Funke {
 							p->FreeFrames.push_back(std::move(frame));
 						}
 						p->Frames.clear();
+						preroll.reset();
 						p->VideoEnded = !p->StreamInfo.HasVideo;
 						p->AudioEnded = !p->StreamInfo.HasAudio;
 						p->SeekPending = false;
@@ -227,15 +230,22 @@ namespace Funke {
 					}
 					if (result == VideoDecoder::Result::Ok) {
 						progressed = true;
-						// Frames before a seek target are decoded only to reach it.
+						// A seek into the final frame can have no timestamp at or beyond the target.
+						// Keep just the last preroll picture until we know whether another exists.
+						if (preroll) p->FreeFrames.push_back(std::move(*preroll));
 						if (frame.Time + 0.001 < dropVideoBefore) {
-							p->FreeFrames.push_back(std::move(frame));
+							preroll = std::move(frame);
 						}
 						else {
+							preroll.reset();
 							p->Frames.push_back(std::move(frame));
 						}
 					}
 					else {
+						if (result == VideoDecoder::Result::End && preroll) {
+							p->Frames.push_back(std::move(*preroll));
+							preroll.reset();
+						}
 						if (result == VideoDecoder::Result::End || result == VideoDecoder::Result::Error) {
 							p->VideoEnded = true;
 							progressed = true;
@@ -289,7 +299,8 @@ namespace Funke {
 			}
 			p.Wake.notify_all();
 			p.Clock = seconds;
-			p.NeedFrame = true;
+			p.PendingUpload.reset();
+			p.HasFrame = false;
 			p.AtEnd = false;
 		}
 
@@ -337,32 +348,26 @@ namespace Funke {
 				p.Clock = std::min(p.Clock, p.StreamInfo.Duration);
 			}
 
-			DecodedVideoFrame* show = nullptr;
-			DecodedVideoFrame due;
+			// A paused seek can land between timestamps. Hold the first picture even when it
+			// is ahead of the clock. Background playback can supersede it with a newer due picture.
+			auto& due = p.PendingUpload;
 			{
 				std::lock_guard lock(p.Mutex);
-				if (!p.SeekPending) {
-					while (!p.Frames.empty() && (p.NeedFrame || p.Frames.front().Time <= p.Clock + 0.002)) {
-						if (show) {
-							p.FreeFrames.push_back(std::move(due));
-						}
-						due = std::move(p.Frames.front());
-						p.Frames.pop_front();
-						show = &due;
-						if (p.NeedFrame) {
-							p.NeedFrame = false;
-							break;
-						}
-					}
+				while (!p.SeekPending && !p.Frames.empty()) {
+					const bool first = !p.HasFrame && !due;
+					if (!first && p.Frames.front().Time > p.Clock + 0.002) break;
+					if (due) p.FreeFrames.push_back(std::move(*due));
+					due = std::move(p.Frames.front());
+					p.Frames.pop_front();
+					p.Wake.notify_one();
 				}
 			}
-			if (show) {
-				p.Wake.notify_all();
-				if (uploadFrames && p.TextureUuid != 0 && TextureManager::UpdateRuntimeTexture(p.TextureUuid, due.Rgba.data(), due.Rgba.size())) {
-					p.HasFrame = true;
-				}
+			if (due && uploadFrames && p.TextureUuid != 0 &&
+				TextureManager::UpdateRuntimeTexture(p.TextureUuid, due->Rgba.data(), due->Rgba.size())) {
+				p.HasFrame = true;
 				std::lock_guard lock(p.Mutex);
-				p.FreeFrames.push_back(std::move(due));
+				p.FreeFrames.push_back(std::move(*due));
+				due.reset();
 			}
 
 			if (!p.Playing || seeking) {

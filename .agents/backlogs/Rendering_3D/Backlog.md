@@ -4,6 +4,7 @@
 
 ## K3 · Hoch
 
+- <a id="task-gfx-068"></a>[GFX-068 – Tiefengenauigkeit in 3D durch umgekehrte Tiefe erhöhen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-gfx-068)
 
 ## K4 · Sehr hoch
 
