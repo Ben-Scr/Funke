@@ -1001,8 +1001,13 @@ TEST_CASE("Immediate imports reconcile moved folders and reused paths") {
 		CHECK(AssetRegistry::ResolvePath(101).empty());
 	}
 	SUBCASE("Do not edit import settings before repairing the identity") {
+		const auto sidecar = Path::FromUtf8(a + ".meta");
+		const auto stamp = FileStamp::Read(a + ".meta");
 		const auto broken = R"({"AssetGUID":"bad"})";
 		REQUIRE(File::WriteAllText(a + ".meta", broken));
+		// Reproduce a same-size edit within one filesystem clock tick.
+		std::filesystem::last_write_time(sidecar, stamp.WriteTime);
+		REQUIRE(FileStamp::Read(a + ".meta") == stamp);
 		TextureMeta meta;
 		meta.HasImportBlock = true;
 		CHECK_FALSE(AssetRegistry::WriteTextureMeta(a, meta));

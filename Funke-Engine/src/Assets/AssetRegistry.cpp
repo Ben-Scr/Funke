@@ -963,6 +963,9 @@ namespace Funke {
 				const auto* id = Json::AssetIdentity(parsed);
 				if (!id || Json::ReadId(*id).value_or(0)) return parsed;
 			}
+			// A rejected edit can have the same size and timestamp as the last valid ID.
+			// Make the next scan read the sidecar again even when this caller cannot repair it.
+			State().MetaIdCache.erase(metaPath);
 			if (text.empty()) {
 				std::error_code ec;
 				if (std::filesystem::file_size(Path::FromUtf8(metaPath), ec) != 0 || ec) return {};
