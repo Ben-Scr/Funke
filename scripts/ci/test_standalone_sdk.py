@@ -8,9 +8,31 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import Mock, patch
 
 import standalone_sdk_test as gate
+
+
+class TrimRestoreTests(unittest.TestCase):
+    def test_only_the_trimmer_can_restore_the_required_runtime_packs(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            offline = project / "NuGet.Config"
+            offline.write_text("<configuration><packageSources><clear/></packageSources></configuration>")
+            gate.configure_trim_restore(project)
+            config = project / ".funke/build/dotnet-trim/NuGet.Config"
+            self.assertEqual(set(project.rglob("NuGet.Config")), {offline, config})
+            self.assertIsNone(ET.parse(offline).find("packageSources/add"))
+            policy = ET.parse(config)
+            sources = policy.findall("packageSources/add")
+            self.assertEqual([s.get("value") for s in sources], ["https://api.nuget.org/v3/index.json"])
+            mapping = policy.find("packageSourceMapping/packageSource")
+            self.assertEqual(mapping.get("key"), sources[0].get("key"))
+            self.assertEqual({p.get("pattern") for p in mapping}, {
+                "Microsoft.NET.ILLink.Tasks", "Microsoft.NETCore.App.Runtime.win-x64",
+                "Microsoft.WindowsDesktop.App.Runtime.win-x64", "Microsoft.AspNetCore.App.Runtime.win-x64",
+            })
 
 
 class EditorReadinessTests(unittest.TestCase):

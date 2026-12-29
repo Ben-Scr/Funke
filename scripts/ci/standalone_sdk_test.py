@@ -481,6 +481,28 @@ def launcher_smoke(harness: Harness, install: Path):
     harness.save()
 
 
+def configure_trim_restore(project: Path) -> None:
+    # The exporter recreates dotnet-trim/project on each publish. Keep this policy
+    # one directory above it so authoring and managed package builds stay offline.
+    trim = project / ".funke/build/dotnet-trim"
+    trim.mkdir(parents=True, exist_ok=True)
+    (trim / "NuGet.Config").write_text("""<configuration>
+  <packageSources>
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="nuget.org">
+      <package pattern="Microsoft.NET.ILLink.Tasks" />
+      <package pattern="Microsoft.NETCore.App.Runtime.win-x64" />
+      <package pattern="Microsoft.WindowsDesktop.App.Runtime.win-x64" />
+      <package pattern="Microsoft.AspNetCore.App.Runtime.win-x64" />
+    </packageSource>
+  </packageSourceMapping>
+</configuration>
+""", encoding="utf-8")
+
+
 def verify(harness: Harness, source: Path, dotnet: Path, forbidden: list[Path], tween: bool, editor: bool):
     manifest, inventory = validate_installation(source)
     harness.evidence["manifest"] = manifest
@@ -546,6 +568,7 @@ def verify(harness: Harness, source: Path, dotnet: Path, forbidden: list[Path], 
     harness.evidence["playerRoot"] = str(relocated)
     harness.evidence["players"] = []
     harness.evidence["exportTreeSha256"] = {}
+    configure_trim_restore(project)
     for profile in ("Development", "Release"):
         output = harness.root / "Exports" / profile
         harness.run("export-" + profile, [cli, "build", "--project", str(project),
